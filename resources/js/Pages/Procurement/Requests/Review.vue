@@ -39,6 +39,7 @@ const headerForm = ref({
     request_date: props.request.request_date ? props.request.request_date.substring(0, 10) : '',
     ordered_by: props.request.ordered_by || '',
     notes: props.request.notes || '',
+    manual_request_number: '',
 });
 
 const reviewItems = ref(
@@ -139,6 +140,7 @@ const submitReview = () => {
         header: toRaw(headerForm.value),
         items: toRaw(reviewItems.value),
         number_confirmation: numberConfirmation.value,
+        manual_request_number: headerForm.value.manual_request_number,
         version: Number(props.request.version),
     }));
 
@@ -240,6 +242,16 @@ const errors = computed(() => page.props.errors || {});
             <div class="bg-white rounded-xl border border-[#e5e4df] p-4 sm:p-6 space-y-4">
                 <h3 class="text-sm font-bold text-[#1f1e1d] uppercase tracking-wide">Informasi Header Request</h3>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+                    <div>
+                        <InputLabel value="Nomor PR hasil ekstraksi" />
+                        <TextInput :model-value="request.request_number" readonly class="mt-1 w-full bg-[#f5f4ef]" />
+                        <p class="mt-1 text-[11px] text-[#6b6a68]">Jika berbeda dari nomor pada dokumen, masukkan nomor yang benar di bawah.</p>
+                    </div>
+                    <div>
+                        <InputLabel value="Nomor PR manual (opsional)" />
+                        <TextInput v-model="headerForm.manual_request_number" maxlength="100" placeholder="Masukkan nomor PR sesuai dokumen" class="mt-1 w-full" />
+                        <p v-if="errors.manual_request_number" class="mt-1 text-xs text-red-600">{{ errors.manual_request_number }}</p>
+                    </div>
                     <div>
                         <InputLabel value="Pelanggan *" />
                         <SelectInput v-model="headerForm.customer_id" :options="customerOpts" class="mt-1 w-full" />

@@ -371,6 +371,7 @@ class RequestExtractionController extends Controller
             'items.*.spec'         => ['nullable', 'string'],
             'items.*.needs_review' => ['boolean'],
             'number_confirmation'  => ['sometimes', 'boolean'],
+            'manual_request_number' => ['nullable', 'string', 'max:100'],
             'number_action'        => ['sometimes', 'in:open_existing,keep_new'], // default: block
             'version'              => ['required', 'integer'],
         ]);
@@ -404,7 +405,9 @@ class RequestExtractionController extends Controller
 
         // Cek duplikat nomor per customer (termasuk soft-deleted)
         $conflictNote = $request->number_conflict_note;
-        $resolvedNumber = $request->request_number;
+        $resolvedNumber = trim((string) ($v['manual_request_number'] ?? '')) !== ''
+            ? trim($v['manual_request_number'])
+            : $request->request_number;
         $duplicate = RequestModel::withTrashed()
             ->where('customer_id', $v['header']['customer_id'])
             ->where('request_number', $resolvedNumber)
@@ -421,7 +424,7 @@ class RequestExtractionController extends Controller
             // Default: block dengan pesan jelas + id request existing
             if (empty($v['number_action'])) {
                 throw ValidationException::withMessages([
-                    'request_number' => "Nomor {$resolvedNumber} sudah dipakai customer ini (request #{$existing->id}). "
+                    'manual_request_number' => "Nomor {$resolvedNumber} sudah dipakai customer ini (request #{$existing->id}). "
                         . 'Gunakan number_action=keep_new untuk menambahkan suffix, '
                         . 'atau number_action=open_existing untuk membuka request yang sudah ada.',
                     'duplicate_request_id' => $existing->id,
