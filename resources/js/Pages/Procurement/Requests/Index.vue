@@ -1417,13 +1417,12 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         class="mt-1"
                     />
                 </div>
-                <div v-if="can?.see_all">
+                <div>
                     <InputLabel value="Tampilkan Request" />
                     <SelectInput
                         v-model="ownerFilter"
                         :options="ownerOpts"
-                        placeholder="Saya"
-                        class="mt-1"
+                        
                     />
                 </div>
                 <div>
