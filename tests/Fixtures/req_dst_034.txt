@@ -1,0 +1,93 @@
+                                                     PERMINTAAN STORE DECK                                               Kode : F - SM - 218
+
+                                                     (DECK STORE REQUISITION)                                       REV : 03  Date : 01-07-25
+
+                                                                                                                              Pilih (Choose)
+
+                                                                                                                              Normal          Urgent
+
+Petunjuk (Guidance) :
+
+1.   Nomor permintaan harus berurutan dan berkelanjutan antara bagian Deck dan Engine.
+
+     Requisition number shall be sequenced and continued between Deck Dept and Engine Dept.
+
+2.   Data barang yang diminta agar diisi lengkap dan jelas
+
+     Requested items shall be described in details.
+
+Vessel   :  Megan Zouves 1                                                                                 Date  :  04 November 2026
+
+Req. No  :  034/DST/MZI/11-2026
+
+No.                    Item Name                            Maker / Model                    Part    Unit  ROB      Req  App                  Remarks
+
+                                                                                             Number                 Qty  Qty
+
+                       MESIN CUCI
+
+            Merek : SHARP ES-FL1083W
+
+                       Pintu : Samping
+
+         Model : Front oading Quick Wash
+
+1                      Calour : Silver                      SHARP                                    Unit  1        1    1                    Poor condition
+
+            Power comsumtion : 1083 Wat
+
+            Power Source : 220V / 50Hz
+
+                       Capasitas : 10 Kg
+
+                       DRY HEATER
+
+                       TYPE : DY-961
+
+            MFRS : TUTCO CHINA                              DENPOO                                   Unit  0        2    2                    Poor Condition
+
+            PN         : 21-3836-06 (A)
+
+            SPEC : 230V 1800W
+
+                       DATE : P2606
+
+2
+
+                                                                                                                                                       Page   1  of  2
+                                           Filled by Superintendent/Port Captain
+
+Order Type                                 Superintendent/Port Captain Note:
+
+*Pilih salah satu
+
+OPEX               Docking                 DELIVERY ADDRESS :
+
+                                           BP. PUTUT (HP : +62 823-5149-5619 )
+
+                                           Kompleks Pondok Karya Agung Blok TC 58 , RT 015 , Kel.  Sungai  Nangka, Kec. Balikpapan Selatan, Kota
+
+Category (Pilih Satu)                      Balikpapan , Prov. Kalimantan Timur – 76115.
+
+*Pilih salah satu
+
+Repair & Maintenance
+
+Food
+
+Vessel Supplies
+
+Other Vessel Expenses
+
+                            Proposed  By                       Acknowledged By                                          Approved By
+
+Name & Sign & Stamp                        Name & Sign & Stamp                                             Name & Sign
+
+                            Suryono                             Haspanri                                                Fadly Hendrik Hall
+
+                            Chief Officer                       Master                                             Operation/Technical Dept
+
+Date :             4-Nov-26                Date :  4-Nov-26                                                Date :
+
+                                                                                                                                                  Page  2  of  2
+

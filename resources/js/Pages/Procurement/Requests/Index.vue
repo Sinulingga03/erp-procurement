@@ -1,0 +1,2302 @@
+<script setup>
+import { ref, watch, computed, onMounted, nextTick } from 'vue';
+import { router, useForm, usePage } from '@inertiajs/vue3';
+import { Head } from '@inertiajs/vue3';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import SelectInput from '@/Components/SelectInput.vue';
+import Pagination from '@/Components/Pagination.vue';
+import PrimaryButton from '@/Components/PrimaryButton.vue';
+import SecondaryButton from '@/Components/SecondaryButton.vue';
+import DangerButton from '@/Components/DangerButton.vue';
+import Modal from '@/Components/Modal.vue';
+import TextInput from '@/Components/TextInput.vue';
+import InputLabel from '@/Components/InputLabel.vue';
+import InputError from '@/Components/InputError.vue';
+
+const props = defineProps({
+    items: Object,
+    filters: Object,
+    statuses: Array,
+    pics: {
+        type: Array,
+        default: () => [],
+    },
+    can: Object,
+    counts: Object,
+    customers: {
+        type: Array,
+        default: () => [],
+    },
+    companies: {
+        type: Array,
+        default: () => [],
+    },
+    vessels: {
+        type: Array,
+        default: () => [],
+    },
+    masterItems: {
+        type: Array,
+        default: () => [],
+    },
+    taxRates: {
+        type: Array,
+        default: () => [],
+    },
+    units: {
+        type: Array,
+        default: () => [],
+    },
+    vendors: {
+        type: Array,
+        default: () => [],
+    },
+});
+
+const page = usePage();
+
+// Master data dikirim lazy oleh controller: minta sekali saat komponen dipasang.
+// Juga dipakai ulang setiap editor inline dibuka, karena Inertia membuang props
+// lazy setiap kali ada kunjungan penuh (simpan header, ubah status, dsb).
+onMounted(() => {
+    ensureMasterData();
+    if (!Array.isArray(props.pics)) {
+        router.reload({ only: ['pics'], preserveState: true, preserveScroll: true });
+    }
+});
+const expandedId = ref(null);
+const expandedItemId = ref(null);
+const attachmentInputs = ref({});
+const uploadingRequestId = ref(null);
+const attachmentErrors = ref({});
+
+const uploadRequestAttachments = (request, event) => {
+    const input = event.target;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+    uploadingRequestId.value = request.id;
+    attachmentErrors.value[request.id] = '';
+    const data = new FormData();
+    files.forEach((file) => data.append('files[]', file));
+    router.post(route('requests.attachments.store', request.id), data, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => refreshDetail(request.id),
+        onError: (errors) => {
+            attachmentErrors.value[request.id] = Object.values(errors || {}).flat().join(' ');
+        },
+        onFinish: () => { uploadingRequestId.value = null; },
+    });
+};
+
+const attachmentListFor = (request) => requestDetails.value[request.id]?.attachments || [];
+
+const formatBytes = (bytes) => {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const deleteAttachment = (request, attachment) => {
+    if (!confirm(`Hapus lampiran "${attachment.name}"?`)) return;
+    router.delete(route('requests.attachments.destroy', [request.id, attachment.id]), {
+        preserveScroll: true,
+        onSuccess: () => refreshDetail(request.id),
+        onError: (errors) => {
+            attachmentErrors.value[request.id] = Object.values(errors || {}).flat().join(' ');
+        },
+    });
+};
+
+// Baris tidak terbuka saat tombol "+ Tambah Item" di baris diklik:
+// buka panel lalu masuk ke mode edit item baru.
+const addItemFromRow = async (request) => {
+    if (expandedId.value !== request.id) {
+        expandedId.value = request.id;
+        if (!requestDetails.value[request.id]) {
+            await loadDetail(request.id);
+        }
+    }
+    openItemEdit(request, {});
+};
+const requestDetails = ref({});
+const loadingDetails = ref({});
+const editingRequest = ref(null);
+const editingItem = ref(null);
+const deletingItem = ref(null);
+const showDeleteModal = ref(false);
+const showStatusModal = ref(false);
+const pendingTransition = ref(null);
+const processingTransition = ref(false);
+const statusReason = ref('');
+const deleteReason = ref('');
+const versionErrors = ref({});
+const remarkErrors = ref({});
+const remarkSaveTimers = new Map();
+const remarkSaveQueues = new Map();
+const remarkDrafts = ref({});
+
+// Versi terakhir yang diketahui per request. Aksi inline (remark, opsi harga,
+// toggle cetak) hanya memuat ulang detail, sehingga props baris bisa tertinggal.
+// Selalu pakai versi tertinggi yang diketahui agar optimistic lock tidak menolak.
+const versions = ref({});
+const versionOf = (request) => Math.max(
+    Number(request?.version ?? 0),
+    Number(versions.value[request?.id] ?? 0),
+    Number(requestDetails.value[request?.id]?.version ?? 0),
+);
+
+const applyVersion = (request, v) => {
+    if (v !== undefined && v !== null) {
+        versions.value[request.id] = Math.max(Number(versions.value[request.id] ?? 0), Number(v));
+    }
+};
+
+const masterKeys = ['customers', 'companies', 'vessels', 'masterItems', 'units', 'vendors'];
+const ensureMasterData = () => {
+    const need = masterKeys.filter(k => !Array.isArray(props[k]) || props[k].length === 0);
+    if (!need.length) return Promise.resolve();
+    return router.reload({ only: need, preserveState: true, preserveScroll: true });
+};
+
+const getXsrfToken = () => {
+    const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+};
+
+const jsonRequest = async (method, url, body) => {
+    const res = await fetch(url, {
+        method,
+        credentials: 'same-origin',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': getXsrfToken(),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const msg = data?.message || Object.values(data?.errors || {}).flat()[0] || 'Permintaan gagal.';
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+    }
+    return data;
+};
+
+const remarkKey = (item, column) => `${item?.id ?? 0}:${column?.id ?? 0}`;
+const remarkErr = (request) => remarkErrors.value[request.id] || '';
+const setRemarkErr = (request, msg) => { remarkErrors.value[request.id] = msg || ''; };
+
+// Opsi harga: satu aksi per request dalam satu waktu, error terpisah per baris.
+const priceBusy = ref({});
+const priceErrors = ref({});
+const priceErr = (request) => priceErrors.value[request.id] || '';
+const setPriceErr = (request, msg) => { priceErrors.value[request.id] = msg || ''; };
+const isPriceBusy = (request) => !!priceBusy.value[request.id];
+const setPriceBusy = (request, busy) => { priceBusy.value[request.id] = !!busy; };
+const flushPendingRemarks = () => {
+    remarkSaveTimers.forEach((t) => clearTimeout(t));
+    remarkSaveTimers.clear();
+    remarkSaveQueues.forEach((q) => q.forEach((cb) => cb()));
+    remarkSaveQueues.clear();
+};
+
+// Modal states for Dynamic Remark Column
+const showRemarkColumnModal = ref(false);
+const remarkColumnForm = ref({ label: '', print_on_quotation: true });
+const pendingRemarkRequest = ref(null);
+const deletingColumn = ref(null);
+const showDeleteColumnModal = ref(false);
+
+// Modal states for Price Option
+const showPriceOptionModal = ref(false);
+const priceOptionForm = ref({
+    kind: 'vendor',
+    label: '',
+    vendor_id: '',
+    brand: '',
+    cost_price: '',
+    price_includes_tax: false,
+    is_selected: false,
+    note: '',
+});
+const pendingPriceOptionItem = ref(null);
+const deletingPriceOptionData = ref(null);
+const showDeletePriceOptionModal = ref(false);
+
+// Modal states for Upload PDF PR
+const showUploadPdfModal = ref(false);
+const uploadPdfForm = useForm({
+    file: null,
+    customer_id: '',
+    vessel_id: '',
+});
+const onPdfFileSelected = (e) => {
+    uploadPdfForm.file = e.target.files[0] || null;
+};
+const submitUploadPdf = () => {
+    if (!uploadPdfForm.file) return;
+    uploadPdfForm.post(route('requests.upload-pdf'), {
+        forceFormData: true,
+        onSuccess: () => {
+            showUploadPdfModal.value = false;
+            uploadPdfForm.reset();
+        },
+    });
+};
+
+// Modal states for Vessel Picker (inline from index row)
+const showVesselPickerModal = ref(false);
+const vesselPickerRequest = ref(null);
+const vesselPickerForm = ref({
+    vessel_id: '',
+    vessel_name_custom: '',
+    version: 1,
+});
+const vesselPickerErrors = ref({});
+
+const openVesselPicker = (request) => {
+    vesselPickerRequest.value = request;
+    vesselPickerForm.value = {
+        vessel_id: request.vessel_id || '',
+        vessel_name_custom: request.vessel_name_custom || '',
+        version: request.version,
+    };
+    vesselPickerErrors.value = {};
+    showVesselPickerModal.value = true;
+};
+
+const saveVesselPicker = () => {
+    if (!vesselPickerRequest.value) return;
+    const requestId = vesselPickerRequest.value.id;
+    router.patch(route('requests.header.update', vesselPickerRequest.value), vesselPickerForm.value, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showVesselPickerModal.value = false;
+            vesselPickerRequest.value = null;
+            refreshRow(requestId);
+        },
+        onError: (e) => {
+            vesselPickerErrors.value = e.errors || {};
+        },
+    });
+};
+
+const statusLabels = {
+    extracting: 'Ekstraksi PDF',
+    needs_review: 'Perlu Review',
+    in_pricing: 'Input Harga',
+    submitted: 'Menunggu Approval',
+    returned: 'Dikembalikan',
+    approved: 'Disetujui',
+    sent: 'Terkirim',
+    complete: 'Selesai',
+    cancelled: 'Dibatalkan',
+};
+
+const perPageOpts = [
+    { value: 10, label: '10' },
+    { value: 15, label: '15' },
+    { value: 25, label: '25' },
+    { value: 50, label: '50' },
+    { value: 100, label: '100' },
+];
+
+const ownerOpts = [
+    { value: 'all', label: 'Semua' },
+    { value: 'mine', label: 'Request saya' },
+];
+
+const kindOpts = [
+    { value: 'vendor', label: 'Vendor' },
+    { value: 'stock', label: 'Stok Internal' },
+    { value: 'other', label: 'Lainnya' },
+];
+
+const getBadgeClass = (status) => {
+    const map = {
+        extracting: 'bg-blue-100 text-blue-800',
+        in_pricing: 'bg-purple-100 text-purple-800',
+        submitted: 'bg-indigo-100 text-indigo-800',
+        returned: 'bg-orange-100 text-orange-800',
+        approved: 'bg-green-100 text-green-800',
+        sent: 'bg-sky-100 text-sky-800',
+        complete: 'bg-emerald-100 text-emerald-800',
+        cancelled: 'bg-red-100 text-red-800',
+    };
+    return map[status] || 'bg-gray-100 text-gray-700';
+};
+
+const statusLabel = (status) => statusLabels[status] || status;
+
+// Klik pill "Semua" = tampilkan seluruh status lintas PIC.
+const clickStatusPill = (key) => {
+    if (key === 'all') {
+        statusFilter.value = '';
+        ownerFilter.value = 'all';
+        return;
+    }
+    statusFilter.value = statusFilter.value === key ? '' : key;
+};
+
+// Local filter state synced from props, debounced
+const search = ref(props.filters?.search || '');
+const statusFilter = ref(props.filters?.status || '');
+const ownerFilter = ref(props.filters?.owner || 'mine');
+const vesselFilter = ref(props.filters?.vessel_id ?? '');
+const picFilter = ref(props.filters?.pic_id ?? '');
+const perPage = ref(props.filters?.per_page || 15);
+
+const debounce = (fn, delay) => {
+    let timer = null;
+    return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), delay);
+    };
+};
+
+const activeFilterChips = computed(() => {
+    const chips = [];
+    if (search.value) {
+        chips.push({
+            key: 'search',
+            label: `Cari: "${search.value}"`,
+            tone: 'wait', // amber
+            clear: () => { search.value = ''; },
+        });
+    }
+    if (statusFilter.value) {
+        const opt = props.statuses?.find(s => s.value === statusFilter.value);
+        chips.push({
+            key: 'status',
+            label: `Status: ${opt?.label ?? statusFilter.value}`,
+            tone: 'go', // blue
+            clear: () => { statusFilter.value = ''; },
+        });
+    }
+    if (vesselFilter.value) {
+        const v = (props.vessels || []).find(x => String(x.id) === String(vesselFilter.value));
+        chips.push({
+            key: 'vessel',
+            label: `Kapal: ${v ? (v.code ? `${v.code} - ${v.name}` : v.name) : vesselFilter.value}`,
+            tone: 'go',
+            clear: () => { vesselFilter.value = ''; },
+        });
+    }
+    if (picFilter.value) {
+        const p = (props.pics || []).find(x => String(x.id) === String(picFilter.value));
+        chips.push({
+            key: 'pic',
+            label: `PIC: ${p?.name ?? picFilter.value}`,
+            tone: 'ok',
+            clear: () => { picFilter.value = ''; },
+        });
+    }
+    if (ownerFilter.value && ownerFilter.value !== 'mine') {
+        chips.push({
+            key: 'owner',
+            label: ownerFilter.value === 'all' ? 'Tampilkan: Semua' : `Tampilkan: ${ownerFilter.value}`,
+            tone: 'ok', // green
+            removable: true,
+            clear: () => { ownerFilter.value = 'mine'; },
+        });
+    } else {
+        chips.push({
+            key: 'owner',
+            label: 'Tampilkan: Request saya',
+            tone: 'ok',
+            removable: false,
+            clear: () => {},
+        });
+    }
+    return chips;
+});
+
+const chipToneClass = {
+    ok: 'bg-[#DDF0E8] text-[#0B4A3D]',
+    go: 'bg-[#DCE8F5] text-[#17406E]',
+    wait: 'bg-[#FBE9CC] text-[#6B3F05]',
+};
+
+const clearAllFilters = () => {
+    search.value = '';
+    statusFilter.value = '';
+    vesselFilter.value = '';
+    picFilter.value = '';
+    ownerFilter.value = 'mine';
+    perPage.value = 15;
+};
+
+// Prevent duplicate identical query navigation
+let lastQuerySignature = null;
+const applyFilters = () => {
+    const params = {};
+    if (search.value) params.search = search.value;
+    if (statusFilter.value) params.status = statusFilter.value;
+    if (vesselFilter.value) params.vessel_id = vesselFilter.value;
+    if (picFilter.value) params.pic_id = picFilter.value;
+    params.owner = ownerFilter.value || 'all';
+    if (perPage.value !== 15) params.per_page = perPage.value;
+
+    const sig = JSON.stringify(params);
+    if (sig === lastQuerySignature) return;
+    lastQuerySignature = sig;
+
+    router.get(route('requests.index'), params, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+    });
+};
+
+const debouncedApplyFilters = debounce(applyFilters, 300);
+
+watch(search, () => debouncedApplyFilters());
+watch([statusFilter, ownerFilter, vesselFilter, picFilter, perPage], () => applyFilters());
+watch(
+    () => page?.props?.filters,
+    (f) => {
+        if (!f) return;
+        search.value = f.search || '';
+        statusFilter.value = f.status || '';
+        ownerFilter.value = f.owner || 'mine';
+        vesselFilter.value = f.vessel_id ?? '';
+        picFilter.value = f.pic_id ?? '';
+        perPage.value = f.per_page || 15;
+    },
+    { deep: true },
+);
+
+// --- Inline edit sel tabel (klik sel → input, Enter simpan, Escape batal) ---
+const inlineEdit = ref({ id: null, field: null });
+const inlineValue = ref('');
+const inlineSaving = ref(false);
+const inlineError = ref('');
+
+const vesselsFor = (req) =>
+    (props.vessels || []).filter((v) => String(v.customer_id) === String(req.customer_id));
+
+const INLINE_FIELDS = {
+    request_date: { attr: 'request_date' },
+    customer: { attr: 'customer_id' },
+    vessel: { attr: 'vessel_id' },
+    pic: { attr: 'pic_id', owner: true },
+};
+
+const isEditing = (req, field) => inlineEdit.value.id === req.id && inlineEdit.value.field === field;
+
+const startEdit = (req, field) => {
+    const cfg = INLINE_FIELDS[field];
+    if (!cfg) return;
+    if (cfg.owner ? !req.can?.change_owner : !req.can?.update) return;
+    inlineError.value = '';
+    inlineEdit.value = { id: req.id, field };
+    const raw = req[cfg.attr] ?? '';
+    inlineValue.value = field === 'request_date'
+        ? String(raw).slice(0, 10)
+        : String(raw);
+    nextTick(() => document.querySelector('[data-inline-editor]')?.focus());
+};
+
+const cancelInline = () => {
+    inlineEdit.value = { id: null, field: null };
+    inlineValue.value = '';
+    inlineError.value = '';
+};
+
+const saveInline = (req) => {
+    const field = inlineEdit.value.field;
+    if (!field || inlineSaving.value) return;
+    const cfg = INLINE_FIELDS[field];
+    const current = String(req[cfg.attr] ?? '');
+    const next = String(inlineValue.value ?? '').trim();
+    if (next === current) {
+        cancelInline();
+        return;
+    }
+    if (!cfg.owner && next === '' && field === 'customer') {
+        inlineError.value = 'Pelanggan wajib diisi.';
+        return;
+    }
+
+    inlineSaving.value = true;
+    const payload = cfg.owner
+        ? { pic_id: next }
+        : { [cfg.attr]: next === '' ? null : next, version: versions.value[req.id] ?? req.version };
+    const routeName = cfg.owner ? 'requests.owner.update' : 'requests.header.update';
+
+    router.patch(route(routeName, req.id), payload, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            if (!cfg.owner && versions.value[req.id] != null) versions.value[req.id] += 1;
+            cancelInline();
+        },
+        onError: (errors) => {
+            inlineError.value = Object.values(errors || {})[0] || 'Gagal menyimpan.';
+        },
+        onFinish: () => {
+            inlineSaving.value = false;
+        },
+    });
+};
+
+// Ambil ulang detail satu baris dari server (tanpa reload daftar, tanpa hapus cache).
+// Gunakan untuk aksi inline di panel (remark, opsi harga, cetak) agar tidak
+// menutup menu yang sedang terbuka dan tidak mem-flash baris.
+const loadDetail = async (requestId, { silent = false } = {}) => {
+    if (!silent) loadingDetails.value[requestId] = true;
+    try {
+        const response = await fetch(route('requests.detail', requestId), {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        requestDetails.value[requestId] = data.request;
+        if (data.request?.version != null) {
+            // Jangan pernah turunkan versi yang sudah diketahui: respons detail
+            // bisa tiba lebih lambat daripada PATCH yang menaikkannya.
+            versions.value[requestId] = Math.max(
+                Number(versions.value[requestId] ?? 0),
+                Number(data.request.version),
+            );
+        }
+    } catch (error) {
+        console.error('Gagal memuat detail request', error);
+        // Jangan timpa cache yang sudah ada saat refresh senyap: isi panel tetap
+        // utuh (tidak berkedip) meski jaringan gagal sesaat.
+        if (!silent || !requestDetails.value[requestId]) {
+            requestDetails.value[requestId] = { items: [], remark_columns: [], load_error: true };
+        }
+    } finally {
+        if (!silent) loadingDetails.value[requestId] = false;
+    }
+};
+
+const refreshDetail = (requestId, options) => loadDetail(requestId, options);
+
+// Setelah aksi sukses yang mengubah daftar (status, header, item add/delete):
+// reload daftar + refresh detail jika panel terbuka.
+const refreshRow = async (requestId) => {
+    // Jangan buang cache detail saat perubahan inline. Itu menyebabkan baris item
+    // unmount sesaat dan menutup input/menu yang sedang dipakai.
+    // Ambil data terbaru lebih dulu, lalu pertahankan panel tetap terbuka.
+    if (requestId && expandedId.value === requestId) {
+        await loadDetail(requestId);
+    }
+    router.reload({
+        only: ['items', 'counts'],
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
+
+const toggleExpand = async (request) => {
+    if (expandedId.value === request.id) {
+        expandedId.value = null;
+        editingRequest.value = null;
+        editingItem.value = null;
+        expandedItemId.value = null;
+        return;
+    }
+
+    expandedId.value = request.id;
+    editingRequest.value = null;
+    editingItem.value = null;
+    expandedItemId.value = null;
+
+    if (requestDetails.value[request.id]) return;
+    await loadDetail(request.id);
+};
+
+const detailFor = (request) => requestDetails.value[request.id] || { items: [], remark_columns: [] };
+const detailLoading = (request) => !!loadingDetails.value[request.id];
+
+const inlineItemEdit = ref(null);
+const inlineItemDraft = ref('');
+const inlineItemSaving = ref(false);
+
+const startInlineItemEdit = async (request, item, field) => {
+    if (!request.can?.update || inlineItemSaving.value) return;
+    await ensureMasterData();
+    inlineItemEdit.value = { requestId: request.id, itemId: item.id, field };
+    inlineItemDraft.value = field === 'price'
+        ? (selectedPrice(item)?.cost_price ?? '')
+        : field === 'name_raw'
+            ? String(item.item?.name ?? item.name_raw ?? '')
+            : String(item[field] ?? '');
+    // auto-focus the editor when it appears
+    await nextTick();
+    const el = Array.from(document.querySelectorAll('.inline-item-editor')).find(n => n.offsetParent !== null);
+    el?.focus();
+    el?.select?.();
+};
+
+const cancelInlineItemEdit = () => { inlineItemEdit.value = null; inlineItemDraft.value = ''; };
+
+const saveInlineItemEdit = async (request, item) => {
+    if (!inlineItemEdit.value || inlineItemSaving.value) return;
+    const { field } = inlineItemEdit.value;
+    const value = inlineItemDraft.value;
+    if (field === 'price') {
+            const option = selectedPrice(item);
+            if (!option) {
+                // Create a new price option if none selected
+                if (value === '' || Number(value) < 0) return;
+                inlineItemSaving.value = true;
+                try {
+                    const result = await jsonRequest(
+                        'POST',
+                        route('requests.items.price-options.store', [request.id, item.id]),
+                        {
+                            kind: 'vendor',
+                            label: '',
+                            vendor_id: props.vendors[0]?.id ?? null,
+                            cost_price: Number(value),
+                            price_includes_tax: false,
+                            tax_rate_id: null,
+                            is_selected: true,
+                            version: versionOf(request),
+                        },
+                    );
+                    const options = priceOptionsOf(item);
+                    const newOpt = result.option;
+                    newOpt.is_selected = true;
+                    options.unshift(newOpt);
+                    item.price_options = options;
+                    item.priceOptions = options;
+                    applyVersion(request, result.version);
+                    cancelInlineItemEdit();
+                } catch (error) { versionErrors.value.item = error.message; }
+                finally { inlineItemSaving.value = false; }
+                return;
+            }
+            if (value === '' || Number(value) < 0) return;
+            inlineItemSaving.value = true;
+            try {
+                const result = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, option.id]), { cost_price: Number(value), version: versionOf(request) });
+                option.cost_price = Number(value);
+                applyVersion(request, result.version);
+                cancelInlineItemEdit();
+            } catch (error) { versionErrors.value.item = error.message; }
+            finally { inlineItemSaving.value = false; }
+            return;
+        }
+    const payload = { version: versionOf(request) };
+        if (field === 'name_raw') {
+            const name = String(value ?? '').trim();
+            const current = String(item.item?.name ?? item.name_raw ?? '');
+            if (!name || name === current) { cancelInlineItemEdit(); return; }
+            payload.name_raw = name;
+            // cari master item yang nama-nya sama (case-insensitive, trim)
+            const match = props.masterItems.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
+            payload.item_id = match ? match.id : null;
+        } else if (field === 'quantity') {
+            const qty = Number(value);
+            if (!Number.isFinite(qty) || qty <= 0) { cancelInlineItemEdit(); return; }
+            payload.quantity = qty;
+        } else if (field === 'unit_id') {
+            const unitId = Number(value);
+            if (!Number.isFinite(unitId) || unitId <= 0) { cancelInlineItemEdit(); return; }
+            payload.unit_id = unitId;
+        }
+        inlineItemSaving.value = true;
+        try {
+            const result = await jsonRequest(
+                'PATCH',
+                route('requests.items.update', [request.id, item.id]),
+                payload,
+            );
+            if (Object.hasOwn(payload, 'name_raw')) {
+                item.name_raw = payload.name_raw;
+                item.item = payload.item_id
+                    ? (props.masterItems.find(m => Number(m.id) === Number(payload.item_id)) || item.item)
+                    : null;
+            }
+            if (Object.hasOwn(payload, 'quantity')) item.quantity = payload.quantity;
+            if (Object.hasOwn(payload, 'unit_id')) {
+                item.unit_id = payload.unit_id;
+                item.unit = props.units.find(u => Number(u.id) === Number(payload.unit_id)) || item.unit;
+            }
+            applyVersion(request, result.version);
+            versionErrors.value.item = '';
+            cancelInlineItemEdit();
+        } catch (error) {
+            versionErrors.value.item = error.message || 'Gagal menyimpan perubahan.';
+        } finally {
+            inlineItemSaving.value = false;
+        }
+};
+
+const inlineItemKeydown = (event, request, item) => {
+    if (event.key === 'Enter') { event.preventDefault(); saveInlineItemEdit(request, item); }
+    if (event.key === 'Escape') { event.preventDefault(); cancelInlineItemEdit(); }
+};
+
+const toggleItemExpand = (item) => {
+    if (inlineItemEdit.value) cancelInlineItemEdit();
+    expandedItemId.value = expandedItemId.value === item.id ? null : item.id;
+};
+
+/* ---------- header ---------- */
+const customerVessels = computed(() => {
+    if (!editingRequest.value?.customer_id) return [];
+    return props.vessels.filter((vessel) => Number(vessel.customer_id) === Number(editingRequest.value.customer_id));
+});
+
+const vesselPickerVessels = computed(() => {
+    const customerId = vesselPickerRequest.value?.customer_id;
+    if (!customerId) return [];
+    return props.vessels.filter((vessel) => Number(vessel.customer_id) === Number(customerId));
+});
+
+const openHeaderEdit = (request) => {
+    ensureMasterData();
+    editingRequest.value = {
+        customer_id: request.customer_id,
+        company_id: request.company_id,
+        vessel_id: request.vessel_id,
+        vessel_name_custom: request.vessel_name_custom || '',
+        pic_id: request.pic_id,
+        request_date: request.request_date,
+        notes: request.notes || '',
+        version: request.version,
+    };
+    versionErrors.value = {};
+};
+
+const saveHeader = (request) => {
+    if (!editingRequest.value) return;
+    router.patch(route('requests.header.update', request), editingRequest.value, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editingRequest.value = null;
+            refreshRow(request.id);
+        },
+        onError: (e) => { versionErrors.value.header = e.version; },
+    });
+};
+
+/* ---------- items ---------- */
+const openItemEdit = (request, item) => {
+    editingItem.value = {
+        requestId: request.id,
+        id: item.id || null,
+        item_id: item.item_id || '',
+        name_raw: item.name_raw || item.name || '',
+        spec: item.spec || '',
+        quantity: item.quantity ?? 1,
+        unit_id: item.unit_id || item.item?.unit_id || '',
+        notes: item.notes || '',
+        needs_review: !!item.needs_review,
+        version: request.version,
+    };
+    versionErrors.value = {};
+};
+
+const saveItem = () => {
+    if (!editingItem.value) return;
+    const { requestId, id, ...payload } = editingItem.value;
+    const opts = {
+        preserveScroll: true,
+        onSuccess: () => { editingItem.value = null; refreshRow(requestId); },
+        onError: (errors) => {
+            const messages = Object.values(errors || {}).flat().filter(Boolean);
+            versionErrors.value.item = messages.join(' ') || 'Gagal menyimpan perubahan.';
+        },
+    };
+    if (id) {
+        router.patch(route('requests.items.update', [requestId, id]), payload, opts);
+    } else {
+        router.post(route('requests.items.store', requestId), payload, opts);
+    }
+};
+
+const confirmDeleteItem = (request, item) => {
+    deletingItem.value = { requestId: request.id, itemId: item.id, version: request.version };
+    deleteReason.value = '';
+    showDeleteModal.value = true;
+};
+
+const deleteItem = () => {
+    if (!deletingItem.value) return;
+    const { requestId, itemId, version } = deletingItem.value;
+    router.delete(route('requests.items.destroy', [requestId, itemId]), {
+        data: { version, reason: deleteReason.value },
+        preserveScroll: true,
+        onSuccess: () => {
+            showDeleteModal.value = false;
+            deletingItem.value = null;
+            deleteReason.value = '';
+            refreshRow(requestId);
+        },
+        onError: (e) => { versionErrors.value.item = e.version; showDeleteModal.value = false; },
+    });
+};
+
+/* ---------- status ---------- */
+const transitions = {
+    extracting: ['cancel'],
+    needs_review: ['price', 'cancel'],
+    in_pricing: ['submit', 'cancel'],
+    submitted: ['approve', 'return', 'cancel'],
+    returned: ['price', 'cancel'],
+    approved: ['send', 'cancel'],
+    sent: ['complete', 'cancel'],
+    complete: [],
+    cancelled: [],
+};
+
+const actionLabels = {
+    price: 'Mulai Pricing',
+    submit: 'Ajukan Approval',
+    approve: 'Setujui Harga',
+    return: 'Tolak Harga',
+    send: 'Kirim',
+    complete: 'Selesai',
+    cancel: 'Batalkan',
+    unapprove: 'Batalkan Setujui',
+};
+
+const canTransition = (request, action) => {
+    const fromServer = request.available_actions;
+    if (fromServer && fromServer.length) return fromServer.includes(action);
+    return (transitions[request.extraction_status] || []).includes(action);
+};
+
+const actionVariant = (action) => {
+    if (['approve', 'send', 'complete'].includes(action)) return 'primary';
+    if (['return', 'cancel', 'unapprove'].includes(action)) return 'danger';
+    return 'secondary';
+};
+
+const openStatusModal = (request, action) => {
+    pendingTransition.value = { request, action };
+    statusReason.value = '';
+    versionErrors.value = {};
+    showStatusModal.value = true;
+};
+
+const needsReason = (action) => ['return', 'cancel', 'unapprove'].includes(action);
+
+const executeTransition = () => {
+    if (!pendingTransition.value || processingTransition.value) return;
+    const { request, action } = pendingTransition.value;
+
+    // 'return' dan 'cancel' wajib alasan (validasi sama dengan RequestStatusService).
+    if (needsReason(action) && statusReason.value.trim() === '') {
+        versionErrors.value.transition = action === 'cancel'
+            ? 'Alasan pembatalan wajib diisi.'
+            : 'Alasan penolakan harga wajib diisi.';
+        return;
+    }
+
+    versionErrors.value.transition = '';
+    processingTransition.value = true;
+
+    router.post(route('requests.transition', request), {
+        action,
+        reason: statusReason.value,
+        version: versionOf(request),
+    }, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            const current = versionOf(request);
+            versions.value[request.id] = current + 1;
+            showStatusModal.value = false;
+            pendingTransition.value = null;
+            statusReason.value = '';
+            refreshRow(request.id);
+        },
+        onError: (e) => {
+            versionErrors.value.transition = e.version || e.reason || e.status || 'Transisi status gagal diproses.';
+        },
+        onFinish: () => { processingTransition.value = false; },
+    });
+};
+
+/* ---------- remark columns ---------- */
+const openAddRemarkColumn = (request) => {
+    pendingRemarkRequest.value = request;
+    remarkColumnForm.value = { label: '', print_on_quotation: true };
+    versionErrors.value.remarkColumn = '';
+    showRemarkColumnModal.value = true;
+};
+
+const insertRemarkColumnLocal = (request, column) => {
+    const detail = requestDetails.value[request.id];
+    if (!detail) return;
+    detail.remark_columns = [...(detail.remark_columns || []), column];
+};
+
+const addRemarkRow = async (request) => {
+    setRemarkErr(request, '');
+    try {
+        const data = await jsonRequest('POST', route('requests.remark-columns.store', request.id), {
+            label: 'Remark / Deskripsi',
+            print_on_quotation: true,
+            version: versionOf(request),
+        });
+        applyVersion(request, data.version);
+        if (data.column) insertRemarkColumnLocal(request, data.column);
+    } catch (e) {
+        setRemarkErr(request, e.message);
+    }
+};
+
+const submitRemarkColumn = async () => {
+    if (!pendingRemarkRequest.value || !remarkColumnForm.value.label.trim()) return;
+    const target = pendingRemarkRequest.value;
+    setRemarkErr(target, '');
+    try {
+        const data = await jsonRequest('POST', route('requests.remark-columns.store', target.id), {
+            label: remarkColumnForm.value.label.trim(),
+            print_on_quotation: remarkColumnForm.value.print_on_quotation,
+            version: versionOf(target),
+        });
+        applyVersion(target, data.version);
+        if (data.column) insertRemarkColumnLocal(target, data.column);
+        showRemarkColumnModal.value = false;
+        remarkColumnForm.value = { label: '', print_on_quotation: true };
+        pendingRemarkRequest.value = null;
+    } catch (e) {
+        versionErrors.value.remarkColumn = e.message;
+        setRemarkErr(target, e.message);
+    }
+};
+
+const pendingToggles = ref({});
+const togglePrintOnQuotation = async (request, item, column) => {
+    const remark = (item.remarks || []).find(r => String(r.column_id) === String(column.id));
+    const key = `item-${item.id}-column-${column.id}`;
+    if (pendingToggles.value[key]) return;
+    const prevVal = remark?.print_on_quotation ?? true;
+    const nextVal = !prevVal;
+    if (remark) remark.print_on_quotation = nextVal;
+    else item.remarks = [...(item.remarks || []), { id: null, column_id: column.id, value: '', print_on_quotation: nextVal }];
+    pendingToggles.value[key] = true;
+    setRemarkErr(request, '');
+    try {
+        const data = await jsonRequest('POST', route('requests.items.remarks.update', [request.id, item.id]), {
+            column_id: column.id,
+            print_on_quotation: nextVal,
+        });
+        const saved = (item.remarks || []).find(r => String(r.column_id) === String(data.column_id));
+        if (saved) Object.assign(saved, data);
+    } catch (e) {
+        if (remark) remark.print_on_quotation = prevVal;
+        else item.remarks = (item.remarks || []).filter(r => String(r.column_id) !== String(column.id));
+        setRemarkErr(request, e.message);
+    } finally {
+        pendingToggles.value[key] = false;
+    }
+};
+
+const confirmDeleteRemarkColumn = (request, column) => {
+    deletingColumn.value = { request, column };
+    showDeleteColumnModal.value = true;
+};
+
+const deleteRemarkColumn = async () => {
+    if (!deletingColumn.value) return;
+    const { request, column } = deletingColumn.value;
+    setRemarkErr(request, '');
+    try {
+        const data = await jsonRequest('DELETE', route('requests.remark-columns.destroy', [request.id, column.id]), {
+            version: versionOf(request),
+        });
+        applyVersion(request, data.version);
+
+        const detail = requestDetails.value[request.id];
+        if (detail) {
+            detail.remark_columns = (detail.remark_columns || []).filter(c => String(c.id) !== String(column.id));
+            (detail.items || []).forEach((it) => {
+                if (Array.isArray(it.remarks)) {
+                    it.remarks = it.remarks.filter(r => String(r.column_id) !== String(column.id));
+                }
+            });
+        }
+        Object.keys(remarkDrafts.value).forEach((k) => {
+            if (k.endsWith(`:${column.id}`)) delete remarkDrafts.value[k];
+        });
+
+        showDeleteColumnModal.value = false;
+        deletingColumn.value = null;
+    } catch (e) {
+        showDeleteColumnModal.value = false;
+        setRemarkErr(request, e.message);
+    }
+};
+
+// Simpan remark: debounce 450 ms, tanpa reload halaman. Urutan dijaga per sel
+// (item:kolom) supaya respons lama tidak menimpa hasil ketikan terbaru.
+const persistRemark = async (request, item, column) => {
+    if (!request?.id || !item?.id) return;
+    const key = remarkKey(item, column);
+    const value = remarkDrafts.value[key] ?? '';
+    const stored = (item.remarks || []).find(r => String(r.column_id) === String(column?.id ?? 0));
+    if ((stored ? (stored.value ?? '') : '') === value) {
+        delete remarkDrafts.value[key];
+        return;
+    }
+
+    const queue = remarkSaveQueues.get(key) || [];
+    if (queue.length) {
+        // Sudah ada pengiriman berjalan untuk sel ini; jalankan setelah selesai.
+        remarkSaveQueues.set(key, [...queue, () => persistRemark(request, item, column)]);
+        return;
+    }
+    remarkSaveQueues.set(key, []);
+
+    const seq = (remarkSaveSeqs[key] = (remarkSaveSeqs[key] || 0) + 1);
+    try {
+        const data = await jsonRequest('POST', route('requests.items.remarks.update', [request.id, item.id]), {
+            column_id: column?.id ?? null,
+            value,
+        });
+        if (remarkSaveSeqs[key] !== seq) return;
+        if (!Array.isArray(item.remarks)) item.remarks = [];
+        const idx = item.remarks.findIndex(r => String(r.column_id) === String(data.column_id));
+        if (idx >= 0) item.remarks[idx].value = data.value;
+        else item.remarks.push({ id: null, column_id: data.column_id, value: data.value });
+        if (remarkDrafts.value[key] === value) delete remarkDrafts.value[key];
+        setRemarkErr(request, '');
+    } catch (e) {
+        if (remarkSaveSeqs[key] !== seq) return;
+        // Teks tetap di layar (draft dipertahankan) supaya ketikan tidak hilang.
+        setRemarkErr(request, e.message);
+    } finally {
+        const pending = remarkSaveQueues.get(key) || [];
+        remarkSaveQueues.delete(key);
+        pending.forEach((cb) => cb());
+    }
+};
+
+const remarkSaveSeqs = {};
+
+const saveRemarkValue = (request, item, column, value) => {
+    if (!item?.id) return;
+    const key = remarkKey(item, column);
+    remarkDrafts.value[key] = value;
+    clearTimeout(remarkSaveTimers.get(key));
+    remarkSaveTimers.set(key, setTimeout(() => {
+        remarkSaveTimers.delete(key);
+        persistRemark(request, item, column);
+    }, 450));
+};
+
+const flushRemarkValue = (request, item, column) => {
+    if (!item?.id) return;
+    const key = remarkKey(item, column);
+    if (remarkSaveTimers.has(key)) {
+        clearTimeout(remarkSaveTimers.get(key));
+        remarkSaveTimers.delete(key);
+    }
+    if (key in remarkDrafts.value) persistRemark(request, item, column);
+};
+
+/* ---------- price options ---------- */
+const defaultTaxId = () => {
+    const zero = (props.taxRates || []).find(t => Number(t.rate) === 0);
+    return zero ? zero.id : ((props.taxRates || [])[0]?.id ?? '');
+};
+
+const openAddPriceOption = (request, item) => {
+    pendingPriceOptionItem.value = { request, item };
+    priceOptionForm.value = {
+        kind: 'vendor',
+        label: '',
+        vendor_id: '',
+        brand: '',
+        cost_price: '',
+        price_includes_tax: false,
+        tax_rate_id: defaultTaxId(),
+        is_selected: false,
+        note: '',
+    };
+    versionErrors.value.priceOption = '';
+    showPriceOptionModal.value = true;
+};
+
+const onVendorSelect = (vendorId) => {
+    priceOptionForm.value.vendor_id = vendorId;
+    if (vendorId) {
+        const found = props.vendors.find(v => String(v.id) === String(vendorId));
+        if (found && !priceOptionForm.value.label) {
+            priceOptionForm.value.label = found.name;
+        }
+    }
+};
+
+const submitPriceOption = async () => {
+    if (!pendingPriceOptionItem.value) return;
+    const form = priceOptionForm.value;
+    if (!form.label.trim() || form.cost_price === '' || !Number.isFinite(Number(form.cost_price)) || Number(form.cost_price) < 0) {
+        versionErrors.value.priceOption = 'Nama sumber dan harga pokok wajib diisi angka valid.';
+        return;
+    }
+    const target = pendingPriceOptionItem.value.request;
+    if (isPriceBusy(target)) return;
+    const item = pendingPriceOptionItem.value.item;
+    const requestId = target.id;
+    setPriceBusy(target, true);
+    versionErrors.value.priceOption = '';
+    setPriceErr(target, '');
+    try {
+        const data = await jsonRequest('POST', route('requests.items.price-options.store', [requestId, item.id]), {
+            kind: form.kind,
+            label: form.label.trim(),
+            vendor_id: form.vendor_id ? Number(form.vendor_id) : null,
+            brand: form.brand.trim() || null,
+            cost_price: parseFloat(form.cost_price),
+            price_includes_tax: Boolean(form.price_includes_tax),
+            tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
+            is_selected: Boolean(form.is_selected),
+            note: form.note.trim() || null,
+            version: versionOf(target),
+        });
+        applyVersion(target, data.version);
+        showPriceOptionModal.value = false;
+        pendingPriceOptionItem.value = null;
+        await refreshDetail(requestId, { silent: true });
+    } catch (e) {
+        versionErrors.value.priceOption = e.message;
+        setPriceErr(target, e.message);
+    } finally {
+        setPriceBusy(target, false);
+    }
+};
+
+const selectPriceOption = async (request, option) => {
+    if (isPriceBusy(request)) return;
+    setPriceBusy(request, true);
+    setPriceErr(request, '');
+    // Optimistik: chip pilihan berpindah seketika tanpa menunggu server.
+    const list = requestDetails.value[request.id]?.items
+        ?.find(i => String(i.id) === String(option.request_item_id))?.price_options;
+    const prev = (list || []).map(o => ({ id: o.id, is_selected: o.is_selected }));
+    (list || []).forEach(o => { o.is_selected = String(o.id) === String(option.id); });
+    try {
+        const data = await jsonRequest('PATCH', route('requests.price-options.select', [request.id, option.id]), {
+            version: versionOf(request),
+        });
+        applyVersion(request, data.version);
+    } catch (e) {
+        (list || []).forEach(o => {
+            const p = prev.find(x => String(x.id) === String(o.id));
+            if (p) o.is_selected = p.is_selected;
+        });
+        setPriceErr(request, e.message);
+    } finally {
+        setPriceBusy(request, false);
+    }
+};
+
+const confirmDeletePriceOption = (request, item, option) => {
+    deletingPriceOptionData.value = { request, item, option };
+    showDeletePriceOptionModal.value = true;
+};
+
+const deletePriceOption = async () => {
+    if (!deletingPriceOptionData.value) return;
+    const { request, option } = deletingPriceOptionData.value;
+    if (isPriceBusy(request)) return;
+    setPriceBusy(request, true);
+    setPriceErr(request, '');
+    try {
+        const data = await jsonRequest('DELETE', route('requests.price-options.destroy', [request.id, option.id]), {
+            version: versionOf(request),
+        });
+        applyVersion(request, data.version);
+        showDeletePriceOptionModal.value = false;
+        deletingPriceOptionData.value = null;
+        await refreshDetail(request.id, { silent: true });
+    } catch (e) {
+        showDeletePriceOptionModal.value = false;
+        setPriceErr(request, e.message);
+    } finally {
+        setPriceBusy(request, false);
+    }
+};
+
+/* ---------- hapus request (super-admin) ---------- */
+const showDeleteRequestModal = ref(false);
+const deletingRequest = ref(null);
+const deleteRequestReason = ref('');
+const confirmDeleteRequest = (request) => {
+    deletingRequest.value = request;
+    deleteRequestReason.value = '';
+    versionErrors.value.deleteRequest = '';
+    showDeleteRequestModal.value = true;
+};
+const executeDeleteRequest = () => {
+    if (!deletingRequest.value) return;
+    router.delete(route('requests.destroy', deletingRequest.value.id), {
+        data: { reason: deleteRequestReason.value },
+        preserveScroll: true,
+        onSuccess: () => {
+            showDeleteRequestModal.value = false;
+            deletingRequest.value = null;
+            // request dihapus, reload daftar tanpa cache detail (baris hilang).
+            router.reload({ only: ['items', 'counts'], preserveState: true, preserveScroll: true });
+        },
+        onError: (e) => {
+            versionErrors.value.deleteRequest = e.reason || 'Gagal menghapus request.';
+        },
+    });
+};
+
+const priceOptionsOf = (item) => item.price_options || item.priceOptions || [];
+
+/* ---------- pajak ---------- */
+const taxOptions = computed(() => (props.taxRates || []).map(t => ({
+    value: t.id,
+    label: `${t.name} (${(Number(t.rate) * 100).toFixed(Number(t.rate) * 100 % 1 === 0 ? 0 : 1)}%)`,
+})));
+
+const taxOf = (option) => {
+    if (!option) return null;
+    if (option.tax) return option.tax;
+    const id = option.tax_rate_id;
+    if (!id) return null;
+    return (props.taxRates || []).find(t => String(t.id) === String(id)) || null;
+};
+
+/** Pecah harga jadi DPP, pajak, total. price_includes_tax = harga sudah termasuk pajak. */
+const priceBreakdown = (costPrice, tax, includesTax) => {
+    const gross = Number(costPrice) || 0;
+    const rate = Number(tax?.rate) || 0;
+    if (includesTax && rate > 0) {
+        const dpp = gross / (1 + rate);
+        return { dpp, tax: gross - dpp, total: gross, rate };
+    }
+    const taxAmount = gross * rate;
+    return { dpp: gross, tax: taxAmount, total: gross + taxAmount, rate };
+};
+
+const optionBreakdown = (option) => priceBreakdown(option?.cost_price, taxOf(option), !!option?.price_includes_tax);
+const formBreakdown = computed(() => {
+    const tax = (props.taxRates || []).find(t => String(t.id) === String(priceOptionForm.value.tax_rate_id)) || null;
+    return priceBreakdown(priceOptionForm.value.cost_price, tax, !!priceOptionForm.value.price_includes_tax);
+});
+const remarkColumnsOf = (request) => {
+    const detail = requestDetails.value[request.id];
+    return detail?.remark_columns || request.remark_columns || request.remarkColumns || [];
+};
+const remarkValueOf = (item, column) => {
+    const rows = item.remarks || [];
+    const hit = column ? rows.find(r => String(r.column_id) === String(column.id)) : rows[0];
+    return hit ? (hit.value ?? '') : '';
+};
+const remarkPrintEnabled = (item, column) => {
+    const row = (item.remarks || []).find(r => String(r.column_id) === String(column?.id));
+    return row?.print_on_quotation ?? true;
+};
+const selectedPrice = (item) => priceOptionsOf(item).find(o => o.is_selected) || null;
+
+const viewMode = ref('table');
+const viewTabs = [
+    { id: 'table', label: 'Tabel' },
+    { id: 'kanban', label: 'Kanban' },
+    { id: 'pivot', label: 'Pivot' },
+    { id: 'graph', label: 'Grafik' },
+];
+const statusViewRows = computed(() => {
+    const rows = props.items?.data || [];
+    return (props.statuses || []).map((status) => {
+        const key = status.value ?? status.id ?? status;
+        const label = status.label ?? status.name ?? statusLabel(key);
+        const requests = rows.filter((row) => row.extraction_status === key);
+        return { key, label, requests, count: requests.length, itemCount: requests.reduce((sum, row) => sum + Number(row.items_count || 0), 0) };
+    }).filter((group) => group.count > 0 || (props.filters?.status && String(group.key) === String(props.filters.status)));
+});
+const picPivotRows = computed(() => {
+    const groups = new Map();
+    for (const row of (props.items?.data || [])) {
+        const name = row.pic?.name || 'Tanpa PIC';
+        const current = groups.get(name) || { name, requests: 0, items: 0 };
+        current.requests += 1;
+        current.items += Number(row.items_count || 0);
+        groups.set(name, current);
+    }
+    return [...groups.values()].sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name));
+});
+const maxStatusCount = computed(() => Math.max(1, ...statusViewRows.value.map((row) => row.count)));
+
+const formatDate = (val) => val ? new Date(val).toLocaleDateString('id-ID') : '-';
+const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val || 0);
+</script>
+
+<template>
+    <AuthenticatedLayout>
+        <template #header>
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <h2 class="text-xl font-semibold text-[#1f1e1d]">Requests</h2>
+                            <p class="text-xs text-[#6b6a68] mt-0.5">Smart Request-to-Quotation</p>
+                        </div>
+                        <div class="flex items-center gap-2 w-fit">
+                            <div class="flex border border-[#e5e4df] rounded-lg overflow-hidden bg-white" role="tablist" aria-label="Pilih tampilan">
+                                <button
+                                    v-for="tab in viewTabs"
+                                    :key="tab.id"
+                                    type="button"
+                                    role="tab"
+                                    :aria-selected="viewMode === tab.id"
+                                    @click="viewMode = tab.id"
+                                    class="px-3 py-1.5 text-sm font-medium transition relative"
+                                    :class="viewMode === tab.id
+                                        ? 'bg-[#0F5C4D] text-white z-10'
+                                        : 'text-[#6b6a68] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
+                                >
+                                    {{ tab.label }}
+                                </button>
+                            </div>
+                            <button
+                                v-if="can?.create"
+                                type="button"
+                                @click="showUploadPdfModal = true"
+                                class="px-3 py-1.5 text-sm font-medium text-[#0F5C4D] bg-white border border-[#0F5C4D] rounded-lg hover:bg-[#f0faf6] transition"
+                            >
+                                Upload PDF PR
+                            </button>
+                            <a v-if="can?.create" :href="route('requests.create')" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
+                                + Request Baru
+                            </a>
+                        </div>
+                    </div>
+                </template>
+
+        <div class="bg-white rounded-xl border border-[#e5e4df] p-4 sm:p-6">
+            <Head title="Requests" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+                <div>
+                    <InputLabel value="Cari" />
+                    <div class="relative mt-1">
+                        <svg class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9a9995]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0" />
+                        </svg>
+                        <TextInput
+                            v-model="search"
+                            placeholder="Nomor, pelanggan, kapal..."
+                            class="w-full pl-9"
+                        />
+                    </div>
+                </div>
+                <div>
+                    <InputLabel value="Status" />
+                    <SelectInput
+                        v-model="statusFilter"
+                        :options="statuses"
+                        placeholder="Semua Status"
+                        class="mt-1"
+                    />
+                </div>
+                <div v-if="vessels?.length">
+                    <InputLabel value="Kapal" />
+                    <SelectInput
+                        v-model="vesselFilter"
+                        :options="vessels"
+                        placeholder="Semua Kapal"
+                        class="mt-1"
+                    />
+                </div>
+                <div v-if="pics?.length">
+                    <InputLabel value="PIC" />
+                    <SelectInput
+                        v-model="picFilter"
+                        :options="pics"
+                        placeholder="Semua PIC"
+                        class="mt-1"
+                    />
+                </div>
+                <div v-if="can?.see_all">
+                    <InputLabel value="Tampilkan Request" />
+                    <SelectInput
+                        v-model="ownerFilter"
+                        :options="ownerOpts"
+                        placeholder="Saya"
+                        class="mt-1"
+                    />
+                </div>
+                <div>
+                    <InputLabel value="Per Halaman" />
+                    <SelectInput
+                        v-model="perPage"
+                        :options="perPageOpts"
+                        placeholder="15"
+                        class="mt-1"
+                    />
+                </div>
+            </div>
+
+            <!-- Filter chips aktif -->
+            <div class="flex flex-wrap items-center gap-2 mb-4 min-h-7">
+                <span
+                    v-for="chip in activeFilterChips"
+                    :key="chip.key"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
+                    :class="chipToneClass[chip.tone]"
+                >
+                    {{ chip.label }}
+                    <button
+                        v-if="chip.removable !== false"
+                        type="button"
+                        class="opacity-60 hover:opacity-100 transition"
+                        :aria-label="`Hapus filter ${chip.label}`"
+                        @click="chip.clear()"
+                    >
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </span>
+                <button
+                    v-if="activeFilterChips.some(c => c.removable !== false)"
+                    type="button"
+                    class="text-xs text-[#6b6a68] underline hover:text-[#1f1e1d] transition"
+                    @click="clearAllFilters"
+                >
+                    Hapus semua
+                </button>
+            </div>
+
+            <div class="flex flex-wrap gap-2 mb-5">
+                <button
+                    v-for="(count, key) in counts"
+                    :key="key"
+                    type="button"
+                    @click="clickStatusPill(key)"
+                    class="px-2.5 py-1 text-xs font-medium rounded-full transition"
+                    :class="(key === 'all' ? statusFilter === '' : statusFilter === key) ? 'bg-[#0F5C4D] text-white' : 'bg-[#f5f4ef] text-[#6b6a68] hover:bg-[#e5e4df]'"
+                >
+                    {{ key === 'all' ? 'Semua' : statusLabel(key) }} ({{ count }})
+                </button>
+            </div>
+
+            <div v-if="viewMode === 'table'" class="overflow-x-auto -mx-4 sm:mx-0">
+                <table class="w-full text-sm min-w-[980px]">
+                    <thead>
+                        <tr class="border-b border-[#e5e4df] bg-[#faf9f5]">
+                            <th class="px-3 py-3 w-8"></th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Nomor Request</th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Tanggal</th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Pelanggan</th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Kapal</th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Dokumen sumber</th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">PIC</th>
+                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Status</th>
+                            <th class="px-3 py-3 text-right font-medium text-[#6b6a68]">Item</th>
+                        
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[#e5e4df]">
+                        <template v-for="req in items.data" :key="req.id">
+                            <tr class="hover:bg-[#faf9f5] cursor-pointer" :class="expandedId === req.id ? 'bg-[#f0faf6]' : ''" @click="toggleExpand(req)">
+                                <td class="px-3 py-3">
+                                    <svg class="w-4 h-4 text-[#6b6a68] transition-transform" :class="expandedId === req.id ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                                </td>
+                                <td class="px-3 py-3 font-medium text-[#1f1e1d]">{{ req.request_number }}</td>
+                                <td class="px-3 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
+                                    <input v-if="isEditing(req, 'request_date')" data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
+                                    <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ formatDate(req.request_date) }}</span>
+                                </td>
+                                <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'customer')">
+                                    <SelectInput v-if="isEditing(req, 'customer')" data-inline-editor v-model="inlineValue" :options="customers" placeholder="Pilih pelanggan" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" />
+                                    <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.customer?.name ?? '-' }}</span>
+                                </td>
+                                <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'vessel')">
+                                    <SelectInput v-if="isEditing(req, 'vessel')" data-inline-editor v-model="inlineValue" :options="vesselsFor(req)" placeholder="Pilih kapal" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" />
+                                    <template v-else>
+                                        <span v-if="req.vessel?.name" :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.vessel.name }}</span>
+                                        <span v-else-if="req.vessel_name_custom">{{ req.vessel_name_custom }}</span>
+                                        <button v-else type="button" class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 transition" @click="openVesselPicker(req)">+ Isi Kapal</button>
+                                    </template>
+                                </td>
+                                <td class="px-3 py-3">
+                                    <a
+                                        v-if="req.source_attachment_id && (req.source_attachment?.original_name || req.sourceAttachment?.original_name)"
+                                        :href="route('requests.source-pdf', req.id)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="text-[#0F5C4D] hover:underline"
+                                        @click.stop
+                                        :title="req.notes || 'Buka dokumen sumber'"
+                                    >{{ req.source_attachment?.original_name || req.sourceAttachment?.original_name }}</a>
+                                    <span v-else class="text-[#9a9995]">-</span>
+                                </td>
+                                <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'pic')">
+                                    <SelectInput v-if="isEditing(req, 'pic')" data-inline-editor v-model="inlineValue" :options="pics" placeholder="Pilih PIC" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" />
+                                    <span v-else :class="req.can?.change_owner ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.pic?.name ?? '-' }}</span>
+                                </td>
+                                <td class="px-3 py-3">
+                                    <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded-full" :class="getBadgeClass(req.extraction_status)">{{ statusLabel(req.extraction_status) }}</span>
+                                </td>
+                                <td class="px-3 py-3 text-right text-[#6b6a68]">{{ req.items_count ?? detailFor(req).items?.length ?? 0 }}</td>
+                            </tr>
+
+                            <tr v-if="expandedId === req.id">
+                                                            <td colspan="10" class="p-0 bg-[#faf9f5]">
+                                    <div class="p-4 sm:p-6 border-t border-[#e5e4df] space-y-6">
+
+                                        <section>
+                                            <div class="flex items-center justify-between mb-3">
+                                                <h4 class="font-semibold text-[#1f1e1d]">Header Request</h4>
+                                                <button v-if="!editingRequest && req.can?.update" @click="openHeaderEdit(req)" class="text-sm text-[#0F5C4D] hover:underline">Edit</button>
+                                            </div>
+
+                                            <div v-if="!editingRequest" class="grid grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+                                                <div><div class="text-[#6b6a68]">Tanggal</div><div class="font-medium">{{ formatDate(req.request_date) }}</div></div>
+                                                <div><div class="text-[#6b6a68]">Pelanggan</div><div class="font-medium">{{ req.customer?.name ?? '-' }}</div></div>
+                                                <div><div class="text-[#6b6a68]">Perusahaan (PT/CV)</div><div class="font-medium">{{ req.company?.name ?? '-' }}</div></div>
+                                                <div><div class="text-[#6b6a68]">Kapal</div><div class="font-medium">{{ req.vessel?.name ?? req.vessel_name_custom ?? '-' }}</div></div>
+                                                <div><div class="text-[#6b6a68]">PIC</div><div class="font-medium">{{ req.pic?.name ?? '-' }}</div></div>
+                                                <div class="col-span-2 lg:col-span-4">
+                                                    <div class="text-[#6b6a68]">File PDF PR</div>
+                                                    <a
+                                                        v-if="req.source_attachment_id && (req.source_attachment?.original_name || req.sourceAttachment?.original_name)"
+                                                        :href="route('requests.source-pdf', req.id)"
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        class="font-medium text-[#0F5C4D] hover:underline break-all"
+                                                    >{{ req.source_attachment?.original_name || req.sourceAttachment?.original_name }}</a>
+                                                    <div v-else class="font-medium text-[#6b6a68]">-</div>
+                                                </div>
+                                                <div class="col-span-2 lg:col-span-4" v-if="req.notes"><div class="text-[#6b6a68]">Catatan</div><div class="whitespace-pre-line">{{ req.notes }}</div></div>
+                                            </div>
+
+                                            <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                                <div>
+                                                    <InputLabel value="Pelanggan" />
+                                                    <SelectInput v-model="editingRequest.customer_id" :options="customers" class="mt-1" />
+                                                </div>
+                                                <div>
+                                                    <InputLabel value="Perusahaan (PT/CV)" />
+                                                    <SelectInput v-model="editingRequest.company_id" :options="companies" class="mt-1" />
+                                                </div>
+                                                <div>
+                                                    <InputLabel value="Kapal" />
+                                                    <SelectInput v-model="editingRequest.vessel_id" :options="customerVessels" placeholder="Pilih kapal pelanggan" class="mt-1" />
+                                                    <TextInput
+                                                        v-model="editingRequest.vessel_name_custom"
+                                                        placeholder="Atau ketik nama kapal khusus (mis. ATK-GA)"
+                                                        class="mt-2 w-full"
+                                                        @input="editingRequest.vessel_id = ''"
+                                                    />
+                                                    <p class="mt-1 text-xs text-[#6b6a68]">Isi salah satu: pilih kapal pelanggan atau ketik nama kapal khusus.</p>
+                                                </div>
+                                                <div v-if="can?.change_owner">
+                                                    <InputLabel value="PIC" />
+                                                    <SelectInput v-model="editingRequest.pic_id" :options="pics" class="mt-1" />
+                                                </div>
+                                                <div>
+                                                    <InputLabel value="Tanggal Request" />
+                                                    <TextInput v-model="editingRequest.request_date" type="date" class="mt-1 w-full" />
+                                                </div>
+                                                <div class="sm:col-span-2 lg:col-span-4">
+                                                    <InputLabel value="Catatan" />
+                                                    <textarea v-model="editingRequest.notes" rows="2" class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent" />
+                                                </div>
+                                                <div class="sm:col-span-2 lg:col-span-4 flex gap-2">
+                                                    <PrimaryButton @click="saveHeader(req)">Simpan</PrimaryButton>
+                                                    <SecondaryButton @click="editingRequest = null">Batal</SecondaryButton>
+                                                </div>
+                                                <InputError :message="versionErrors.header" class="sm:col-span-2 lg:col-span-4" />
+                                            </div>
+                                        </section>
+
+                                        <section>
+                                            <div class="flex items-center justify-between mb-3">
+                                                <h4 class="font-semibold text-[#1f1e1d]">Item</h4>
+                                                <button v-if="req.can?.update" @click="openItemEdit(req, {})" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">+ Tambah Item</button>
+                                            </div>
+
+                                            <div class="overflow-x-auto">
+                                                <table class="w-full text-sm min-w-[720px]">
+                                                    <thead>
+                                                        <tr class="border-b border-[#e5e4df] bg-white">
+                                                            <th class="px-3 py-2 w-10 text-left font-medium text-[#6b6a68]">No</th>
+                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Item</th>
+                                                            <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Qty</th>
+                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Satuan</th>
+                                                            <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Harga Terpilih</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-[#e5e4df] bg-white">
+                                                        <template v-for="(it, idx) in detailFor(req).items" :key="it.id">
+                                                            <tr
+                                                                v-if="!editingItem || editingItem.id !== it.id"
+                                                                class="hover:bg-[#faf9f5] cursor-pointer transition"
+                                                                :class="expandedItemId === it.id ? 'bg-[#f0faf6]' : ''"
+                                                                @click="toggleItemExpand(it)"
+                                                            >
+                                                                <td class="px-3 py-2 text-[#6b6a68]">
+                                                                    <div class="flex items-center gap-1.5">
+                                                                        <svg
+                                                                            class="w-3.5 h-3.5 text-[#6b6a68] transition-transform shrink-0"
+                                                                            :class="expandedItemId === it.id ? 'rotate-90 text-[#0F5C4D]' : ''"
+                                                                            fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                                                        >
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                                                                        </svg>
+                                                                        <span>{{ idx + 1 }}</span>
+                                                                    </div>
+                                                                </td>
+                                                                <td class="px-3 py-2 font-medium text-[#1f1e1d]" @click.stop>
+                                                                    <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'name_raw'" v-model="inlineItemDraft" type="text" maxlength="500" class="inline-item-editor w-full min-w-40 px-2 py-1 border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
+                                                                    <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit nama item" @click.stop="startInlineItemEdit(req, it, 'name_raw')">{{ it.item?.name ?? it.name_raw ?? '-' }}</button>
+                                                                </td>
+                                                                <td class="px-3 py-2 text-right" @click.stop>
+                                                                    <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'quantity'" v-model="inlineItemDraft" type="number" min="0.0001" step="any" class="inline-item-editor w-24 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
+                                                                    <button v-else type="button" class="text-right rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit jumlah" @click.stop="startInlineItemEdit(req, it, 'quantity')">{{ it.quantity }}</button>
+                                                                </td>
+                                                                <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
+                                                                    <SelectInput v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'unit_id'" v-model="inlineItemDraft" :options="units" placeholder="Pilih satuan" @update:modelValue="saveInlineItemEdit(req, it)" @keydown="inlineItemKeydown($event, req, it)" @blur="cancelInlineItemEdit" />
+                                                                    <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit satuan" @click.stop="startInlineItemEdit(req, it, 'unit_id')">{{ it.unit?.name ?? it.item?.unit?.name ?? '-' }}</button>
+                                                                </td>
+                                                                <td class="px-3 py-2 text-right" @click.stop>
+                                                                    <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
+                                                                    <template v-else-if="selectedPrice(it)">
+                                                                        <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit harga" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(optionBreakdown(selectedPrice(it)).total) }}</button>
+                                                                        <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}</div>
+                                                                    </template>
+                                                                    <button v-else type="button" class="text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk isi harga" @click.stop="startInlineItemEdit(req, it, 'price')">-</button>
+                                                                </td>
+                                                                <td class="px-3 py-2">
+                                                                    <div v-if="req.can?.update" class="flex items-center justify-end gap-3">
+                                                                        <button @click.stop="openItemEdit(req, it)" class="text-xs text-[#0F5C4D] hover:underline">Edit</button>
+                                                                        <button @click.stop="confirmDeleteItem(req, it)" class="text-xs text-red-600 hover:underline">Hapus</button>
+                                                                    </div>
+                                                                    <span v-else class="block text-right text-xs text-[#9a9995]">Hanya lihat</span>
+                                                                </td>
+                                                            </tr>
+                                                            <tr v-else class="bg-[#f0faf6]">
+                                                                <td class="px-3 py-2">{{ it.id ? idx + 1 : '+' }}</td>
+                                                                <td class="px-3 py-2 space-y-1">
+                                                                                                                                <input type="text" v-model.trim="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                                <input type="text" v-model.trim="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                                <input type="text" v-model.trim="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            </td>
+                                                                <td class="px-3 py-2">
+                                                                    <input type="number" min="1" v-model.number="editingItem.quantity" class="w-20 px-2 py-1 border border-[#e5e4df] rounded text-sm" />
+                                                                </td>
+                                                                <td class="px-3 py-2">
+                                                                    <SelectInput v-model="editingItem.unit_id" :options="units" placeholder="Satuan" />
+                                                                </td>
+                                                                <td class="px-3 py-2 text-[#6b6a68]">-</td>
+                                                                <td class="px-3 py-2">
+                                                                    <div class="flex items-center justify-end gap-2">
+                                                                        <button @click="saveItem" class="text-xs font-medium text-[#0F5C4D] hover:underline">Simpan</button>
+                                                                        <button @click="editingItem = null" class="text-xs text-[#6b6a68] hover:underline">Batal</button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+
+                                                            <!-- Item Detail Row (Price Options) -->
+                                                            <tr
+                                                                v-if="expandedItemId === it.id && (!editingItem || editingItem.id !== it.id)"
+                                                            >
+                                                                <td colspan="6" class="p-0 bg-[#fbfbf8]">
+                                                                    <div class="px-4 py-3 border-t border-[#e5e4df] space-y-4">
+                                                                        <!-- Remark / Deskripsi (baris bisa ditambah, tiap baris bisa dipilih dicetak) -->
+                                                                        <div class="space-y-2">
+                                                                            <div class="flex items-center justify-between">
+                                                                                <span class="text-xs font-semibold uppercase tracking-wide text-[#6b6a68]">Remark / Deskripsi</span>
+                                                                                <button
+                                                                                    v-if="req.can?.update"
+                                                                                    type="button"
+                                                                                    @click.stop="addRemarkRow(req)"
+                                                                                    class="text-xs font-medium text-[#0F5C4D] hover:underline"
+                                                                                >+ Tambah Baris</button>
+                                                                            </div>
+
+                                                                            <div v-if="remarkColumnsOf(req).length" class="space-y-1.5">
+                                                                                <div
+                                                                                    v-for="(col, idx) in remarkColumnsOf(req)"
+                                                                                    :key="'rv-' + it.id + '-' + col.id"
+                                                                                    class="flex items-start gap-2 bg-white border border-[#e5e4df] rounded-lg px-2.5 py-1.5"
+                                                                                >
+                                                                                    <span class="text-[10px] font-semibold text-[#6b6a68] mt-2 w-3 shrink-0">{{ idx + 1 }}</span>
+                                                                                    <div class="w-32 shrink-0 pt-1.5 space-y-1">
+                                                                                                                                                                            <span class="block text-[11px] font-medium text-[#1f1e1d]">Remark / Deskripsi</span>
+                                                                                                                                                                            <button
+                                                                                                                                                                            v-if="req.can?.update"
+                                                                                                                                                                            type="button"
+                                                                                                                                                                            @click.stop="togglePrintOnQuotation(req, it, col)"
+                                                                                                                                                                                :title="remarkPrintEnabled(it, col) ? 'Klik untuk tidak dicetak pada penawaran' : 'Klik untuk dicetak pada penawaran'"
+                                                                                                                                                                                class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full font-medium transition cursor-pointer text-[10px] shrink-0"
+                                                                                                                                                                                :class="remarkPrintEnabled(it, col) ? 'bg-[#0F5C4D] text-white hover:bg-[#0d4d41]' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'"
+                                                                                                                                                                            >
+                                                                                                                                                                                <svg v-if="remarkPrintEnabled(it, col)" class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                                                                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+                                                                                                                                                                                </svg>
+                                                                                                                                                                                <svg v-else class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                                                                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                                                                                                                                                                                </svg>
+                                                                                                                                                                                <span>{{ remarkPrintEnabled(it, col) ? 'Cetak' : 'Off' }}</span>
+                                                                                                                                                                            </button>
+                                                                                                                                                                        </div>
+                                                                                    <textarea
+                                                                                        rows="2"
+                                                                                        :value="remarkValueOf(it, col)"
+                                                                                        :readonly="!req.can?.update"
+                                                                                        maxlength="500"
+                                                                                        @click.stop
+                                                                                        @input="req.can?.update && saveRemarkValue(req, it, col, $event.target.value)"
+                                                                                        @blur="req.can?.update && flushRemarkValue(req, it, col)"
+                                                                                        placeholder="Isi detail spesifikasi atau keterangan item..."
+                                                                                        class="flex-1 min-w-0 px-2 py-1 border border-[#e5e4df] rounded text-xs leading-5 resize-y focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]"
+                                                                                    ></textarea>
+                                                                                    <button
+                                                                                        v-if="req.can?.update"
+                                                                                        type="button"
+                                                                                        @click.stop="confirmDeleteRemarkColumn(req, col)"
+                                                                                        title="Hapus baris ini"
+                                                                                        class="text-gray-400 hover:text-red-600 font-bold leading-none transition shrink-0 mt-1"
+                                                                                    >×</button>
+                                                                                </div>
+                                                                            </div>
+                                                                            <p v-else class="px-3 py-2 text-xs text-[#6b6a68] bg-white border border-dashed border-[#e5e4df] rounded-lg">Belum ada baris remark. Klik "+ Tambah Baris".</p>
+                                                                            <p v-if="remarkErr(req)" class="text-xs text-red-600">{{ remarkErr(req) }}</p>
+                                                                        </div>
+
+                                                                        <!-- Opsi Harga -->
+                                                                        <div class="space-y-2 pt-3 border-t border-[#e5e4df]">
+                                                                            <div class="flex items-center justify-between">
+                                                                                <span class="text-xs font-semibold uppercase tracking-wide text-[#6b6a68]">Opsi Sumber & Harga</span>
+                                                                                <button v-if="req.can?.update" @click.stop="openAddPriceOption(req, it)" class="text-xs font-medium text-[#0F5C4D] hover:underline">+ Opsi</button>
+                                                                            </div>
+
+                                                                            <div v-if="priceOptionsOf(it).length" class="space-y-1.5">
+                                                                                <label
+                                                                                    v-for="opt in priceOptionsOf(it)"
+                                                                                    :key="opt.id"
+                                                                                    class="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white rounded-lg border border-[#e5e4df] transition"
+                                                                                >
+                                                                                    <input
+                                                                                        type="radio"
+                                                                                        :name="'opt-' + it.id"
+                                                                                        :checked="!!opt.is_selected"
+                                                                                        :disabled="!req.can?.update"
+                                                                                        @change="selectPriceOption(req, opt)"
+                                                                                        class="text-[#0F5C4D] focus:ring-[#0F5C4D] disabled:opacity-60"
+                                                                                    />
+                                                                                    <div class="flex-1 min-w-0">
+                                                                                        <div class="text-sm font-medium text-[#1f1e1d] truncate">{{ opt.label }}<span v-if="opt.brand" class="text-[#6b6a68] font-normal"> — {{ opt.brand }}</span></div>
+                                                                                        <div class="text-xs text-[#6b6a68]">{{ opt.kind === 'vendor' ? 'Vendor' : 'Stock' }}</div>
+                                                                                    </div>
+                                                                                    <div class="text-right">
+                                                                                        <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(optionBreakdown(opt).total) }}</div>
+                                                                                        <div class="text-[10px] text-[#6b6a68]">
+                                                                                            <template v-if="taxOf(opt) && Number(taxOf(opt).rate) > 0">
+                                                                                                {{ taxOf(opt).name }} · DPP {{ formatCurrency(optionBreakdown(opt).dpp) }}<span v-if="opt.price_includes_tax"> · termasuk</span>
+                                                                                            </template>
+                                                                                            <template v-else>Tanpa pajak</template>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    <button v-if="req.can?.update" @click.stop="confirmDeletePriceOption(req, it, opt)" class="text-red-500 hover:text-red-700 text-lg leading-none px-1">×</button>
+                                                                                </label>
+                                                                            </div>
+
+                                                                            <p v-else class="px-3 py-2 text-xs text-[#6b6a68]">Belum ada opsi harga untuk item ini.</p>
+                                                                            <p v-if="priceErr(req)" class="text-xs text-red-600">{{ priceErr(req) }}</p>
+                                                                        </div>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        </template>
+
+                                                        <!-- Baris tambah item baru: di luar v-for karena item baru belum punya id -->
+                                                        <tr v-if="editingItem && !editingItem.id && editingItem.requestId === req.id" class="bg-[#f0faf6]">
+                                                            <td class="px-3 py-2 text-[#0F5C4D] font-medium">+</td>
+                                                            <td class="px-3 py-2 space-y-1">
+                                                                                                                            <input type="text" v-model.trim="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            <input type="text" v-model.trim="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            <input type="text" v-model.trim="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                        </td>
+                                                            <td class="px-3 py-2">
+                                                                <input type="number" min="1" v-model.number="editingItem.quantity" class="w-20 px-2 py-1 border border-[#e5e4df] rounded text-sm" />
+                                                            </td>
+                                                            <td class="px-3 py-2">
+                                                                <SelectInput v-model="editingItem.unit_id" :options="units" placeholder="Satuan" />
+                                                            </td>
+                                                            <td class="px-3 py-2 text-[#6b6a68]">-</td>
+                                                            <td class="px-3 py-2">
+                                                                <div class="flex items-center justify-end gap-2">
+                                                                    <button @click="saveItem" class="text-xs font-medium text-[#0F5C4D] hover:underline">Simpan</button>
+                                                                    <button @click="editingItem = null" class="text-xs text-[#6b6a68] hover:underline">Batal</button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+
+                                                        <tr v-if="!detailFor(req).items?.length && !editingItem && !detailLoading(req)" class="bg-[#f0faf6]">
+                                                            <td colspan="7" class="px-3 py-6 text-center text-[#6b6a68]">Belum ada item. Klik "Tambah Item".</td>
+                                                        </tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <InputError :message="versionErrors.item" class="mt-2" />
+                                        </section>
+
+                                                                                <section class="border-t border-[#e5e4df] pt-4">
+                                                                                    <div class="flex items-start justify-between gap-4 mb-3">
+                                                                                        <div>
+                                                                                            <h4 class="font-semibold text-[#1f1e1d]">Lampiran</h4>
+                                                                                            <p class="text-xs text-[#6b6a68] mt-1">PDF, Excel (.xls/.xlsx), atau gambar JPG/JPEG. Maks. 20 MB per file.</p>
+                                                                                        </div>
+                                                                                        <div class="flex items-center gap-2" v-if="req.can?.update">
+                                                                                            <input :ref="el => { if (el) attachmentInputs[req.id] = el }" type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg" class="hidden" @change="uploadRequestAttachments(req, $event)" />
+                                                                                            <button type="button" @click="attachmentInputs[req.id]?.click()" :disabled="uploadingRequestId === req.id" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition disabled:opacity-60">
+                                                                                                {{ uploadingRequestId === req.id ? 'Mengunggah…' : '+ Unggah File' }}
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    </div>
+
+                                                                                    <p v-if="attachmentErrors[req.id]" class="text-sm text-red-600 mb-3">{{ attachmentErrors[req.id] }}</p>
+
+                                                                                    <div class="divide-y divide-[#e5e4df] border border-[#e5e4df] rounded-lg overflow-hidden">
+                                                                                        <div v-for="a in attachmentListFor(req)" :key="a.id" class="flex items-center justify-between gap-3 px-3 py-2.5">
+                                                                                            <div class="flex items-center gap-3 min-w-0">
+                                                                                                <span class="shrink-0 w-8 h-8 rounded-md grid place-items-center text-[10px] font-bold uppercase"
+                                                                                                      :class="{
+                                                                                                          'bg-red-50 text-red-600': a.extension === 'pdf',
+                                                                                                          'bg-green-50 text-green-700': a.extension === 'xls' || a.extension === 'xlsx',
+                                                                                                          'bg-blue-50 text-blue-600': a.extension === 'jpg' || a.extension === 'jpeg',
+                                                                                                      }">
+                                                                                                    {{ a.extension }}
+                                                                                                </span>
+                                                                                                <div class="min-w-0">
+                                                                                                    <a :href="a.url" class="block text-sm font-medium text-[#0F5C4D] hover:underline truncate" :title="a.name">{{ a.name }}</a>
+                                                                                                    <span class="text-xs text-[#6b6a68]">{{ formatBytes(a.size) }}</span>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <div class="flex items-center gap-2 shrink-0">
+                                                                                                <a :href="a.url" class="text-xs px-2 py-1 rounded border border-[#e5e4df] text-[#6b6a68] hover:bg-[#faf9f5]">Unduh</a>
+                                                                                                <button v-if="req.can?.update" type="button" @click="deleteAttachment(req, a)"
+                                                                                                        class="text-xs px-2 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50">
+                                                                                                    Hapus
+                                                                                                </button>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                        <div v-if="!attachmentListFor(req).length" class="px-3 py-6 text-center text-sm text-[#6b6a68]">
+                                                                                            Belum ada lampiran.
+                                                                                        </div>
+                                                                                    </div>
+                                                                                </section>
+
+                                                                                <section class="border-t border-[#e5e4df] pt-4">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <a
+                                                    v-if="['approved', 'sent', 'complete'].includes(req.extraction_status)"
+                                                    :href="route('print.request-quotation', req.id)"
+                                                    target="_blank"
+                                                    class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#0F5C4D] text-[#0F5C4D] hover:bg-[#ecf7f5] transition"
+                                                >
+                                                    Cetak Quotation A4
+                                                </a>
+                                                <button
+                                                    v-if="req.can?.delete"
+                                                    type="button"
+                                                    @click="confirmDeleteRequest(req)"
+                                                    class="px-3 py-1.5 text-sm font-medium rounded-lg border border-red-300 text-red-600 hover:bg-red-50 transition"
+                                                >
+                                                    Hapus Request
+                                                </button>
+                                                <template v-for="action in ['review', 'price', 'submit', 'approve', 'return', 'unapprove', 'send', 'complete', 'cancel']" :key="action">
+                                                    <button
+                                                        v-if="canTransition(req, action)"
+                                                        @click="openStatusModal(req, action)"
+                                                        class="px-3 py-1.5 text-sm font-medium rounded-lg transition"
+                                                        :class="actionVariant(action) === 'primary' ? 'bg-[#0F5C4D] text-white hover:bg-[#0d4d41]'
+                                                            : actionVariant(action) === 'danger' ? 'bg-red-600 text-white hover:bg-red-500'
+                                                            : 'bg-white border border-[#e5e4df] text-[#6b6a68] hover:bg-[#faf9f5]'"
+                                                    >
+                                                        {{ actionLabels[action] }}
+                                                    </button>
+                                                </template>
+                                                <span class="text-xs text-[#6b6a68] ml-auto">versi {{ req.version }}</span>
+                                            </div>
+                                            <InputError :message="versionErrors.transition" class="mt-2" />
+                                        </section>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
+
+                        <tr v-if="!items.data.length">
+                            <td colspan="8" class="px-4 py-10 text-center text-[#6b6a68]">Tidak ada request ditemukan.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div v-if="viewMode === 'kanban'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mt-4">
+                <section v-for="group in statusViewRows" :key="group.key" class="rounded-xl border border-[#e5e4df] bg-[#faf9f5] p-3 min-h-40">
+                    <header class="flex items-center justify-between mb-3">
+                        <h3 class="font-semibold text-sm text-[#1f1e1d]">{{ group.label }}</h3>
+                        <span class="text-xs rounded-full bg-white border border-[#e5e4df] px-2 py-0.5">{{ group.count }}</span>
+                    </header>
+                    <div class="space-y-2">
+                        <button v-for="req in group.requests" :key="req.id" type="button" @click="toggleExpand(req)" class="w-full text-left rounded-lg bg-white border border-[#e5e4df] p-3 hover:border-[#0F5C4D] transition">
+                            <div class="font-semibold text-sm text-[#0F5C4D]">{{ req.request_number }}</div>
+                            <div class="text-xs text-[#6b6a68] mt-1">{{ req.customer?.name || '-' }} · {{ req.vessel?.name || req.vessel_name_custom || '-' }}</div>
+                            <div class="flex justify-between text-xs text-[#6b6a68] mt-2"><span>{{ req.pic?.name || 'Tanpa PIC' }}</span><span>{{ req.items_count || 0 }} item</span></div>
+                        </button>
+                        <p v-if="!group.requests.length" class="text-xs text-[#9b9994] py-3 text-center">Tidak ada request</p>
+                    </div>
+                </section>
+                <p v-if="!statusViewRows.length" class="text-sm text-[#6b6a68] col-span-full py-8 text-center">Tidak ada data pada halaman ini.</p>
+            </div>
+
+            <div v-else-if="viewMode === 'pivot'" class="overflow-x-auto mt-4">
+                <table class="w-full text-sm">
+                    <thead><tr class="border-b border-[#e5e4df] bg-[#faf9f5]"><th class="text-left px-3 py-2">PIC</th><th class="text-right px-3 py-2">Jumlah Request</th><th class="text-right px-3 py-2">Jumlah Item</th></tr></thead>
+                    <tbody class="divide-y divide-[#e5e4df]"><tr v-for="row in picPivotRows" :key="row.name"><td class="px-3 py-2">{{ row.name }}</td><td class="px-3 py-2 text-right">{{ row.requests }}</td><td class="px-3 py-2 text-right">{{ row.items }}</td></tr><tr v-if="!picPivotRows.length"><td colspan="3" class="px-3 py-8 text-center text-[#6b6a68]">Tidak ada data pada halaman ini.</td></tr></tbody>
+                </table>
+                <p class="text-xs text-[#9b9994] mt-2">Ringkasan dihitung dari data halaman aktif.</p>
+            </div>
+
+            <div v-else-if="viewMode === 'graph'" class="space-y-3 mt-4 max-w-3xl">
+                <div v-for="row in statusViewRows" :key="row.key" class="grid grid-cols-[8rem_1fr_3rem] items-center gap-3 text-sm">
+                    <span class="truncate text-[#6b6a68]">{{ row.label }}</span>
+                    <div class="h-3 rounded-full bg-[#f0efea] overflow-hidden"><div class="h-full rounded-full bg-[#0F5C4D] transition-all" :style="{ width: `${(row.count / maxStatusCount) * 100}%` }"></div></div>
+                    <span class="text-right font-medium">{{ row.count }}</span>
+                </div>
+                <p v-if="!statusViewRows.length" class="text-sm text-[#6b6a68] py-8 text-center">Tidak ada data pada halaman ini.</p>
+                <p class="text-xs text-[#9b9994]">Jumlah request per status, dihitung dari data halaman aktif.</p>
+            </div>
+
+            <Pagination :links="items.links" class="mt-4" v-if="viewMode === 'table' && items.last_page > 1" />
+        </div>
+
+        <Modal :show="showDeleteModal" @close="showDeleteModal = false" maxWidth="sm">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus item ini?</h3>
+                <p class="text-sm text-[#6b6a68] mb-3">Item akan dihapus dari request dan riwayatnya tetap tersimpan.</p>
+                <InputLabel value="Alasan penghapusan" />
+                <TextInput v-model="deleteReason" class="w-full mt-1 mb-2" required />
+                <InputError :message="versionErrors.item" />
+                <div class="flex justify-end gap-2">
+                    <SecondaryButton @click="showDeleteModal = false">Batal</SecondaryButton>
+                    <DangerButton @click="deleteItem">Hapus</DangerButton>
+                </div>
+            </div>
+        </Modal>
+
+        <Modal :show="showStatusModal" @close="showStatusModal = false" maxWidth="md">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">{{ actionLabels[pendingTransition?.action] }} — {{ pendingTransition?.request?.request_number }}</h3>
+                <p class="text-sm text-[#6b6a68] mb-4">Status saat ini: {{ statusLabel(pendingTransition?.request?.extraction_status) }}</p>
+
+                <div v-if="needsReason(pendingTransition?.action)" class="mb-4">
+                    <InputLabel :value="pendingTransition?.action === 'cancel' ? 'Alasan pembatalan (wajib)' : 'Alasan penolakan harga (wajib)'" />
+                    <textarea
+                        v-model="statusReason"
+                        rows="3"
+                        :placeholder="pendingTransition?.action === 'cancel' ? 'Contoh: PO dibatalkan oleh vendor / duplikat PR' : 'Contoh: harga di atas HPS'"
+                        class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent"
+                    />
+                    <p class="mt-1 text-xs text-[#6b6a68]">Alasan disimpan pada audit log dan ditampilkan pada riwayat status.</p>
+                </div>
+
+                <InputError :message="versionErrors.transition" class="mb-4" />
+
+                <div class="flex justify-end gap-2">
+                    <SecondaryButton @click="showStatusModal = false">Batal</SecondaryButton>
+                    <button
+                        @click="executeTransition"
+                        :disabled="processingTransition"
+                        class="px-4 py-2 text-sm font-medium rounded-lg transition disabled:opacity-60 disabled:cursor-not-allowed"
+                        :class="actionVariant(pendingTransition?.action) === 'danger' ? 'bg-red-600 text-white hover:bg-red-500' : 'bg-[#0F5C4D] text-white hover:bg-[#0d4d41]'"
+                    >
+                        {{ processingTransition ? 'Memproses...' : actionLabels[pendingTransition?.action] }}
+                    </button>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Add Remark Column Modal -->
+        <Modal :show="showRemarkColumnModal" @close="showRemarkColumnModal = false" maxWidth="md">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">Tambah Kolom Keterangan Dinamis</h3>
+                <p class="text-xs text-[#6b6a68] mb-4">Kolom kustom untuk mencatat spesifikasi, nomor referensi, atau detail tambahan per item.</p>
+
+                <div class="space-y-4">
+                    <div>
+                        <InputLabel value="Nama Kolom *" />
+                        <TextInput
+                            v-model="remarkColumnForm.label"
+                            placeholder="Contoh: Part Number, Serial Number, Catatan Teknis..."
+                            class="mt-1 w-full"
+                            @keydown.enter="submitRemarkColumn"
+                        />
+                    </div>
+                    <div>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                v-model="remarkColumnForm.print_on_quotation"
+                                class="rounded border-[#e5e4df] text-[#0F5C4D] focus:ring-[#0F5C4D]"
+                            />
+                            <span class="text-sm text-[#1f1e1d]">Cetak kolom ini pada dokumen Quotation</span>
+                        </label>
+                    </div>
+                    <InputError :message="versionErrors.remarkColumn" />
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <SecondaryButton @click="showRemarkColumnModal = false">Batal</SecondaryButton>
+                    <PrimaryButton @click="submitRemarkColumn">Simpan Kolom</PrimaryButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Delete Remark Column Modal -->
+        <Modal :show="showDeleteColumnModal" @close="showDeleteColumnModal = false" maxWidth="sm">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus Kolom Keterangan</h3>
+                <p class="text-sm text-[#6b6a68] mb-4">
+                    Kolom <span class="font-semibold text-[#1f1e1d]">"{{ deletingColumn?.column?.label }}"</span> beserta seluruh isian pada item di request ini akan dihapus.
+                </p>
+                <div class="flex justify-end gap-2">
+                    <SecondaryButton @click="showDeleteColumnModal = false">Batal</SecondaryButton>
+                    <DangerButton @click="deleteRemarkColumn">Hapus Kolom</DangerButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Add Price Option Modal -->
+        <Modal :show="showPriceOptionModal" @close="showPriceOptionModal = false" maxWidth="lg">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">Tambah Opsi Harga</h3>
+                <p class="text-sm text-[#6b6a68] mb-4">
+                    Item: <span class="font-medium text-[#1f1e1d]">{{ pendingPriceOptionItem?.item?.item?.name ?? 'Item' }}</span>
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <InputLabel value="Jenis Sumber *" />
+                        <SelectInput v-model="priceOptionForm.kind" :options="kindOpts" class="mt-1" />
+                    </div>
+                    <div>
+                        <InputLabel value="Pilih Vendor Terdaftar (Opsional)" />
+                        <SelectInput
+                            :modelValue="priceOptionForm.vendor_id"
+                            :options="vendors.map(v => ({ value: v.id, label: v.name }))"
+                            @update:modelValue="onVendorSelect"
+                            placeholder="Pilih Vendor..."
+                            class="mt-1"
+                        />
+                    </div>
+                    <div class="sm:col-span-2">
+                        <InputLabel value="Label / Nama Sumber " />
+                        <TextInput
+                            v-model="priceOptionForm.label"
+                            placeholder="Contoh: PT Vendor Contoh, Toko Glodok, Stok Gudang Surabaya..."
+                            class="mt-1 w-full"
+                        />
+                    </div>
+                    <div>
+                        <InputLabel value="Merek / Brand (Opsional)" />
+                        <TextInput
+                            v-model="priceOptionForm.brand"
+                            placeholder="Contoh: Yanmar, CAT, Mitsubishi..."
+                            class="mt-1 w-full"
+                        />
+                    </div>
+                    <div>
+                        <InputLabel value="Harga Pokok (Rp) *" />
+                        <TextInput
+                            v-model="priceOptionForm.cost_price"
+                            type="number"
+                            step="any"
+                            placeholder="0"
+                            class="mt-1 w-full"
+                        />
+                    </div>
+                    <div>
+                        <InputLabel value="Pajak" />
+                        <SelectInput
+                            v-model="priceOptionForm.tax_rate_id"
+                            :options="taxOptions"
+                            placeholder="Tanpa Pajak"
+                            class="mt-1"
+                        />
+                    </div>
+                    <div class="sm:col-span-2 rounded-lg border border-[#e5e4df] bg-[#faf9f5] px-3 py-2 space-y-1 text-sm">
+                        <div class="flex justify-between text-[#6b6a68]">
+                            <span>DPP</span>
+                            <span class="font-mono">{{ formatCurrency(formBreakdown.dpp) }}</span>
+                        </div>
+                        <div class="flex justify-between text-[#6b6a68]">
+                            <span>Pajak ({{ (formBreakdown.rate * 100).toFixed(formBreakdown.rate * 100 % 1 === 0 ? 0 : 1) }}%)</span>
+                            <span class="font-mono">{{ formatCurrency(formBreakdown.tax) }}</span>
+                        </div>
+                        <div class="flex justify-between font-semibold text-[#0F5C4D] border-t border-[#e5e4df] pt-1">
+                            <span>Total</span>
+                            <span class="font-mono">{{ formatCurrency(formBreakdown.total) }}</span>
+                        </div>
+                        <p v-if="priceOptionForm.price_includes_tax" class="text-[11px] text-[#6b6a68]">
+                            Harga pokok dianggap sudah termasuk pajak; DPP dihitung mundur.
+                        </p>
+                    </div>
+                    <div class="sm:col-span-2 flex flex-col sm:flex-row gap-4 pt-1">
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                v-model="priceOptionForm.price_includes_tax"
+                                class="rounded border-[#e5e4df] text-[#0F5C4D] focus:ring-[#0F5C4D]"
+                            />
+                            <span class="text-sm text-[#1f1e1d]">Harga pokok sudah termasuk pajak</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                v-model="priceOptionForm.is_selected"
+                                class="rounded border-[#e5e4df] text-[#0F5C4D] focus:ring-[#0F5C4D]"
+                            />
+                            <span class="text-sm text-[#1f1e1d]">Jadikan opsi harga terpilih langsung</span>
+                        </label>
+                    </div>
+                    <div class="sm:col-span-2">
+                        <InputLabel value="Catatan Tambahan (Opsional)" />
+                        <textarea
+                            v-model="priceOptionForm.note"
+                            rows="2"
+                            placeholder="Contoh: Pengiriman 3 hari kerja, garansi 6 bulan..."
+                            class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent"
+                        />
+                    </div>
+                    <InputError :message="versionErrors.priceOption" class="sm:col-span-2" />
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <SecondaryButton @click="showPriceOptionModal = false">Batal</SecondaryButton>
+                    <PrimaryButton @click="submitPriceOption">Simpan Opsi Harga</PrimaryButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Delete Price Option Modal -->
+        <Modal :show="showDeletePriceOptionModal" @close="showDeletePriceOptionModal = false" maxWidth="sm">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus Opsi Harga</h3>
+                <p class="text-sm text-[#6b6a68] mb-4">
+                    Hapus opsi harga <span class="font-semibold text-[#1f1e1d]">"{{ deletingPriceOptionData?.option?.label }}"</span>?
+                </p>
+                <div class="flex justify-end gap-2">
+                    <SecondaryButton @click="showDeletePriceOptionModal = false">Batal</SecondaryButton>
+                    <DangerButton @click="deletePriceOption">Hapus</DangerButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Hapus Request Modal -->
+        <Modal :show="showDeleteRequestModal" @close="showDeleteRequestModal = false" maxWidth="md">
+            <div class="p-6">
+                <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus Request</h3>
+                <p class="text-sm text-[#6b6a68] mb-4">
+                    Hapus request <span class="font-semibold text-[#1f1e1d]">{{ deletingRequest?.request_number }}</span>?
+                    Request akan dibatalkan dan dihapus (soft delete), riwayat tetap tercatat di audit.
+                </p>
+                <InputLabel value="Alasan penghapusan (wajib)" />
+                <textarea
+                    v-model="deleteRequestReason"
+                    rows="3"
+                    placeholder="Contoh: dokumen duplikat, salah upload, request dibatalkan customer..."
+                    class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent"
+                />
+                <p v-if="versionErrors.deleteRequest" class="mt-1 text-xs text-red-600">{{ versionErrors.deleteRequest }}</p>
+                <div class="flex justify-end gap-2 mt-5">
+                    <SecondaryButton @click="showDeleteRequestModal = false">Batal</SecondaryButton>
+                    <DangerButton @click="executeDeleteRequest">Hapus Request</DangerButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Upload PDF PR Modal -->
+        <Modal :show="showUploadPdfModal" @close="showUploadPdfModal = false" maxWidth="md">
+            <div class="p-6 space-y-4">
+                <h3 class="text-base font-semibold text-[#1f1e1d]">Upload Dokumen Purchase Request</h3>
+                <p class="text-sm text-[#6b6a68]">Pilih file PDF atau Excel (XLSX/XLS) PR dari customer. Sistem akan mengekstrak header dan item secara otomatis.</p>
+
+                <div v-if="uploadPdfForm.errors.file" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {{ uploadPdfForm.errors.file }}
+                </div>
+
+                <div>
+                    <InputLabel value="File Dokumen *"/>
+                    <input
+                        type="file"
+                        accept=".pdf,.xlsx,.xls"
+                        @change="onPdfFileSelected"
+                        class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent"
+                    />
+                    <p class="text-xs text-[#6b6a68] mt-1">Max 10MB. Format PDF, XLSX, atau XLS.</p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <InputLabel value="Pelanggan (Opsional)"/>
+                        <SelectInput v-model="uploadPdfForm.customer_id" :options="customers" class="mt-1 w-full" placeholder="Sistem coba deteksi otomatis"/>
+                    </div>
+                    <div>
+                        <InputLabel value="Kapal (Opsional)"/>
+                        <SelectInput v-model="uploadPdfForm.vessel_id" :options="vessels" class="mt-1 w-full" placeholder="Sistem coba deteksi otomatis"/>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-4 border-t border-[#e5e4df]">
+                    <SecondaryButton @click="showUploadPdfModal = false">Batal</SecondaryButton>
+                    <PrimaryButton :disabled="!uploadPdfForm.file" @click="submitUploadPdf">
+                        Upload & Ekstrak
+                    </PrimaryButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Vessel Picker Modal (inline from index row) -->
+        <Modal :show="showVesselPickerModal" @close="showVesselPickerModal = false" maxWidth="md">
+            <div class="p-6 space-y-4">
+                <h3 class="text-base font-semibold text-[#1f1e1d]">Isi Kapal Request</h3>
+                <p class="text-sm text-[#6b6a68]">Pilih kapal milik pelanggan atau ketik nama kapal khusus.</p>
+
+                <div>
+                    <InputLabel value="Kapal dari Master" />
+                    <SelectInput
+                        v-model="vesselPickerForm.vessel_id"
+                        :options="vesselPickerVessels"
+                        placeholder="Pilih kapal pelanggan"
+                        class="mt-1 w-full"
+                        @update:model-value="vesselPickerForm.vessel_name_custom = ''"
+                    />
+                    <p v-if="vesselPickerErrors.vessel_id" class="mt-1 text-sm text-red-600">{{ vesselPickerErrors.vessel_id[0] }}</p>
+                </div>
+
+                <div>
+                    <InputLabel value="Atau Nama Kapal Khusus" />
+                    <TextInput
+                        v-model="vesselPickerForm.vessel_name_custom"
+                        placeholder="Contoh: ATK-GA, KM. BAHANA, DLL"
+                        class="mt-1 w-full"
+                        @update:model-value="vesselPickerForm.vessel_id = ''"
+                    />
+                    <p v-if="vesselPickerErrors.vessel_name_custom" class="mt-1 text-sm text-red-600">{{ vesselPickerErrors.vessel_name_custom[0] }}</p>
+                    <p class="mt-1 text-xs text-[#6b6a68]">Isi salah satu: pilih kapal atau ketik nama khusus. Keduanya tidak boleh kosong.</p>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-4 border-t border-[#e5e4df]">
+                    <SecondaryButton @click="showVesselPickerModal = false">Batal</SecondaryButton>
+                    <PrimaryButton @click="saveVesselPicker">Simpan</PrimaryButton>
+                </div>
+            </div>
+        </Modal>
+    </AuthenticatedLayout>
+</template>

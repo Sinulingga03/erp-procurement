@@ -1,0 +1,893 @@
+<?php
+
+namespace App\Http\Controllers\Procurement;
+
+use App\Http\Controllers\Controller;
+use App\Models\Attachment;
+use App\Models\Customer;
+use App\Models\Item;
+use App\Models\Request as RequestModel;
+use App\Models\RequestItem;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\Vendor;
+use App\Models\Vessel;
+use App\Services\AuditLogger;
+use App\Services\DocumentSequence;
+use App\Services\RequestStatusService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use App\Http\Controllers\Concerns\ClampsPerPage;
+
+class RequestController extends Controller
+{
+    use ClampsPerPage;
+
+    public const WORKFLOW_STATUSES = [
+        'extracting'   => 'Ekstraksi PDF',
+        'needs_review' => 'Perlu Review',
+        'in_pricing'   => 'Input Harga',
+        'submitted'    => 'Menunggu Approval',
+        'returned'     => 'Dikembalikan',
+        'approved'     => 'Disetujui',
+        'sent'         => 'Terkirim',
+        'complete'     => 'Selesai',
+        'cancelled'    => 'Dibatalkan',
+    ];
+
+    /**
+     * Urutan tampil saat filter "Request saya": perlu review paling atas,
+     * selesai & dibatalkan paling bawah.
+     */
+    private const STATUS_SORT_PRIORITY = [
+        'needs_review' => 1,
+        'extracting'   => 2,
+        'in_pricing'   => 3,
+        'submitted'    => 4,
+        'returned'     => 5,
+        'approved'     => 6,
+        'sent'         => 7,
+        'complete'     => 8,
+        'cancelled'    => 9,
+    ];
+
+    public function __construct(
+        private RequestStatusService $statusService,
+        private AuditLogger $auditLogger
+    ) {
+    }
+
+    private function isAdmin(User $user): bool
+    {
+        return $user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing']);
+    }
+
+    public function index(Request $request)
+    {
+        $this->authorize('viewAny', RequestModel::class);
+        $user = $request->user();
+        $admin = $this->isAdmin($user);
+
+        $owner = $request->query('owner', 'all');
+        if (! in_array($owner, ['mine', 'all'], true)) {
+            $owner = 'all';
+        }
+
+        $query = RequestModel::with([
+            'customer:id,name,code',
+            'company:id,name,code',
+            'vessel:id,name,code',
+            'pic:id,name',
+            // Relasi morph "latest of many" memakai join beralias, jadi kolom harus
+            // dikualifikasi (attachments.*) — dan FK morph wajib ikut agar hasil
+            // eager-load bisa dicocokkan ke parent.
+            'sourceAttachment' => fn ($q) => $q->select([
+                'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
+                'attachments.file_name', 'attachments.original_name', 'attachments.mime',
+                'attachments.size', 'attachments.is_private',
+            ]),
+        ])->withCount('items');
+
+        if ($owner === 'mine') {
+            $query->where('pic_id', $user->id);
+        }
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(fn ($q) => $q->where('request_number', 'like', "%{$s}%")
+                ->orWhere('ordered_by', 'like', "%{$s}%")
+                ->orWhereHas('customer', fn ($q) => $q->where('name', 'like', "%{$s}%"))
+                ->orWhereHas('vessel', fn ($q) => $q->where('name', 'like', "%{$s}%")));
+        }
+
+        if ($request->filled('status')) {
+            $query->where('extraction_status', $request->status);
+        }
+
+        if ($request->filled('vessel_id')) {
+            $query->where('vessel_id', (int) $request->query('vessel_id'));
+        }
+
+        if ($request->filled('pic_id')) {
+            $query->where('pic_id', (int) $request->query('pic_id'));
+        }
+
+        $perPage = $this->perPage($request, 15);
+
+        if ($owner === 'mine') {
+            $workflowOrder = implode(',', array_map(
+                fn ($status) => "'{$status}'",
+                array_keys(self::STATUS_SORT_PRIORITY),
+            ));
+            $query->orderByRaw("FIELD(extraction_status, {$workflowOrder})");
+        }
+
+        $paginator = $query->orderByDesc('request_date')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->withQueryString();
+
+        // Tambahkan aksi yang tersedia per baris untuk UI
+        $paginator->getCollection()->transform(function (RequestModel $req) use ($user) {
+            $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
+            $req->setAttribute('can', [
+                'update' => $user->can('update', $req),
+                'delete' => $user->can('delete', $req),
+                'change_owner' => $user->can('changeOwner', $req),
+                'transition' => $user->can('transition', [$req, 'price']),
+            ]);
+            return $req;
+        });
+
+        return Inertia::render('Procurement/Requests/Index', [
+            'items'       => $paginator,
+            'taxRates'    => \App\Models\TaxRate::where('active', true)
+                ->orderBy('rate')->get(['id', 'name', 'rate']),
+            'filters'     => [
+                'search'   => $request->query('search', ''),
+                'status'   => $request->query('status', ''),
+                'owner'    => $owner,
+                'per_page' => $perPage,
+                'vessel_id' => $request->query('vessel_id', ''),
+                'pic_id' => $request->query('pic_id', ''),
+            ],
+            'statuses'    => collect(self::WORKFLOW_STATUSES)
+                ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
+                ->values(),
+            'pics'        => $admin ? Inertia::lazy(fn () => User::orderBy('name')->get(['id', 'name'])) : [],
+            'can'         => [
+                'create'       => $user->can('create', RequestModel::class),
+                'see_all'      => true,
+                'change_owner' => $admin,
+            ],
+            'counts'      => $this->statusCounts($user, $owner),
+            // Master data dikirim lazy: tidak ikut pada setiap pencarian/pagination.
+            'customers'   => Inertia::lazy(fn () => Customer::where('is_active', true)->get(['id', 'name', 'code'])),
+            'companies'   => Inertia::lazy(fn () => \App\Models\Company::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code'])),
+            'vessels'     => Inertia::lazy(fn () => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id'])),
+            'masterItems' => Inertia::lazy(fn () => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id'])),
+            'units'       => Inertia::lazy(fn () => Unit::orderBy('name')->get(['id', 'name', 'code'])),
+            'vendors'     => Inertia::lazy(fn () => Vendor::where('is_active', true)->get(['id', 'name'])),
+        ]);
+    }
+
+    public function detail(RequestModel $request)
+    {
+        $this->authorize('view', $request);
+
+        $request->load([
+                    'customer', 'vessel', 'pic',
+                    'items' => fn ($q) => $q->orderBy('line_no')
+                        ->with(['item.unit', 'unit', 'priceOptions.vendor', 'priceOptions.taxRate', 'remarks.column']),
+                    'remarkColumns',
+                ]);
+
+        return response()->json([
+                    'request' => [
+                        'id'                => $request->id,
+                        'version'           => $request->version,
+                        'items'             => $request->items->map(function ($item) {
+                    return [
+                        'id'                  => $item->id,
+                        'line_no'             => $item->line_no,
+                        'name_raw'            => $item->name_raw,
+                        'item'                => $item->item ? [
+                            'id'   => $item->item->id,
+                            'name' => $item->item->name,
+                            'code' => $item->item->code,
+                            'unit' => $item->item->unit ? [
+                                'id'   => $item->item->unit->id,
+                                'name' => $item->item->unit->name,
+                                'code' => $item->item->unit->code,
+                            ] : null,
+                        ] : null,
+                        'unit'                => $item->unit ? [
+                            'id'   => $item->unit->id,
+                            'name' => $item->unit->name,
+                            'code' => $item->unit->code,
+                        ] : null,
+                        'quantity'            => $item->quantity,
+                        'spec'                => $item->spec,
+                        'needs_review'        => $item->needs_review,
+                        'price_options'       => $item->priceOptions->map(function ($opt) {
+                            return [
+                                'id'              => $opt->id,
+                                'kind'            => $opt->kind,
+                                'label'           => $opt->label,
+                                'vendor_id'       => $opt->vendor_id,
+                                'vendor'          => $opt->vendor ? ['id' => $opt->vendor->id, 'name' => $opt->vendor->name] : null,
+                                'brand'           => $opt->brand,
+                                'cost_price'      => $opt->cost_price,
+                                'price_includes_tax' => $opt->price_includes_tax,
+                                'tax_rate_id'     => $opt->tax_rate_id,
+                                'tax'             => $opt->taxRate ? [
+                                    'id'   => $opt->taxRate->id,
+                                    'name' => $opt->taxRate->name,
+                                    'rate' => (float) $opt->taxRate->rate,
+                                ] : null,
+                                'lead_time_days'  => $opt->lead_time_days,
+                                'valid_until'     => $opt->valid_until,
+                                'note'            => $opt->note,
+                                'is_selected'     => $opt->is_selected,
+                            ];
+                        }),
+                        'remarks'             => $item->remarks->map(function ($r) {
+                            return [
+                                'id'        => $r->id,
+                                'column_id' => $r->column_id,
+                                'value'     => $r->value,
+                                'print_on_quotation' => (bool) $r->print_on_quotation,
+                                'column'    => $r->column ? [
+                                    'id'              => $r->column->id,
+                                    'label'           => $r->column->label,
+                                    'print_on_quotation' => $r->column->print_on_quotation,
+                                ] : null,
+                            ];
+                        }),
+                    ];
+                }),
+                'remark_columns'      => $request->remarkColumns->map(function ($c) {
+                    return ['id' => $c->id, 'label' => $c->label, 'print_on_quotation' => $c->print_on_quotation];
+                }),
+                'attachments'         => $request->attachments()
+                    ->where('kind', 'user_attachment')
+                    ->orderByDesc('id')
+                    ->get(['id', 'file_name', 'file_type', 'original_name', 'mime', 'size', 'created_at'])
+                    ->map(fn ($a) => [
+                        'id'        => $a->id,
+                        'name'      => $a->original_name ?: $a->file_name,
+                        'extension' => strtolower($a->file_type ?: pathinfo($a->file_path, PATHINFO_EXTENSION)),
+                        'mime'      => $a->mime,
+                        'size'      => $a->size,
+                        'url'       => route('requests.attachments.show', [$request->id, $a->id]),
+                        'uploaded_at' => optional($a->created_at)->toIso8601String(),
+                    ])->values()->all(),
+            ],
+        ]);
+    }
+
+    private function statusCounts(User $user, string $owner): array
+    {
+        $q = RequestModel::query();
+        if ($owner === 'mine') {
+            $q->where('pic_id', $user->id);
+        }
+
+        $rows = $q->selectRaw('extraction_status, count(*) as total')
+            ->groupBy('extraction_status')
+            ->pluck('total', 'extraction_status')
+            ->all();
+
+        $counts = ['all' => array_sum($rows)];
+        foreach (array_keys(self::WORKFLOW_STATUSES) as $status) {
+            $counts[$status] = (int) ($rows[$status] ?? 0);
+        }
+
+        return $counts;
+    }
+
+    public function create(Request $httpRequest)
+    {
+        $this->authorize('create', RequestModel::class);
+        $user = $httpRequest->user();
+
+        return Inertia::render('Procurement/Requests/Create', [
+            'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
+            'vessels'   => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
+            'items'     => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
+            'pics'      => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
+            'isAdmin'   => $this->isAdmin($user),
+        ]);
+    }
+
+    /** Master data ringkas untuk modal di halaman daftar (dimuat lazy dari klien). */
+    public function masterData(Request $httpRequest)
+    {
+        $user = $httpRequest->user();
+
+        return response()->json([
+            'customers'   => Customer::where('is_active', true)->get(['id', 'name', 'code']),
+            'vessels'     => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
+            'masterItems' => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
+            'units'       => Unit::orderBy('name')->get(['id', 'name', 'code']),
+            'vendors'     => Vendor::where('is_active', true)->get(['id', 'name']),
+            'pics'        => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
+        ]);
+    }
+
+    /** Pencarian item master (dasar smart auto-fill). */
+    public function searchItems(Request $httpRequest)
+    {
+        $q = trim((string) $httpRequest->get('q', ''));
+
+        $items = Item::where('is_active', true)
+            ->when($q !== '', fn ($query) => $query->where(function ($sub) use ($q) {
+                $sub->where('name', 'like', "%{$q}%")
+                    ->orWhere('code', 'like', "%{$q}%");
+            }))
+            ->orderBy('name')
+            ->limit(min(max((int) $httpRequest->get('limit', 20), 1), 50))
+            ->get(['id', 'name', 'code', 'unit_id']);
+
+        return response()->json(['data' => $items]);
+    }
+
+    public function store(Request $request)
+    {
+        $this->authorize('create', RequestModel::class);
+
+        $v = $request->validate([
+            'customer_id'  => 'required|exists:customers,id',
+            'vessel_id'    => 'nullable|exists:vessels,id',
+            'pic_id'       => 'nullable|exists:users,id',
+            'request_date' => 'required|date',
+            'ordered_by'   => 'nullable|string|max:255',
+            'notes'        => 'nullable|string',
+            'items'             => 'required|array|min:1',
+            'items.*.item_id'   => 'required|exists:items,id',
+            'items.*.quantity'  => 'required|numeric|min:0.01',
+            'items.*.unit_id'   => 'nullable|exists:units,id',
+            'items.*.spec'      => 'nullable|string|max:500',
+            'items.*.notes'     => 'nullable|string',
+        ]);
+
+        // Non-admin tidak boleh membuat request atas nama PIC lain.
+        $picId = $this->isAdmin($request->user())
+            ? (int) ($v['pic_id'] ?? $request->user()->id)
+            : (int) $request->user()->id;
+
+        try {
+            $model = DB::transaction(function () use ($v, $picId) {
+                $year = now()->year;
+                $seq = DocumentSequence::next('request', (string) $year);
+                $no = sprintf('REQ-%s-%04d', $year, $seq);
+
+                $model = RequestModel::create([
+                    'request_number'    => $no,
+                    'customer_id'       => $v['customer_id'],
+                    'vessel_id'         => $v['vessel_id'] ?? null,
+                    'pic_id'            => $picId,
+                    'request_date'      => $v['request_date'],
+                    'status'            => 'draft',
+                    'extraction_status' => 'in_pricing',
+                    'ordered_by'        => $v['ordered_by'] ?? null,
+                    'notes'             => $v['notes'] ?? null,
+                ]);
+
+                foreach (array_values($v['items']) as $i => $item) {
+                    $model->items()->create([
+                        'item_id'  => $item['item_id'],
+                        'unit_id'  => $item['unit_id'] ?? null,
+                        'line_no'  => $i + 1,
+                        'quantity' => $item['quantity'],
+                        'spec'     => $item['spec'] ?? null,
+                        'notes'    => $item['notes'] ?? null,
+                    ]);
+                }
+
+                return $model;
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            if ((int) $e->getCode() === 23000) {
+                throw ValidationException::withMessages([
+                    'request_number' => 'Nomor request sudah dipakai untuk pelanggan ini. Coba lagi.',
+                ]);
+            }
+            throw $e;
+        }
+
+        return redirect()->route('requests.index')
+            ->with('success', "Request {$model->request_number} berhasil dibuat.");
+    }
+
+    public function show(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('view', $request);
+
+        $request->load([
+            'customer:id,name,code',
+            'vessel:id,name,code',
+            'pic:id,name',
+            'items' => fn ($q) => $q->orderBy('line_no')
+                ->select('id','request_id','line_no','name_raw','item_id','unit_id','quantity','spec','needs_review')
+                ->with([
+                    'item:id,name,code,unit_id',
+                    'item.unit:id,name,code',
+                    'unit:id,name,code',
+                    'priceOptions' => fn ($p) => $p->select('id','request_item_id','kind','label','vendor_id','brand','cost_price','price_includes_tax','tax_rate_id','lead_time_days','valid_until','note','is_selected')->with('taxRate:id,name,rate'),
+                    'remarks',
+                ]),
+            'quotations' => fn ($q) => $q->select('id','request_id','quotation_number','status','current_revision')
+                ->with('currentRevision:id,quotation_id,total'),
+            'statusHistories:id,model_type,model_id,from_status,to_status,changed_by,reason,created_at',
+            'statusHistories.changedBy:id,name',
+        ]);
+
+        $quotations = $request->quotations->map(fn ($q) => $q->only([
+            'id','request_id','quotation_number','status',
+        ]) + [
+            'total_amount' => $q->currentRevision->first()?->total ?? 0,
+        ]);
+
+        $attachments = $request->attachments()
+            ->where('kind', 'user_attachment')
+            ->orderByDesc('id')
+            ->get(['id','file_path','file_name','file_type','original_name','mime','size','created_at'])
+            ->map(fn ($a) => [
+                'id' => $a->id,
+                'name' => $a->original_name ?: $a->file_name,
+                'mime' => $a->mime,
+                'extension' => strtolower($a->file_type ?: pathinfo($a->file_path, PATHINFO_EXTENSION)),
+                'size' => $a->size,
+                'url' => route('requests.attachments.show', [$request->id, $a->id]),
+                'uploaded_at' => optional($a->created_at)->toIso8601String(),
+            ])->values()->all();
+
+        return Inertia::render('Procurement/Requests/Show', [
+            'request'   => $request->only([
+                'id','request_number','customer_id','vessel_id','pic_id','request_date',
+                'ordered_by','notes','status','extraction_status','version','created_at','updated_at',
+                'number_source','number_confidence','number_needs_confirmation','number_conflict_note',
+            ]) + [
+                'customer' => $request->customer,
+                'vessel'   => $request->vessel,
+                'pic'      => $request->pic,
+                'items'    => $request->items,
+                'quotations' => $quotations,
+                'status_histories' => $request->statusHistories,
+                'attachments' => $attachments,
+            ],
+            'sourcePdf' => $request->sourceAttachment ? [
+                'name' => $request->sourceAttachment->original_name,
+                'size' => $request->sourceAttachment->size,
+                'url'  => route('requests.source-pdf', $request),
+            ] : null,
+            'canManageAttachments' => $httpRequest->user()->can('update', $request),
+        ]);
+    }
+
+    public function edit(RequestModel $request)
+    {
+        $this->authorize('update', $request);
+        $request->load('items.item');
+
+        return Inertia::render('Procurement/Requests/Edit', [
+            'request'   => $request,
+            'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
+            'vessels'   => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
+            'items'     => Item::where('is_active', true)->with('unit')->get(['id', 'name', 'code', 'unit_id']),
+            'pics'      => User::all(['id', 'name']),
+        ]);
+    }
+
+    public function update(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+
+        // pic_id sengaja tidak divalidasi: pengalihan PIC hanya lewat changeOwner (admin).
+        $v = $httpRequest->validate([
+            'customer_id'  => 'required|exists:customers,id',
+            'vessel_id'    => 'nullable|exists:vessels,id',
+            'request_date' => 'required|date',
+            'ordered_by'   => 'nullable|string|max:255',
+            'notes'        => 'nullable|string',
+            'version'      => 'required|integer',
+        ]);
+
+        $version = (int) $v['version'];
+        unset($v['version']);
+        if (isset($v['request_date'])) {
+            $v['request_date'] = \Illuminate\Support\Carbon::parse($v['request_date'])->toDateString();
+        }
+
+        $old = $request->only(['customer_id','vessel_id','request_date','ordered_by','notes']);
+        $this->atomicUpdate($request, $version, $v);
+
+        $this->auditLogger->record(
+            'request.header.updated',
+            $request,
+            $request,
+            $old,
+            $request->fresh()->only(['customer_id','vessel_id','request_date','ordered_by','notes']),
+            null
+        );
+
+        return redirect()->route('requests.index')->with('success', 'Request diperbarui.');
+    }
+
+    public function destroy(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('delete', $request);
+
+        $v = $httpRequest->validate([
+            'reason' => 'required|string|max:500',
+        ]);
+
+        // Satu jalur pembatalan: service mencatat status_histories + audit.
+        $this->statusService->transition($request, 'cancelled', $httpRequest->user(), $v['reason']);
+        $request->delete(); // soft delete
+
+        $this->auditLogger->record(
+            'request.deleted',
+            $request,
+            $request,
+            ['request_number' => $request->request_number],
+            ['deleted_reason' => $v['reason']],
+            $v['reason']
+        );
+
+        return redirect()->route('requests.index')->with('success', 'Request dibatalkan dan dihapus.');
+    }
+
+    public function storeAttachment(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+
+        $validated = $httpRequest->validate([
+            'files' => ['required', 'array', 'min:1', 'max:10'],
+            'files.*' => ['required', 'file', 'max:20480', 'mimes:pdf,xls,xlsx,jpg,jpeg'],
+        ]);
+
+        $saved = [];
+        try {
+            foreach ($validated['files'] as $file) {
+                $path = $file->store('request-attachments/' . $request->id, 'local');
+                $extension = strtolower($file->getClientOriginalExtension());
+                $attachment = $request->attachments()->create([
+                    'file_name' => basename($path),
+                    'file_path' => $path,
+                    'file_type' => $extension,
+                    'kind' => 'user_attachment',
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                    'sha256' => hash_file('sha256', $file->getRealPath()),
+                    'is_private' => true,
+                    'uploaded_by' => $httpRequest->user()->id,
+                ]);
+                $saved[] = $attachment;
+            }
+        } catch (\Throwable $e) {
+            foreach ($saved as $attachment) {
+                $attachment->delete();
+                Storage::disk('local')->delete($attachment->file_path);
+            }
+            throw $e;
+        }
+
+        return back()->with('success', count($saved) . ' lampiran berhasil diunggah.');
+    }
+
+    public function showAttachment(RequestModel $request, Attachment $attachment)
+    {
+        $this->authorize('view', $request);
+        abort_unless(
+            $attachment->attachable_type === RequestModel::class
+            && (int) $attachment->attachable_id === (int) $request->id
+            && $attachment->kind === 'user_attachment',
+            404
+        );
+
+        $path = $attachment->absolutePath();
+        abort_unless($path && is_file($path), 404, 'File tidak ditemukan.');
+
+        $safeName = preg_replace('/[^\\pL\\pN\\-_. ]+/u', '_', (string) $attachment->original_name) ?: 'lampiran';
+        return response()->download($path, substr($safeName, 0, 150), [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function destroyAttachment(Request $httpRequest, RequestModel $request, Attachment $attachment)
+    {
+        $this->authorize('update', $request);
+        abort_unless(
+            $attachment->attachable_type === RequestModel::class
+            && (int) $attachment->attachable_id === (int) $request->id
+            && $attachment->kind === 'user_attachment',
+            404
+        );
+
+        $path = $attachment->file_path;
+        $disk = $attachment->resolvedDisk();
+        $attachment->delete();
+        if ($disk) {
+            Storage::disk($disk)->delete($path);
+        }
+
+        return back()->with('success', 'Lampiran dihapus.');
+    }
+
+    public function updateHeader(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+
+        $v = $httpRequest->validate([
+            'customer_id'        => 'sometimes|required|exists:customers,id',
+            'company_id'         => 'sometimes|nullable|exists:companies,id',
+            'vessel_id'          => 'nullable|exists:vessels,id',
+            'vessel_name_custom' => 'nullable|string|max:255',
+            'request_date'       => 'sometimes|required|date',
+            'ordered_by'         => 'nullable|string|max:255',
+            'notes'              => 'nullable|string',
+            'version'            => 'required|integer',
+        ]);
+
+        $version = (int) $v['version'];
+        $old = $request->only(['customer_id','company_id','vessel_id','vessel_name_custom','request_date','ordered_by','notes']);
+        unset($v['version']);
+        if (isset($v['request_date'])) {
+            $v['request_date'] = \Illuminate\Support\Carbon::parse($v['request_date'])->toDateString();
+        }
+        $this->atomicUpdate($request, $version, $v);
+
+        $this->auditLogger->record(
+            'request.header.updated',
+            $request,
+            $request,
+            $old,
+            $request->fresh()->only(['customer_id','company_id','vessel_id','vessel_name_custom','request_date','ordered_by','notes']),
+            null
+        );
+
+        return back()->with('success', 'Header request diperbarui.');
+    }
+
+    public function storeItem(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+
+        $v = $httpRequest->validate([
+            'item_id'   => 'nullable|exists:items,id',
+            'name_raw'  => 'nullable|string|max:500|required_without:item_id',
+            'spec'      => 'nullable|string|max:500',
+            'unit_id'   => 'nullable|exists:units,id',
+            'quantity'  => 'required|numeric|min:0.0001',
+            'notes'     => 'nullable|string',
+            'version'   => 'required|integer',
+        ]);
+
+        $version = (int) $v['version'];
+        unset($v['version']);
+
+        $item = DB::transaction(function () use ($request, $v, $version) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== $version) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
+
+            $lineNo = (int) $locked->items()->max('line_no') + 1;
+
+            $created = $locked->items()->create([
+                'item_id'      => $v['item_id'] ?? null,
+                'name_raw'     => $v['name_raw'] ?? null,
+                'spec'         => $v['spec'] ?? null,
+                'unit_id'      => $v['unit_id'] ?? null,
+                'quantity'     => $v['quantity'],
+                'notes'        => $v['notes'] ?? null,
+                'line_no'      => $lineNo,
+                'needs_review' => empty($v['item_id']),
+            ]);
+
+            $locked->version = $locked->version + 1;
+            $locked->save();
+            $request->setRawAttributes($locked->getAttributes(), true);
+
+            return $created;
+        });
+
+        $this->auditLogger->record(
+            'request.item.created',
+            $request,
+            $item,
+            [],
+            $item->only(['item_id','name_raw','spec','unit_id','quantity','line_no']),
+            null
+        );
+
+        return back()->with('success', 'Item ditambahkan.');
+    }
+
+    public function updateItem(Request $httpRequest, RequestModel $request, RequestItem $item)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+        abort_unless($item->request_id === $request->id, 404);
+
+        $v = $httpRequest->validate([
+            'item_id'  => 'nullable|exists:items,id',
+            'name_raw' => 'nullable|string|max:500',
+            'spec'     => 'nullable|string|max:500',
+            'unit_id'  => 'nullable|exists:units,id',
+            'quantity' => 'sometimes|required|numeric|min:0.0001',
+            'notes'    => 'nullable|string',
+            'version'  => 'required|integer',
+        ]);
+
+        $version = (int) $v['version'];
+        $old = $item->only(['item_id','name_raw','spec','unit_id','quantity','notes']);
+        unset($v['version']);
+        if (array_key_exists('item_id', $v) && $v['item_id']) {
+            $v['needs_review'] = false;
+        }
+
+        DB::transaction(function () use ($request, $item, $v, $version) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== $version) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
+
+            $item->update($v);
+
+            $locked->version = $locked->version + 1;
+            $locked->save();
+            $request->setRawAttributes($locked->getAttributes(), true);
+        });
+
+        $this->auditLogger->record(
+            'request.item.updated',
+            $request,
+            $item,
+            $old,
+            $item->fresh()->only(['item_id','name_raw','spec','unit_id','quantity','notes']),
+            null
+        );
+
+        if ($httpRequest->wantsJson()) {
+            return response()->json([
+                'ok'      => true,
+                'version' => (int) $request->version,
+                'message' => 'Item diperbarui.',
+            ]);
+        }
+
+        return back()->with('success', 'Item diperbarui.');
+    }
+
+    public function destroyItem(Request $httpRequest, RequestModel $request, RequestItem $item)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+        abort_unless($item->request_id === $request->id, 404);
+
+        $v = $httpRequest->validate([
+            'version' => 'required|integer',
+            'reason'  => 'required|string|max:500',
+        ]);
+
+        $version = (int) $v['version'];
+        $old = $item->only(['item_id','name_raw','spec','unit_id','quantity']);
+
+        DB::transaction(function () use ($request, $item, $v, $version, $httpRequest) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== $version) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
+
+            $item->deleted_reason = $v['reason'];
+            $item->deleted_by     = $httpRequest->user()->id;
+            $item->save();
+            $item->delete(); // soft delete
+
+            $locked->version = $locked->version + 1;
+            $locked->save();
+            $request->setRawAttributes($locked->getAttributes(), true);
+        });
+
+        $this->auditLogger->record(
+            'request.item.deleted',
+            $request,
+            $item,
+            $old,
+            ['deleted_reason' => $v['reason']],
+            $v['reason']
+        );
+
+        return back()->with('success', 'Item dihapus.');
+    }
+
+    public function transition(Request $httpRequest, RequestModel $request)
+    {
+        $v = $httpRequest->validate([
+                    'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove',
+                    'reason' => 'nullable|string|max:500',
+                    'version' => 'nullable|integer',
+                ]);
+
+        abort_unless($httpRequest->user()->can('transition', [$request, $v['action']]), 403);
+
+        if (($v['version'] ?? null) !== null && (int) $request->version !== (int) $v['version']) {
+            throw ValidationException::withMessages([
+                'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+            ]);
+        }
+
+        $target = \App\Services\RequestStatusService::MATRIX[$v['action']]['to'] ?? null;
+        $oldStatus = $request->extraction_status;
+        $this->statusService->transition($request, $target, $httpRequest->user(), $v['reason'] ?? null);
+        $request->refresh();
+
+        return back()->with('success', 'Status request diperbarui menjadi '.self::WORKFLOW_STATUSES[$request->extraction_status].'.');
+    }
+
+    public function changeOwner(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('changeOwner', $request);
+
+        $v = $httpRequest->validate(['pic_id' => 'required|exists:users,id']);
+
+        $old = ['pic_id' => $request->pic_id];
+        $request->update(['pic_id' => $v['pic_id']]);
+
+        $this->auditLogger->record(
+            'request.pic_changed',
+            $request,
+            $request,
+            $old,
+            ['pic_id' => $v['pic_id']],
+            null
+        );
+
+        return back()->with('success', 'PIC request diperbarui.');
+    }
+
+    private function assertEditable(RequestModel $request): void
+    {
+        $user = auth()->user();
+        $isManagement = $user && $user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing']);
+        if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
+            throw ValidationException::withMessages([
+                'status' => 'Request pada status ini tidak dapat diubah.',
+            ]);
+        }
+    }
+
+    /** Update atomik dengan optimistic lock pada kolom version. */
+    private function atomicUpdate(RequestModel $request, int $clientVersion, array $data): void
+    {
+        $affected = RequestModel::whereKey($request->id)
+            ->where('version', $clientVersion)
+            ->update(array_merge($data, ['version' => DB::raw('version + 1')]));
+
+        if ($affected === 0) {
+            throw ValidationException::withMessages([
+                'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+            ]);
+        }
+
+        $request->refresh();
+    }
+}

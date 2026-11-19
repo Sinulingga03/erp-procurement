@@ -1,0 +1,125 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Activitylog\Traits\LogsActivity;
+use Spatie\Activitylog\LogOptions;
+
+class Request extends Model
+{
+    use SoftDeletes, LogsActivity;
+
+    protected $fillable = [
+        'request_number',
+        'customer_id',
+        'company_id',
+        'vessel_id',
+        'vessel_name_custom',
+        'pic_id',
+        'request_date',
+        'status',
+        'notes',
+        'ordered_by',
+        'source_attachment_id',
+        'extraction_status',
+        'version',
+        'number_source',
+        'number_confidence',
+        'number_needs_confirmation',
+        'number_conflict_note',
+        'number_confirmed_by_source',
+        'deleted_reason',
+        'deleted_by',
+        'unique_request_key',
+    ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (Request $request) {
+            $request->unique_request_key = $request->customer_id && $request->request_number
+                ? $request->customer_id . ':' . $request->request_number
+                : null;
+        });
+    }
+
+    protected $casts = [
+        'request_date' => 'date',
+        'extraction_status' => 'string',
+        'version' => 'integer',
+        'number_confidence' => 'float',
+        'number_needs_confirmation' => 'boolean',
+    ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontSubmitEmptyLogs();
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function vessel(): BelongsTo
+    {
+        return $this->belongsTo(Vessel::class);
+    }
+
+    public function pic(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_id');
+    }
+
+    /** The polymorphic attachment is the canonical source attachment. */
+    public function sourceAttachment(): MorphOne
+    {
+        return $this->morphOne(Attachment::class, 'attachable')
+            ->whereIn('kind', ['pdf_source', 'excel_source', 'source'])
+            ->ofMany('id', 'max');
+    }
+
+    /** Lampiran tambahan yang diunggah pengguna (bukan dokumen sumber). */
+    public function attachments(): MorphMany
+    {
+        return $this->morphMany(Attachment::class, 'attachable');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(RequestItem::class);
+    }
+
+    public function quotations(): HasMany
+    {
+        return $this->hasMany(Quotation::class);
+    }
+
+    public function remarkColumns(): HasMany
+    {
+        return $this->hasMany(RequestRemarkColumn::class)->orderBy('position');
+    }
+
+    public function extractionRuns(): HasMany
+    {
+        return $this->hasMany(ExtractionRun::class);
+    }
+
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(StatusHistory::class, 'model_id')->where('model_type', self::class)->orderByDesc('created_at');
+    }
+}

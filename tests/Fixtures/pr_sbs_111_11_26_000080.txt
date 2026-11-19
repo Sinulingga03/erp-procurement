@@ -1,0 +1,88 @@
+PURCHASE          REQUISITION
+
+MR Number  : PR/SBS/111/11/26/000080                    Order By                                       :  Naufal Yudha
+
+                                                        Email                                          :  naufal.yudha@sillomp.com
+
+No.     Item Code                     Item Name                                                        Remark                       Qty  Unit
+
+     1  00510347     [OPEX] WATERBATH CALIBRATION       WATERBATH (In-situ Calibration) TYPE: NE-                                   2    Lot
+
+                                                        4T. S/N: 126310 WATERBATH MAKER:
+
+                                                        CLIFTON TYPE: NE-4T S/N: 126310 EXPIRY
+
+                                                        DATE: 19 Dec 2026 WATERBATH (In-situ
+
+                                                        Calibration) TYPE : 90200-5T. S/N: 1048502
+
+                                                        WATERBATH MAKER: STANHOPE-SETA
+
+                                                        TYPE: 90200-5T S/N: 1048502 EXPIRY DATE:
+
+                                                        19 Dec 2026
+
+     2  00510348     [OPEX] CENTRIFUGE CALIBRATION      CENTRIFUGE (In-situ Calibration) TYPE:                                      1    Lot
+
+                                                        90000-3P. S/N: 1045983 CENTRIFUGE
+
+                                                        MAKER: STANHOPE-SETA TYPE: 90000-3P
+
+                                                        S/N: 1045983 EXPIRY DATE: 19 DEC 2026
+
+     3  00510349     [OPEX] TERMOMETER CALIBRATION      CALIBRATION TERMOMETER GLASS. S/N                                           1    Lot
+
+                                                        08008-15 TERMOMETER GLASS S/N: 08008-
+
+                                                        15 MANUFACTIRE: DIGI SENS MEASURING
+
+                                                        RANGE: 0 - 230 F / 2F EXPIRY DATE: 01 DEC
+
+                                                        2026
+
+     4  00523410     [OPEX] API HYDROMETER CALIBRATION  CALIBRATION API HYDROMETER. S/N                                             4    Unit
+
+                                                        554260 HYDROMETER TYPE : ASTM 57 HL
+
+                                                        S/N: 554260 MANUFACTURER: ROBINSON
+
+                                                        MANUFACTURING - USA CAPACITY: 59 - 71 C
+
+                                                        (RESOLUTION: 0,1 API); 60F EXPIRY DATE: 26
+
+                                                        Nov 2026 CALIBRATION API HYDROMETER.
+
+                                                        S/N 16707 HYDROMETER TYPE: ASTM 7 H
+
+                                                        S/N: 16707 MANUFACTURER: ZEAL
+
+                                                        MEASUREMENT RANGE: 59 - 71 API
+
+                                                        RESOLUTION: 0,1 API EXPIRY DATE: 26 Nov
+
+                                                        2026 CALIBRATION API HYDROMETER. S/N
+
+                                                        0982 HYDROMETER TYPE: 57HM-62 S/N:
+
+                                                        0982 MANUFACTURE: LUDWIG SCHNEIDER
+
+                                                        CAPACITY/RESOLUTION: 59 - 71 API / 0.1 API
+
+                                                        EXPIRY DATE:26 Nov 2026 CALIBRATION API
+
+                                                        HYDROMETER, S/N 1018 HYDROMETER
+
+                                                        TYPE: 57HM-62 S/N: 1018 MANUFACTURE:
+
+                                                        LUDWIG SCHNEIDER
+
+                                                        CAPACITY/RESOLUTION: 59 - 71 API / 0.1 API
+
+                                                        EXPIRY DATE: 26 Nov 2026
+
+Terms and Condition
+
+                                      This is computer - generated document. No signature is required
+
+                                                                                                                                         Page:  1  o  f  1
+

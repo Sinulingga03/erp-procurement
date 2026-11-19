@@ -1,0 +1,66 @@
+PERMINTAAN PASOKAN TETAP STORE ENGINE                                             Kode :
+
+                      (ENGINE STORE FIXED SUPPLY REQUISITION)                       REV : 4         Date : 19 Feb 2025
+
+                                                                                                    Engine Store
+
+                                                                                                            Supply Period
+
+Petunjuk (Guidance):                                                                                January
+
+1. Nomor permintaan harus berurutan dan berkelanjutan                                               April
+
+     Requisition number shall be sequenced and continued                                            July
+
+2. Data barang yang diminta agar diisi lengkap dan jelas                                            October                 √
+
+     Requested items shall be described in details.
+
+Vessel       : MEGAN ZOUVES 1                                               Date :  10/26/2026
+
+Req. No : 031/EFS/MZ1/10-2026
+
+No.               Item Name            Maker/Model   Part Number      Unit  ROB     Req      App            Remarks
+
+                                                                                    Qty      Qty
+
+02. Filtration - Lube Oil Filter
+
+1 Lube Filter                          Weichai       13055724         Pcs   7       30       30             FILTER L.O A/E
+
+03. Filtration - Fuel Oil Filter
+
+1    Fuel Filter                       Weichai       1000422384       Pcs   2       20          20  MAIN FILTER F.O A/E
+
+2    Fuel Filter                       Weichai       1000700908       Pcs   7       10       10     SEPARATOR F.O A/E
+
+04. Filtration - Racor Filter Element
+
+1    Racor Filter Element 30 Micron    Parker        2020PM           Pcs   4       30          30  Rakor Filter M/E & A/E
+
+2    Racor Filter Element 10 Micron    Parker        2020TM           Pcs   6       30          30  Rakor Filter M/E & A/E
+
+3    Racor Filter Element 2 Micron     Parker        2020SM           Pcs   6       30          30  Rakor Filter M/E & A/E
+
+05. Filtration - Water Filter
+
+1    Cartridge Water Filter 05 Micron  Nano Filter   10 inchi         Pcs   3       20       20     Water Filter Kitchen Sink
+
+2    Cartridge Water Filter 10 Micron  Nano Filter   10 inchi         Pcs   3       20       20     Water Filter Kitchen Sink
+
+Additional Items (Jika Ada) *Harus Sesuai Category Fixed Supply   Ini
+
+1 Air Filter WEICHAI WP-KLQ            WEICHAI       1302263E         Pcs                                   Air Filter AE
+
+             Proposed By                             Acknowledged By                                Approved By
+
+        Name & Sign (Stamp)                          Name & Sign (Stamp)                     Name & Sign (Stamp)
+
+                  (Debiyanto)                        (Haspanri)                                     (Nama)
+
+             Chief Engineer                               Master                             Operation/Technical  Dept
+
+     Date :  10/26/2026                Date :        10/26/2026                     Date  :
+
+                                                                                                                               Page 1 of
+

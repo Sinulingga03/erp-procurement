@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class PriceOption extends Model
+{
+    protected $fillable = [
+        'request_item_id',
+        'kind',
+        'label',
+        'vendor_id',
+        'brand',
+        'cost_price',
+        'price_includes_tax',
+        'tax_rate_id',
+        'lead_time_days',
+        'valid_until',
+        'note',
+        'source',
+        'is_selected',
+        'created_by',
+    ];
+
+    protected $casts = [
+        'cost_price' => 'decimal:2',
+        'price_includes_tax' => 'boolean',
+        'lead_time_days' => 'integer',
+        'valid_until' => 'date',
+        'is_selected' => 'boolean',
+    ];
+
+    public function requestItem(): BelongsTo
+    {
+        return $this->belongsTo(RequestItem::class);
+    }
+
+    public function taxRate(): BelongsTo
+    {
+        return $this->belongsTo(TaxRate::class);
+    }
+
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(Vendor::class);
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+}
