@@ -645,6 +645,29 @@ class RequestController extends Controller
         if (isset($v['request_date'])) {
             $v['request_date'] = \Illuminate\Support\Carbon::parse($v['request_date'])->toDateString();
         }
+
+        // Kapal harus milik pelanggan yang dipakai. Inline edit pelanggan tidak
+        // mengirim vessel_id, jadi kapal lama otomatis dilepas agar tidak
+        // tersimpan pasangan pelanggan-kapal yang tidak valid.
+        $customerId = (int) ($v['customer_id'] ?? $request->customer_id);
+        $vesselId = array_key_exists('vessel_id', $v) ? $v['vessel_id'] : null;
+        if (array_key_exists('vessel_id', $v) && $vesselId) {
+            $belongs = \App\Models\Vessel::whereKey($vesselId)->where('customer_id', $customerId)->exists();
+            if (! $belongs) {
+                throw ValidationException::withMessages([
+                    'vessel_id' => 'Kapal tidak terdaftar pada pelanggan yang dipilih.',
+                ]);
+            }
+            $v['vessel_name_custom'] = null;
+        } elseif (! array_key_exists('vessel_id', $v) && isset($v['customer_id'])) {
+            $currentVessel = $request->vessel_id
+                ? \App\Models\Vessel::find($request->vessel_id)
+                : null;
+            if ($currentVessel && (int) $currentVessel->customer_id !== (int) $v['customer_id']) {
+                $v['vessel_id'] = null;
+            }
+        }
+
         $this->atomicUpdate($request, $version, $v);
 
         $this->auditLogger->record(

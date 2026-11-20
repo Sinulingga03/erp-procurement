@@ -55,12 +55,25 @@ const props = defineProps({
 
 const page = usePage();
 
-// Master data dikirim lazy oleh controller: minta sekali saat komponen dipasang.
-// Juga dipakai ulang setiap editor inline dibuka, karena Inertia membuang props
-// lazy setiap kali ada kunjungan penuh (simpan header, ubah status, dsb).
+// Cache master-data lokal: Inertia mengosongkan props lazy pada navigasi status/filter.
+const masterData = ref({ customers: [], companies: [], vessels: [], masterItems: [], units: [], vendors: [], pics: [] });
+watch(() => [props.customers, props.companies, props.vessels, props.masterItems, props.units, props.vendors, props.pics], ([customers, companies, vessels, masterItems, units, vendors, pics]) => {
+    for (const [key, value] of Object.entries({ customers, companies, vessels, masterItems, units, vendors, pics })) {
+        if (Array.isArray(value) && value.length) masterData.value[key] = value;
+    }
+}, { immediate: true });
+const customers = computed(() => masterData.value.customers);
+const companies = computed(() => masterData.value.companies);
+const vessels = computed(() => masterData.value.vessels);
+const masterItems = computed(() => masterData.value.masterItems);
+const units = computed(() => masterData.value.units);
+const vendors = computed(() => masterData.value.vendors);
+const pics = computed(() => masterData.value.pics);
+
+// Master data dikirim lazy; hydrate saat masuk, lalu cache bertahan saat props direset.
 onMounted(() => {
     ensureMasterData();
-    if (!Array.isArray(props.pics)) {
+    if (!Array.isArray(pics.value) || !pics.value.length) {
         router.reload({ only: ['pics'], preserveState: true, preserveScroll: true });
     }
 });
@@ -380,7 +393,7 @@ const activeFilterChips = computed(() => {
         });
     }
     if (vesselFilter.value) {
-        const v = (props.vessels || []).find(x => String(x.id) === String(vesselFilter.value));
+        const v = (vessels.value || []).find(x => String(x.id) === String(vesselFilter.value));
         chips.push({
             key: 'vessel',
             label: `Kapal: ${v ? (v.code ? `${v.code} - ${v.name}` : v.name) : vesselFilter.value}`,
@@ -389,7 +402,7 @@ const activeFilterChips = computed(() => {
         });
     }
     if (picFilter.value) {
-        const p = (props.pics || []).find(x => String(x.id) === String(picFilter.value));
+        const p = (pics.value || []).find(x => String(x.id) === String(picFilter.value));
         chips.push({
             key: 'pic',
             label: `PIC: ${p?.name ?? picFilter.value}`,
@@ -473,13 +486,16 @@ watch(
 );
 
 // --- Inline edit sel tabel (klik sel → input, Enter simpan, Escape batal) ---
-const inlineEdit = ref({ id: null, field: null });
-const inlineValue = ref('');
+const inlineEdit = ref({ id: null, field: null, value: '' });
+const inlineValue = computed({
+    get: () => inlineEdit.value.value,
+    set: (value) => { inlineEdit.value.value = value; },
+});
 const inlineSaving = ref(false);
 const inlineError = ref('');
 
 const vesselsFor = (req) =>
-    (props.vessels || []).filter((v) => String(v.customer_id) === String(req.customer_id));
+    (vessels.value || []).filter((v) => String(v.customer_id) === String(req.customer_id));
 
 const INLINE_FIELDS = {
     request_date: { attr: 'request_date' },
@@ -490,31 +506,33 @@ const INLINE_FIELDS = {
 
 const isEditing = (req, field) => inlineEdit.value.id === req.id && inlineEdit.value.field === field;
 
-const startEdit = (req, field) => {
+const startEdit = async (req, field) => {
     const cfg = INLINE_FIELDS[field];
     if (!cfg) return;
     if (cfg.owner ? !req.can?.change_owner : !req.can?.update) return;
+    if (!cfg.owner && (field === 'customer' || field === 'vessel' || field === 'pic')) {
+        await ensureMasterData();
+    }
     inlineError.value = '';
-    inlineEdit.value = { id: req.id, field };
     const raw = req[cfg.attr] ?? '';
-    inlineValue.value = field === 'request_date'
+    const val = field === 'request_date'
         ? String(raw).slice(0, 10)
         : String(raw);
+    inlineEdit.value = { id: req.id, field, value: val };
     nextTick(() => document.querySelector('[data-inline-editor]')?.focus());
 };
 
 const cancelInline = () => {
-    inlineEdit.value = { id: null, field: null };
-    inlineValue.value = '';
+    inlineEdit.value = { id: null, field: null, value: '' };
     inlineError.value = '';
 };
 
 const saveInline = (req) => {
-    const field = inlineEdit.value.field;
+    const { field, value } = inlineEdit.value;
     if (!field || inlineSaving.value) return;
     const cfg = INLINE_FIELDS[field];
     const current = String(req[cfg.attr] ?? '');
-    const next = String(inlineValue.value ?? '').trim();
+    const next = String(value ?? '').trim();
     if (next === current) {
         cancelInline();
         return;
@@ -525,20 +543,40 @@ const saveInline = (req) => {
     }
 
     inlineSaving.value = true;
+    const currentVersion = versionOf(req);
     const payload = cfg.owner
         ? { pic_id: next }
-        : { [cfg.attr]: next === '' ? null : next, version: versions.value[req.id] ?? req.version };
+        : { [cfg.attr]: next === '' ? null : next, version: currentVersion };
     const routeName = cfg.owner ? 'requests.owner.update' : 'requests.header.update';
+    const previousValue = req[cfg.attr];
+    const previousCustomer = req.customer;
+    const previousVessel = req.vessel;
 
     router.patch(route(routeName, req.id), payload, {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
-            if (!cfg.owner && versions.value[req.id] != null) versions.value[req.id] += 1;
+            if (!cfg.owner) {
+                applyVersion(req, currentVersion + 1);
+                req[cfg.attr] = next === '' ? null : (Number.isNaN(Number(next)) ? next : Number(next));
+                if (field === 'customer') {
+                    req.customer = customers.value?.find((item) => Number(item.id) === Number(next)) || null;
+                    if (req.vessel && Number(req.vessel.customer_id) !== Number(next)) {
+                        req.vessel_id = null;
+                        req.vessel = null;
+                    }
+                } else if (field === 'vessel') {
+                    req.vessel = vesselsFor(req).find((item) => Number(item.id) === Number(next)) || null;
+                    if (req.vessel) req.vessel_id = req.vessel.id;
+                }
+            }
             cancelInline();
         },
         onError: (errors) => {
-            inlineError.value = Object.values(errors || {})[0] || 'Gagal menyimpan.';
+            req[cfg.attr] = previousValue;
+            if (field === 'customer') req.customer = previousCustomer;
+            if (field === 'vessel') req.vessel = previousVessel;
+            inlineError.value = Object.values(errors || {}).flat().find(Boolean) || 'Gagal menyimpan.';
         },
         onFinish: () => {
             inlineSaving.value = false;
@@ -657,7 +695,7 @@ const saveInlineItemEdit = async (request, item) => {
                         {
                             kind: 'vendor',
                             label: '',
-                            vendor_id: props.vendors[0]?.id ?? null,
+                            vendor_id: vendors.value[0]?.id ?? null,
                             cost_price: Number(value),
                             price_includes_tax: false,
                             tax_rate_id: null,
@@ -695,7 +733,7 @@ const saveInlineItemEdit = async (request, item) => {
             if (!name || name === current) { cancelInlineItemEdit(); return; }
             payload.name_raw = name;
             // cari master item yang nama-nya sama (case-insensitive, trim)
-            const match = props.masterItems.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
+            const match = masterItems.value.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
             payload.item_id = match ? match.id : null;
         } else if (field === 'quantity') {
             const qty = Number(value);
@@ -716,13 +754,13 @@ const saveInlineItemEdit = async (request, item) => {
             if (Object.hasOwn(payload, 'name_raw')) {
                 item.name_raw = payload.name_raw;
                 item.item = payload.item_id
-                    ? (props.masterItems.find(m => Number(m.id) === Number(payload.item_id)) || item.item)
+                    ? (masterItems.value.find(m => Number(m.id) === Number(payload.item_id)) || item.item)
                     : null;
             }
             if (Object.hasOwn(payload, 'quantity')) item.quantity = payload.quantity;
             if (Object.hasOwn(payload, 'unit_id')) {
                 item.unit_id = payload.unit_id;
-                item.unit = props.units.find(u => Number(u.id) === Number(payload.unit_id)) || item.unit;
+                item.unit = units.value.find(u => Number(u.id) === Number(payload.unit_id)) || item.unit;
             }
             applyVersion(request, result.version);
             versionErrors.value.item = '';
@@ -747,13 +785,13 @@ const toggleItemExpand = (item) => {
 /* ---------- header ---------- */
 const customerVessels = computed(() => {
     if (!editingRequest.value?.customer_id) return [];
-    return props.vessels.filter((vessel) => Number(vessel.customer_id) === Number(editingRequest.value.customer_id));
+    return vessels.value.filter((vessel) => Number(vessel.customer_id) === Number(editingRequest.value.customer_id));
 });
 
 const vesselPickerVessels = computed(() => {
     const customerId = vesselPickerRequest.value?.customer_id;
     if (!customerId) return [];
-    return props.vessels.filter((vessel) => Number(vessel.customer_id) === Number(customerId));
+    return vessels.value.filter((vessel) => Number(vessel.customer_id) === Number(customerId));
 });
 
 const openHeaderEdit = (request) => {
@@ -1128,7 +1166,7 @@ const openAddPriceOption = (request, item) => {
 const onVendorSelect = (vendorId) => {
     priceOptionForm.value.vendor_id = vendorId;
     if (vendorId) {
-        const found = props.vendors.find(v => String(v.id) === String(vendorId));
+        const found = vendors.value.find(v => String(v.id) === String(vendorId));
         if (found && !priceOptionForm.value.label) {
             priceOptionForm.value.label = found.name;
         }
@@ -1504,7 +1542,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </td>
                                 <td class="px-3 py-3 font-medium text-[#1f1e1d]">{{ req.request_number }}</td>
                                 <td class="px-3 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
-                                    <input v-if="isEditing(req, 'request_date')" data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
+                                    <input v-if="isEditing(req, 'request_date')" data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" @blur="saveInline(req)" />
                                     <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ formatDate(req.request_date) }}</span>
                                 </td>
                                 <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'customer')">

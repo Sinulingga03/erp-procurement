@@ -18,7 +18,16 @@ const props = defineProps({
     },
 });
 
-const emit = defineEmits(['update:modelValue']);
+const emit = defineEmits(['update:modelValue', 'change']);
+
+const handleChange = (event) => {
+    const strValue = event.target.value;
+    const value = strValue === ''
+        ? ''
+        : (optionValueMap.value.get(strValue) ?? strValue);
+    emit('update:modelValue', value);
+    emit('change', value);
+};
 
 const isAllowEmpty = computed(() =>
     props.allowEmpty ?? (props.placeholder !== undefined && props.placeholder !== ''),
@@ -58,15 +67,6 @@ const optionValueMap = computed(() => {
     normalizedOptions.value.forEach((opt) => map.set(String(opt.value), opt.value));
     return map;
 });
-
-const handleChange = (event) => {
-    const strValue = event.target.value;
-    if (strValue === '') {
-        emit('update:modelValue', '');
-        return;
-    }
-    emit('update:modelValue', optionValueMap.value.get(strValue) ?? strValue);
-};
 
 // Pastikan select value selalu string untuk native select
 const selectValue = computed(() =>
