@@ -510,6 +510,8 @@ const startEdit = async (req, field) => {
     const cfg = INLINE_FIELDS[field];
     if (!cfg) return;
     if (cfg.owner ? !req.can?.change_owner : !req.can?.update) return;
+    // Jika sel yang sama sudah diedit, jangan reset nilai yang sedang diketik
+    if (isEditing(req, field)) return;
     if (!cfg.owner && (field === 'customer' || field === 'vessel' || field === 'pic')) {
         await ensureMasterData();
     }
@@ -531,10 +533,19 @@ const saveInline = (req) => {
     const { field, value } = inlineEdit.value;
     if (!field || inlineSaving.value) return;
     const cfg = INLINE_FIELDS[field];
-    const current = String(req[cfg.attr] ?? '');
+    // Normalisasi current sesuai tipe field agar perbandingan akurat
+    const rawCurrent = req[cfg.attr] ?? '';
+    const current = field === 'request_date'
+        ? String(rawCurrent).slice(0, 10)
+        : String(rawCurrent);
     const next = String(value ?? '').trim();
     if (next === current) {
         cancelInline();
+        return;
+    }
+    // Validasi tanggal wajib diisi
+    if (field === 'request_date' && !next) {
+        inlineError.value = 'Tanggal request wajib diisi.';
         return;
     }
     if (!cfg.owner && next === '' && field === 'customer') {
@@ -558,7 +569,8 @@ const saveInline = (req) => {
         onSuccess: () => {
             if (!cfg.owner) {
                 applyVersion(req, currentVersion + 1);
-                req[cfg.attr] = next === '' ? null : (Number.isNaN(Number(next)) ? next : Number(next));
+                // Tanggal selalu disimpan sebagai string YYYY-MM-DD, bukan dikonversi ke Number
+                req[cfg.attr] = next === '' ? null : (field === 'request_date' ? next : (Number.isNaN(Number(next)) ? next : Number(next)));
                 if (field === 'customer') {
                     req.customer = customers.value?.find((item) => Number(item.id) === Number(next)) || null;
                     if (req.vessel && Number(req.vessel.customer_id) !== Number(next)) {
@@ -802,7 +814,7 @@ const openHeaderEdit = (request) => {
         vessel_id: request.vessel_id,
         vessel_name_custom: request.vessel_name_custom || '',
         pic_id: request.pic_id,
-        request_date: request.request_date,
+        request_date: request.request_date ? String(request.request_date).slice(0, 10) : '',
         notes: request.notes || '',
         version: request.version,
     };
@@ -1542,7 +1554,10 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </td>
                                 <td class="px-3 py-3 font-medium text-[#1f1e1d]">{{ req.request_number }}</td>
                                 <td class="px-3 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
-                                    <input v-if="isEditing(req, 'request_date')" data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" @blur="saveInline(req)" />
+                                    <div v-if="isEditing(req, 'request_date')" @click.stop class="relative">
+                                        <input data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" @blur="saveInline(req)" />
+                                        <div v-if="inlineError && isEditing(req, 'request_date')" class="text-xs text-red-600 mt-0.5 whitespace-nowrap">{{ inlineError }}</div>
+                                    </div>
                                     <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ formatDate(req.request_date) }}</span>
                                 </td>
                                 <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'customer')">
