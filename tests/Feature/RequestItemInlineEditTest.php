@@ -2,9 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Customer;
+use App\Models\Item;
 use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
+use App\Models\RequestItem;
+use App\Models\Unit;
 use App\Models\User;
+use App\Models\Vendor;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -27,11 +32,63 @@ class RequestItemInlineEditTest extends TestCase
         return $user;
     }
 
+    private function createRequestWithItem(): array
+    {
+        $customer = Customer::where('code', 'CUST-SEED-01')->firstOrFail();
+        $item = Item::where('code', 'ITEM-SEED-01')->firstOrFail();
+        $unit = Unit::where('code', 'PCS')->firstOrFail();
+        $vendor = Vendor::firstOrCreate(
+            ['code' => 'VEND-SEED-01'],
+            ['name' => 'Vendor Test', 'is_active' => true]
+        );
+
+        $req = RequestModel::create([
+            'request_number'    => 'PR/INLINE/' . random_int(10000, 99999),
+            'customer_id'       => $customer->id,
+            'vessel_id'         => null,
+            'pic_id'            => $this->admin()->id,
+            'request_date'      => now()->toDateString(),
+            'status'            => 'in_pricing',
+            'extraction_status' => 'in_pricing',
+            'version'           => 1,
+        ]);
+
+        $reqItem = RequestItem::create([
+            'request_id' => $req->id,
+            'item_id'    => $item->id,
+            'name_raw'   => 'Test Item',
+            'spec'       => null,
+            'unit_id'    => $unit->id,
+            'quantity'   => 10,
+            'line_no'    => 1,
+            'needs_review' => false,
+            'version'    => 1,
+        ]);
+
+        $option = PriceOption::create([
+            'request_item_id' => $reqItem->id,
+            'kind'            => 'vendor',
+            'label'           => 'Test Option',
+            'vendor_id'       => $vendor->id,
+            'brand'           => 'Test Brand',
+            'cost_price'      => 100000,
+            'price_includes_tax' => false,
+            'tax_rate_id'     => null,
+            'lead_time_days'  => 7,
+            'valid_until'     => now()->addDays(30)->toDateString(),
+            'note'            => null,
+            'source'          => 'manual',
+            'is_selected'     => true,
+            'created_by'      => $this->admin()->id,
+        ]);
+
+        return [$req, $reqItem, $option];
+    }
+
     #[Test]
     public function partial_update_qty_menolak_versi_basi_tanpa_menulis(): void
     {
-        $req = RequestModel::has('items')->firstOrFail();
-        $item = $req->items()->firstOrFail();
+        [$req, $item] = $this->createRequestWithItem();
         $stale = (int) $req->version + 1000;
 
         $response = $this->actingAs($this->admin())
@@ -48,10 +105,7 @@ class RequestItemInlineEditTest extends TestCase
     #[Test]
     public function update_opsi_harga_menolak_versi_basi_tanpa_menulis(): void
     {
-        $option = PriceOption::query()
-            ->whereHas('requestItem')
-            ->firstOrFail();
-        $req = $option->requestItem->request;
+        [$req, $reqItem, $option] = $this->createRequestWithItem();
         $before = $option->cost_price;
 
         $response = $this->actingAs($this->admin())
