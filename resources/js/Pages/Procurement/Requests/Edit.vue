@@ -9,23 +9,30 @@ const props = defineProps({
     customers: { type: Array, default: () => [] },
     vessels: { type: Array, default: () => [] },
     items: { type: Array, default: () => [] },
+    vendors: { type: Array, default: () => [] },
     pics: { type: Array, default: () => [] },
 });
 
 const form = useForm({
+    version: props.request.version ?? 0,
     request_date: props.request.request_date ? String(props.request.request_date).substring(0, 10) : '',
     customer_id: props.request.customer_id ?? '',
     vessel_id: props.request.vessel_id ?? '',
     pic_id: props.request.pic_id ?? '',
     notes: props.request.notes ?? '',
     items: props.request.items?.length
-        ? props.request.items.map(it => ({
-            item_id: it.item_id,
-            quantity: it.quantity,
-            unit_price: it.unit_price,
-            notes: it.notes ?? '',
-        }))
-        : [{ item_id: '', quantity: 1, unit_price: 0, notes: '' }],
+            ? props.request.items.map(it => {
+                const opt = it.price_options?.[0];
+                return {
+                    id: it.id,
+                    item_id: it.item_id,
+                    quantity: it.quantity,
+                    unit_price: opt?.cost_price ?? 0,
+                    vendor_id: opt?.vendor_id ?? null,
+                    notes: it.notes ?? '',
+                };
+            })
+            : [{ item_id: '', quantity: 1, unit_price: 0, vendor_id: null, notes: '' }],
 });
 
 const customerOptions = computed(() => props.customers.map(c => ({ value: c.id, label: `${c.code} - ${c.name}` })));
@@ -46,6 +53,7 @@ const filteredVessels = computed(() => {
 const vesselOptions = computed(() => filteredVessels.value.map(v => ({ value: v.id, label: `${v.code} - ${v.name}` })));
 const picOptions = computed(() => props.pics.map(p => ({ value: p.id, label: p.name })));
 const itemOptions = computed(() => props.items.map(i => ({ value: i.id, label: `${i.code} - ${i.name}` })));
+const vendorOptions = computed(() => props.vendors.map(v => ({ value: v.id, label: v.name })));
 
 watch(() => form.customer_id, (newCustId, oldCustId) => {
     if (!newCustId || newCustId === oldCustId) {
@@ -59,7 +67,7 @@ watch(() => form.customer_id, (newCustId, oldCustId) => {
     }
 });
 
-const addItem = () => form.items.push({ item_id: '', quantity: 1, unit_price: 0, notes: '' });
+const addItem = () => form.items.push({ item_id: '', quantity: 1, unit_price: 0, vendor_id: null, notes: '' });
 const removeItem = (idx) => { if (form.items.length > 1) form.items.splice(idx, 1); };
 
 const submit = () => form.put(route('requests.update', props.request.id));
@@ -114,6 +122,7 @@ const submit = () => form.put(route('requests.update', props.request.id));
                         <thead>
                             <tr class="border-b border-[#e5e4df] bg-[#faf9f5]">
                                 <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Item</th>
+                                <th class="px-3 py-2 text-left font-medium text-[#6b6a68] w-52">Vendor</th>
                                 <th class="px-3 py-2 text-right font-medium text-[#6b6a68] w-28">Qty</th>
                                 <th class="px-3 py-2 text-right font-medium text-[#6b6a68] w-36">Harga Satuan</th>
                                 <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Catatan</th>
@@ -124,6 +133,9 @@ const submit = () => form.put(route('requests.update', props.request.id));
                             <tr v-for="(it, idx) in form.items" :key="idx">
                                 <td class="px-3 py-2">
                                     <SelectInput v-model="it.item_id" :options="itemOptions" placeholder="Pilih Item" />
+                                </td>
+                                <td class="px-3 py-2">
+                                    <SelectInput v-model="it.vendor_id" :options="vendorOptions" placeholder="Pilih Vendor" />
                                 </td>
                                 <td class="px-3 py-2">
                                     <input type="number" v-model.number="it.quantity" min="1" step="any" class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-right text-sm" />

@@ -128,6 +128,7 @@ class PriceOptionController extends Controller
 
         $v = $request->validate([
             'label'               => 'sometimes|nullable|string|max:128',
+            'vendor_id'           => 'sometimes|nullable|exists:vendors,id',
             'brand'               => 'sometimes|nullable|string|max:128',
             'cost_price'          => 'sometimes|required|numeric|min:0',
             'price_includes_tax'  => 'sometimes|boolean',
@@ -138,7 +139,7 @@ class PriceOptionController extends Controller
 
         $version = (int) $v['version'];
         unset($v['version']);
-        $old = $option->only(['label','brand','cost_price','price_includes_tax','tax_rate_id','note']);
+        $old = $option->only(['label','vendor_id','brand','cost_price','price_includes_tax','tax_rate_id','note']);
 
         DB::transaction(function () use ($procurementRequest, $option, $v, $version) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
@@ -156,7 +157,7 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.updated', $procurementRequest, $option,
             $old,
-            $option->fresh()->only(['label','brand','cost_price','price_includes_tax','tax_rate_id','note']),
+            $option->fresh()->only(['label','vendor_id','brand','cost_price','price_includes_tax','tax_rate_id','note']),
             null
         );
 

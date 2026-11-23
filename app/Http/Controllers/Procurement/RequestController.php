@@ -298,6 +298,7 @@ class RequestController extends Controller
             'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
             'vessels'   => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
             'items'     => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
+            'vendors'   => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'pics'      => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
             'isAdmin'   => $this->isAdmin($user),
         ]);
@@ -352,6 +353,8 @@ class RequestController extends Controller
             'items.*.unit_id'   => 'nullable|exists:units,id',
             'items.*.spec'      => 'nullable|string|max:500',
             'items.*.notes'     => 'nullable|string',
+            'items.*.vendor_id' => 'nullable|exists:vendors,id',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
 
         // Non-admin tidak boleh membuat request atas nama PIC lain.
@@ -378,7 +381,7 @@ class RequestController extends Controller
                 ]);
 
                 foreach (array_values($v['items']) as $i => $item) {
-                    $model->items()->create([
+                    $created = $model->items()->create([
                         'item_id'  => $item['item_id'],
                         'unit_id'  => $item['unit_id'] ?? null,
                         'line_no'  => $i + 1,
@@ -386,6 +389,26 @@ class RequestController extends Controller
                         'spec'     => $item['spec'] ?? null,
                         'notes'    => $item['notes'] ?? null,
                     ]);
+
+                    $price    = (float) ($item['unit_price'] ?? 0);
+                    $vendorId = $item['vendor_id'] ?? null;
+
+                    if ($price > 0 || $vendorId) {
+                        $vendorName = $vendorId
+                            ? optional(Vendor::find($vendorId))->name
+                            : null;
+
+                        $created->priceOptions()->create([
+                            'kind'               => 'vendor',
+                            'label'              => $vendorName ?: 'Harga manual',
+                            'vendor_id'          => $vendorId ?: null,
+                            'cost_price'         => $price,
+                            'price_includes_tax' => false,
+                            'source'             => 'manual',
+                            'is_selected'        => true,
+                            'created_by'         => auth()->id(),
+                        ]);
+                    }
                 }
 
                 return $model;
@@ -472,13 +495,14 @@ class RequestController extends Controller
     public function edit(RequestModel $request)
     {
         $this->authorize('update', $request);
-        $request->load('items.item');
+        $request->load(['items.item', 'items.priceOptions' => fn ($q) => $q->where('is_selected', true)->with('vendor')]);
 
         return Inertia::render('Procurement/Requests/Edit', [
             'request'   => $request,
             'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
             'vessels'   => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
             'items'     => Item::where('is_active', true)->with('unit')->get(['id', 'name', 'code', 'unit_id']),
+            'vendors'   => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'pics'      => User::all(['id', 'name']),
         ]);
     }
@@ -496,16 +520,80 @@ class RequestController extends Controller
             'ordered_by'   => 'nullable|string|max:255',
             'notes'        => 'nullable|string',
             'version'      => 'required|integer',
+            'items'              => 'sometimes|array',
+            'items.*.id'         => 'nullable|integer',
+            'items.*.item_id'    => 'nullable|exists:items,id',
+            'items.*.quantity'   => 'nullable|numeric|min:0.0001',
+            'items.*.notes'      => 'nullable|string',
+            'items.*.vendor_id'  => 'nullable|exists:vendors,id',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
 
         $version = (int) $v['version'];
         unset($v['version']);
+        $itemRows = $v['items'] ?? null;
+        unset($v['items']);
         if (isset($v['request_date'])) {
             $v['request_date'] = \Illuminate\Support\Carbon::parse($v['request_date'])->toDateString();
         }
 
         $old = $request->only(['customer_id','vessel_id','request_date','ordered_by','notes']);
         $this->atomicUpdate($request, $version, $v);
+
+        if (is_array($itemRows)) {
+            DB::transaction(function () use ($request, $itemRows) {
+                foreach ($itemRows as $row) {
+                    if (empty($row['id'])) {
+                        continue;
+                    }
+
+                    $item = $request->items()->whereKey($row['id'])->first();
+                    if (! $item) {
+                        continue;
+                    }
+
+                    if (isset($row['quantity']) && $row['quantity'] !== null) {
+                        $item->quantity = $row['quantity'];
+                    }
+                    if (array_key_exists('notes', $row)) {
+                        $item->notes = $row['notes'];
+                    }
+                    $item->save();
+
+                    $vendorId = $row['vendor_id'] ?? null;
+                    $price    = isset($row['unit_price']) ? (float) $row['unit_price'] : null;
+
+                    if (! $vendorId && ($price === null || $price <= 0)) {
+                        continue;
+                    }
+
+                    $vendorName = $vendorId ? optional(Vendor::find($vendorId))->name : null;
+                    $option = $item->priceOptions()->where('is_selected', true)->first();
+
+                    if ($option) {
+                        if ($vendorId) {
+                            $option->vendor_id = $vendorId;
+                            $option->label = $vendorName ?: 'Harga manual';
+                        }
+                        if ($price !== null && $price > 0) {
+                            $option->cost_price = $price;
+                        }
+                        $option->save();
+                    } else {
+                        $item->priceOptions()->create([
+                            'kind'               => 'vendor',
+                            'label'              => $vendorName ?: 'Harga manual',
+                            'vendor_id'          => $vendorId ?: null,
+                            'cost_price'         => $price ?? 0,
+                            'price_includes_tax' => false,
+                            'source'             => 'manual',
+                            'is_selected'        => true,
+                            'created_by'         => auth()->id(),
+                        ]);
+                    }
+                }
+            });
+        }
 
         $this->auditLogger->record(
             'request.header.updated',

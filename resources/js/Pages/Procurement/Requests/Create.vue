@@ -9,6 +9,7 @@ const props = defineProps({
     customers: { type: Array, default: () => [] },
     vessels: { type: Array, default: () => [] },
     items: { type: Array, default: () => [] },
+    vendors: { type: Array, default: () => [] },
     pics: { type: Array, default: () => [] },
 });
 
@@ -19,7 +20,7 @@ const form = useForm({
     pic_id: '',
     notes: '',
     items: [
-        { item_id: '', quantity: 1, unit_price: 0, notes: '' },
+        { item_id: '', quantity: 1, unit_price: 0, vendor_id: null, notes: '' },
     ],
 });
 
@@ -41,6 +42,7 @@ const filteredVessels = computed(() => {
 const vesselOptions = computed(() => filteredVessels.value.map(v => ({ value: v.id, label: `${v.code} - ${v.name}` })));
 const picOptions = computed(() => props.pics.map(p => ({ value: p.id, label: p.name })));
 const itemOptions = computed(() => props.items.map(i => ({ value: i.id, label: `${i.code} - ${i.name}` })));
+const vendorOptions = computed(() => props.vendors.map(v => ({ value: v.id, label: v.name })));
 
 watch(() => form.customer_id, (newCustId) => {
     if (!newCustId) {
@@ -54,7 +56,7 @@ watch(() => form.customer_id, (newCustId) => {
     }
 });
 
-const addItem = () => form.items.push({ item_id: '', quantity: 1, unit_price: 0, notes: '' });
+const addItem = () => form.items.push({ item_id: '', quantity: 1, unit_price: 0, vendor_id: null, notes: '' });
 const removeItem = (idx) => { if (form.items.length > 1) form.items.splice(idx, 1); };
 
 const submit = () => form.post(route('requests.store'));
@@ -110,6 +112,7 @@ const submit = () => form.post(route('requests.store'));
                         <thead>
                             <tr class="border-b border-[#e5e4df] bg-[#faf9f5]">
                                 <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Item</th>
+                                <th class="px-3 py-2 text-left font-medium text-[#6b6a68] w-52">Vendor</th>
                                 <th class="px-3 py-2 text-right font-medium text-[#6b6a68] w-28">Qty</th>
                                 <th class="px-3 py-2 text-right font-medium text-[#6b6a68] w-36">Harga Satuan</th>
                                 <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Catatan</th>
@@ -120,6 +123,9 @@ const submit = () => form.post(route('requests.store'));
                             <tr v-for="(it, idx) in form.items" :key="idx">
                                 <td class="px-3 py-2">
                                     <SelectInput v-model="it.item_id" :options="itemOptions" placeholder="Pilih Item" />
+                                </td>
+                                <td class="px-3 py-2">
+                                    <SelectInput v-model="it.vendor_id" :options="vendorOptions" placeholder="Pilih Vendor" />
                                 </td>
                                 <td class="px-3 py-2">
                                     <input type="number" v-model.number="it.quantity" min="1" step="any" class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-right text-sm" />

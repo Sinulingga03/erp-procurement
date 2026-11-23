@@ -69,6 +69,7 @@ const masterItems = computed(() => masterData.value.masterItems);
 const units = computed(() => masterData.value.units);
 const vendors = computed(() => masterData.value.vendors);
 const pics = computed(() => masterData.value.pics);
+const vendorOptions = computed(() => vendors.value.map(v => ({ value: v.id, label: v.name })));
 
 // Master data dikirim lazy; hydrate saat masuk, lalu cache bertahan saat props direset.
 onMounted(() => {
@@ -278,7 +279,7 @@ const openVesselPicker = (request) => {
     vesselPickerForm.value = {
         vessel_id: request.vessel_id || '',
         vessel_name_custom: request.vessel_name_custom || '',
-        version: request.version,
+        version: versionOf(request),
     };
     vesselPickerErrors.value = {};
     showVesselPickerModal.value = true;
@@ -671,6 +672,15 @@ const detailLoading = (request) => !!loadingDetails.value[request.id];
 const inlineItemEdit = ref(null);
 const inlineItemDraft = ref('');
 const inlineItemSaving = ref(false);
+// vendor sementara untuk item yang belum punya price_option
+const pendingVendors = ref({});
+
+const vendorNameOf = (item) => {
+    const opt = selectedPrice(item);
+    if (opt?.vendor?.name) return opt.vendor.name;
+    if (opt?.label && opt.label !== 'Harga manual') return opt.label;
+    return pendingVendors.value[item.id]?.name ?? '';
+};
 
 const startInlineItemEdit = async (request, item, field) => {
     if (!request.can?.update || inlineItemSaving.value) return;
@@ -680,7 +690,9 @@ const startInlineItemEdit = async (request, item, field) => {
         ? (selectedPrice(item)?.cost_price ?? '')
         : field === 'name_raw'
             ? String(item.item?.name ?? item.name_raw ?? '')
-            : String(item[field] ?? '');
+            : field === 'vendor_id'
+                ? String(vendorNameOf(item) ?? '')
+                : String(item[field] ?? '');
     // auto-focus the editor when it appears
     await nextTick();
     const el = Array.from(document.querySelectorAll('.inline-item-editor')).find(n => n.offsetParent !== null);
@@ -694,8 +706,46 @@ const saveInlineItemEdit = async (request, item) => {
     if (!inlineItemEdit.value || inlineItemSaving.value) return;
     const { field } = inlineItemEdit.value;
     const value = inlineItemDraft.value;
+    if (field === 'vendor_id') {
+        const text = String(value ?? '').trim();
+        if (!text) { cancelInlineItemEdit(); return; }
+        // Cek apakah cocok dengan master vendor (nama persis atau id)
+        const matchedVendor = vendors.value.find(
+            v => v.name.toLowerCase() === text.toLowerCase() || String(v.id) === text
+        ) || null;
+        const vendorId = matchedVendor ? matchedVendor.id : null;
+        const vendorLabel = matchedVendor ? matchedVendor.name : text;
+
+        const option = selectedPrice(item);
+        if (!option) {
+            // Belum ada harga: simpan sementara nama/id vendor
+            pendingVendors.value[item.id] = { id: vendorId, name: vendorLabel };
+            cancelInlineItemEdit();
+            return;
+        }
+        inlineItemSaving.value = true;
+        try {
+            const result = await jsonRequest(
+                'PATCH',
+                route('requests.price-options.update', [request.id, option.id]),
+                { vendor_id: vendorId, label: vendorLabel, version: versionOf(request) },
+            );
+            option.vendor_id = vendorId;
+            option.vendor = matchedVendor ? { id: matchedVendor.id, name: matchedVendor.name } : null;
+            option.label = vendorLabel;
+            applyVersion(request, result.version);
+            versionErrors.value.item = '';
+            cancelInlineItemEdit();
+        } catch (error) {
+            versionErrors.value.item = error.message || 'Gagal menyimpan vendor.';
+        } finally {
+            inlineItemSaving.value = false;
+        }
+        return;
+    }
     if (field === 'price') {
             const option = selectedPrice(item);
+            const pending = pendingVendors.value[item.id] ?? null;
             if (!option) {
                 // Create a new price option if none selected
                 if (value === '' || Number(value) < 0) return;
@@ -706,8 +756,8 @@ const saveInlineItemEdit = async (request, item) => {
                         route('requests.items.price-options.store', [request.id, item.id]),
                         {
                             kind: 'vendor',
-                            label: '',
-                            vendor_id: vendors.value[0]?.id ?? null,
+                            label: pending?.name ?? '',
+                            vendor_id: pending?.id ?? null,
                             cost_price: Number(value),
                             price_includes_tax: false,
                             tax_rate_id: null,
@@ -718,6 +768,12 @@ const saveInlineItemEdit = async (request, item) => {
                     const options = priceOptionsOf(item);
                     const newOpt = result.option;
                     newOpt.is_selected = true;
+                    if (pending) {
+                        newOpt.vendor_id = pending.id;
+                        newOpt.vendor = { id: pending.id, name: pending.name };
+                        newOpt.label = pending.name;
+                        delete pendingVendors.value[item.id];
+                    }
                     options.unshift(newOpt);
                     item.price_options = options;
                     item.priceOptions = options;
@@ -816,7 +872,7 @@ const openHeaderEdit = (request) => {
         pic_id: request.pic_id,
         request_date: request.request_date ? String(request.request_date).slice(0, 10) : '',
         notes: request.notes || '',
-        version: request.version,
+        version: versionOf(request),
     };
     versionErrors.value = {};
 };
@@ -845,7 +901,7 @@ const openItemEdit = (request, item) => {
         unit_id: item.unit_id || item.item?.unit_id || '',
         notes: item.notes || '',
         needs_review: !!item.needs_review,
-        version: request.version,
+        version: versionOf(request),
     };
     versionErrors.value = {};
 };
@@ -869,7 +925,7 @@ const saveItem = () => {
 };
 
 const confirmDeleteItem = (request, item) => {
-    deletingItem.value = { requestId: request.id, itemId: item.id, version: request.version };
+    deletingItem.value = { requestId: request.id, itemId: item.id, version: versionOf(request) };
     deleteReason.value = '';
     showDeleteModal.value = true;
 };
@@ -1671,14 +1727,19 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                             </div>
 
                                             <div class="overflow-x-auto">
-                                                <table class="w-full text-sm min-w-[720px]">
+                                                <datalist id="vendor-datalist">
+                                                    <option v-for="v in vendors" :key="v.id" :value="v.name" />
+                                                </datalist>
+                                                <table class="w-full text-sm min-w-[880px]">
                                                     <thead>
                                                         <tr class="border-b border-[#e5e4df] bg-white">
                                                             <th class="px-3 py-2 w-10 text-left font-medium text-[#6b6a68]">No</th>
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Item</th>
                                                             <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Qty</th>
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Satuan</th>
+                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Vendor</th>
                                                             <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Harga Terpilih</th>
+                                                            <th class="px-3 py-2"></th>
                                                         </tr>
                                                     </thead>
                                                     <tbody class="divide-y divide-[#e5e4df] bg-white">
@@ -1713,6 +1774,21 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <SelectInput v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'unit_id'" v-model="inlineItemDraft" :options="units" placeholder="Pilih satuan" @update:modelValue="saveInlineItemEdit(req, it)" @keydown="inlineItemKeydown($event, req, it)" @blur="cancelInlineItemEdit" />
                                                                     <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit satuan" @click.stop="startInlineItemEdit(req, it, 'unit_id')">{{ it.unit?.name ?? it.item?.unit?.name ?? '-' }}</button>
                                                                 </td>
+                                                                <!-- Vendor: antara Satuan dan Harga Terpilih; bisa pilih master atau ketik manual -->
+                                                                <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
+                                                                    <input
+                                                                        v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'vendor_id'"
+                                                                        v-model="inlineItemDraft"
+                                                                        list="vendor-datalist"
+                                                                        type="text"
+                                                                        maxlength="128"
+                                                                        placeholder="Pilih / ketik vendor"
+                                                                        class="inline-item-editor w-44 px-2 py-1 border border-[#0F5C4D] rounded text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]/30"
+                                                                        @keydown="inlineItemKeydown($event, req, it)"
+                                                                        @blur="saveInlineItemEdit(req, it)"
+                                                                    />
+                                                                    <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit vendor (pilih master atau ketik manual)" @click.stop="startInlineItemEdit(req, it, 'vendor_id')">{{ vendorNameOf(it) || '-' }}</button>
+                                                                </td>
                                                                 <td class="px-3 py-2 text-right" @click.stop>
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                     <template v-else-if="selectedPrice(it)">
@@ -1742,6 +1818,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 <td class="px-3 py-2">
                                                                     <SelectInput v-model="editingItem.unit_id" :options="units" placeholder="Satuan" />
                                                                 </td>
+                                                                <td class="px-3 py-2 text-[#6b6a68]">{{ vendorNameOf(it) || '-' }}</td>
                                                                 <td class="px-3 py-2 text-[#6b6a68]">-</td>
                                                                 <td class="px-3 py-2">
                                                                     <div class="flex items-center justify-end gap-2">
@@ -1755,7 +1832,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <tr
                                                                 v-if="expandedItemId === it.id && (!editingItem || editingItem.id !== it.id)"
                                                             >
-                                                                <td colspan="6" class="p-0 bg-[#fbfbf8]">
+                                                                <td colspan="7" class="p-0 bg-[#fbfbf8]">
                                                                     <div class="px-4 py-3 border-t border-[#e5e4df] space-y-4">
                                                                         <!-- Remark / Deskripsi (baris bisa ditambah, tiap baris bisa dipilih dicetak) -->
                                                                         <div class="space-y-2">
