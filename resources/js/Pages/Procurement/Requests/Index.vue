@@ -264,42 +264,6 @@ const submitUploadPdf = () => {
     });
 };
 
-// Modal states for Vessel Picker (inline from index row)
-const showVesselPickerModal = ref(false);
-const vesselPickerRequest = ref(null);
-const vesselPickerForm = ref({
-    vessel_id: '',
-    vessel_name_custom: '',
-    version: 1,
-});
-const vesselPickerErrors = ref({});
-
-const openVesselPicker = (request) => {
-    vesselPickerRequest.value = request;
-    vesselPickerForm.value = {
-        vessel_id: request.vessel_id || '',
-        vessel_name_custom: request.vessel_name_custom || '',
-        version: versionOf(request),
-    };
-    vesselPickerErrors.value = {};
-    showVesselPickerModal.value = true;
-};
-
-const saveVesselPicker = () => {
-    if (!vesselPickerRequest.value) return;
-    const requestId = vesselPickerRequest.value.id;
-    router.patch(route('requests.header.update', vesselPickerRequest.value), vesselPickerForm.value, {
-        preserveScroll: true,
-        onSuccess: () => {
-            showVesselPickerModal.value = false;
-            vesselPickerRequest.value = null;
-            refreshRow(requestId);
-        },
-        onError: (e) => {
-            vesselPickerErrors.value = e.errors || {};
-        },
-    });
-};
 
 const statusLabels = {
     extracting: 'Ekstraksi PDF',
@@ -854,12 +818,6 @@ const toggleItemExpand = (item) => {
 const customerVessels = computed(() => {
     if (!editingRequest.value?.customer_id) return [];
     return vessels.value.filter((vessel) => Number(vessel.customer_id) === Number(editingRequest.value.customer_id));
-});
-
-const vesselPickerVessels = computed(() => {
-    const customerId = vesselPickerRequest.value?.customer_id;
-    if (!customerId) return [];
-    return vessels.value.filter((vessel) => Number(vessel.customer_id) === Number(customerId));
 });
 
 const openHeaderEdit = (request) => {
@@ -1625,7 +1583,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                     <template v-else>
                                         <span v-if="req.vessel?.name" :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.vessel.name }}</span>
                                         <span v-else-if="req.vessel_name_custom">{{ req.vessel_name_custom }}</span>
-                                        <button v-else type="button" class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 transition" @click="openVesselPicker(req)">+ Isi Kapal</button>
+                                        <button v-else type="button" class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 transition" @click.stop="startEdit(req, 'vessel')">+ Isi Kapal</button>
                                     </template>
                                 </td>
                                 <td class="px-3 py-3">
@@ -2391,41 +2349,6 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
             </div>
         </Modal>
 
-        <!-- Vessel Picker Modal (inline from index row) -->
-        <Modal :show="showVesselPickerModal" @close="showVesselPickerModal = false" maxWidth="md">
-            <div class="p-6 space-y-4">
-                <h3 class="text-base font-semibold text-[#1f1e1d]">Isi Kapal Request</h3>
-                <p class="text-sm text-[#6b6a68]">Pilih kapal milik pelanggan atau ketik nama kapal khusus.</p>
-
-                <div>
-                    <InputLabel value="Kapal dari Master" />
-                    <SelectInput
-                        v-model="vesselPickerForm.vessel_id"
-                        :options="vesselPickerVessels"
-                        placeholder="Pilih kapal pelanggan"
-                        class="mt-1 w-full"
-                        @update:model-value="vesselPickerForm.vessel_name_custom = ''"
-                    />
-                    <p v-if="vesselPickerErrors.vessel_id" class="mt-1 text-sm text-red-600">{{ vesselPickerErrors.vessel_id[0] }}</p>
-                </div>
-
-                <div>
-                    <InputLabel value="Atau Nama Kapal Khusus" />
-                    <TextInput
-                        v-model="vesselPickerForm.vessel_name_custom"
-                        placeholder="Contoh: ATK-GA, KM. BAHANA, DLL"
-                        class="mt-1 w-full"
-                        @update:model-value="vesselPickerForm.vessel_id = ''"
-                    />
-                    <p v-if="vesselPickerErrors.vessel_name_custom" class="mt-1 text-sm text-red-600">{{ vesselPickerErrors.vessel_name_custom[0] }}</p>
-                    <p class="mt-1 text-xs text-[#6b6a68]">Isi salah satu: pilih kapal atau ketik nama khusus. Keduanya tidak boleh kosong.</p>
-                </div>
-
-                <div class="flex justify-end gap-2 pt-4 border-t border-[#e5e4df]">
-                    <SecondaryButton @click="showVesselPickerModal = false">Batal</SecondaryButton>
-                    <PrimaryButton @click="saveVesselPicker">Simpan</PrimaryButton>
-                </div>
-            </div>
-        </Modal>
+        
     </AuthenticatedLayout>
 </template>

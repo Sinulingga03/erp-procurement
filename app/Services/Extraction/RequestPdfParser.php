@@ -442,9 +442,31 @@ class RequestPdfParser
             }
         }
 
+        // Single-row tables cannot establish a repeated token-position mode.
+        // In that case, use the first text token immediately before the trailing
+        // qty/unit pair as the remark start when it is clearly to the right of
+        // the name column. The Remark header is often right-aligned and can sit
+        // far to the right of the actual remark text (notably compact PR forms).
+        $remarkPos = $rolePos['remark'] ?? null;
+        if ($remarkPos !== null && $qtyPos !== null && $nameStart !== null) {
+            foreach ($blocks as $block) {
+                $tokens = $block['firstTokens'];
+                if (! $this->hasTrailingQtyUnit($tokens)) {
+                    continue;
+                }
+                $lastTextIndex = count($tokens) - 3;
+                if ($lastTextIndex < 2 || ! isset($tokens[$lastTextIndex])) {
+                    continue;
+                }
+                $candidate = $tokens[$lastTextIndex]['pos'];
+                if ($candidate > $nameStart + 8 && $candidate < $qtyPos - 4) {
+                    return $candidate;
+                }
+            }
+        }
+
         // Fallback: declared Remark header position (its label is right-aligned in
         // the cell, so it sits a few characters past the data start).
-        $remarkPos = $rolePos['remark'] ?? null;
         if ($remarkPos !== null && $remarkPos > $lower && $remarkPos < $upper) {
             return $remarkPos;
         }

@@ -257,4 +257,24 @@ TXT;
         $this->assertStringContainsString('TYPE: DY-961', $res['items'][1]['spec']);
         $this->assertStringContainsString('Poor Condition', $res['items'][1]['remark']);
     }
+
+    #[Test]
+    public function parser_extracts_sbs_ho_fixture_separates_name_and_spec(): void
+    {
+        $parser = new RequestPdfParser();
+        $text = file_get_contents(base_path('tests/Fixtures/pr_sbs_ho_11_26_000033.txt'));
+        $res = $parser->parse($text);
+
+        $this->assertEquals('PR/SBS/HO/11/26/000033', $res['header']['request_number']);
+        $this->assertEquals('Benny', $res['header']['ordered_by']);
+        $this->assertCount(1, $res['items']);
+
+        $item = $res['items'][0];
+        $this->assertEquals('00523386', $item['item_code']);
+        $this->assertEquals('[HO] CORDLESS DRILL', $item['name_raw']);
+        $this->assertEquals(1, (float) $item['quantity']);
+        $this->assertEquals('Unit', $item['unit']);
+        $this->assertStringContainsString('MAKlTA Impact Wrench Cordless 1090V', $item['spec']);
+        $this->assertStringContainsString('950N.M Impact Baterai Mesin Bor Set', $item['spec']);
+    }
 }
