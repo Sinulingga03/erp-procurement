@@ -71,6 +71,7 @@ class RequestController extends Controller
         $user = $request->user();
         $admin = $this->isAdmin($user);
 
+        $isPartial = (bool) $request->header('X-Inertia-Partial-Data');
         $owner = $request->query('owner', 'all');
         if (! in_array($owner, ['mine', 'all'], true)) {
             $owner = 'all';
@@ -157,7 +158,13 @@ class RequestController extends Controller
             'statuses'    => collect(self::WORKFLOW_STATUSES)
                 ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
                 ->values(),
-            'pics'        => $admin ? Inertia::lazy(fn () => User::orderBy('name')->get(['id', 'name'])) : [],
+            // Filter di atas tabel butuh pics & vessels sejak paint pertama.
+            // Kalau lazy, kolom filter muncul setelah reload -> layout shift besar.
+            // Jadi kirim eager pada load awal, lazy pada reload parsial berikutnya.
+            'pics'        => $admin
+                ? ($isPartial ? Inertia::lazy(fn () => User::orderBy('name')->get(['id', 'name']))
+                              : User::orderBy('name')->get(['id', 'name']))
+                : [],
             'can'         => [
                 'create'       => $user->can('create', RequestModel::class),
                 'see_all'      => true,
@@ -167,7 +174,9 @@ class RequestController extends Controller
             // Master data dikirim lazy: tidak ikut pada setiap pencarian/pagination.
             'customers'   => Inertia::lazy(fn () => Customer::where('is_active', true)->get(['id', 'name', 'code'])),
             'companies'   => Inertia::lazy(fn () => \App\Models\Company::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code'])),
-            'vessels'     => Inertia::lazy(fn () => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id'])),
+            'vessels'     => $isPartial
+                ? Inertia::lazy(fn () => Vessel::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'customer_id']))
+                : Vessel::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'customer_id']),
             'masterItems' => Inertia::lazy(fn () => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id'])),
             'units'       => Inertia::lazy(fn () => Unit::orderBy('name')->get(['id', 'name', 'code'])),
             'vendors'     => Inertia::lazy(fn () => Vendor::where('is_active', true)->get(['id', 'name'])),

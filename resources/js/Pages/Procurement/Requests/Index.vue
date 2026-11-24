@@ -1463,20 +1463,20 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         class="mt-1"
                     />
                 </div>
-                <div v-if="vessels?.length">
+                <div>
                     <InputLabel value="Kapal" />
                     <SelectInput
                         v-model="vesselFilter"
-                        :options="vessels"
+                        :options="vessels || []"
                         placeholder="Semua Kapal"
                         class="mt-1"
                     />
                 </div>
-                <div v-if="pics?.length">
+                <div>
                     <InputLabel value="PIC" />
                     <SelectInput
                         v-model="picFilter"
-                        :options="pics"
+                        :options="pics || []"
                         placeholder="Semua PIC"
                         class="mt-1"
                     />
