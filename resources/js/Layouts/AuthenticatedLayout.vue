@@ -84,7 +84,7 @@ const navGate = {
     'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
     // Procurement
     'requests.index': () => hasAnyRole(...STAFF_ROLES),
-    'quotations.index': () => hasAnyRole('super-admin', 'admin-procurement', 'pic-purchasing'),
+    'quotations.index': () => hasAnyRole('super-admin', 'admin-procurement'),
     'customer-pos.index': () => hasAnyRole('super-admin', 'admin-procurement'),
     'vendor-prs.index': () => hasAnyRole('super-admin', 'admin-procurement'),
     'vendor-quotations.index': () => hasAnyRole('super-admin', 'admin-procurement'),
