@@ -268,6 +268,7 @@ class RequestController extends Controller
                         'price_options'       => $item->priceOptions->map(function ($opt) use ($request) {
                             return [
                                 'id'              => $opt->id,
+                                'request_item_id' => $opt->request_item_id,
                                 'kind'            => $opt->kind,
                                 'label'           => $opt->label,
                                 'vendor_id'       => $opt->vendor_id,

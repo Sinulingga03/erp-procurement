@@ -680,6 +680,10 @@ const pendingVendors = ref({});
 const vendorNameOf = (item) => {
     const opt = selectedPrice(item);
     if (opt?.vendor?.name) return opt.vendor.name;
+    if (opt?.vendor_id) {
+        const found = (vendors.value || []).find(v => String(v.id) === String(opt.vendor_id));
+        if (found?.name) return found.name;
+    }
     if (opt?.label && opt.label !== 'Harga manual') return opt.label;
     return pendingVendors.value[item.id]?.name ?? '';
 };
@@ -821,6 +825,30 @@ const saveInlineItemEdit = async (request, item) => {
             finally { inlineItemSaving.value = false; }
             return;
         }
+    if (field === 'availability' || field === 'lead_time') {
+        const option = selectedPrice(item);
+        if (option) {
+            const nextValue = String(value ?? '').trim();
+            if (field === 'availability' && !['ready', 'indent'].includes(nextValue)) { cancelInlineItemEdit(); return; }
+            if (field === 'lead_time' && nextValue && (!Number.isInteger(Number(nextValue)) || Number(nextValue) < 0 || Number(nextValue) > 3650)) { cancelInlineItemEdit(); return; }
+            inlineItemSaving.value = true;
+            try {
+                const patch = field === 'availability'
+                    ? { availability: nextValue }
+                    : { lead_time_days: nextValue === '' ? null : Number(nextValue) };
+                const result = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, option.id]), { ...patch, version: versionOf(request) });
+                if (field === 'availability') option.availability = nextValue;
+                else option.lead_time_days = nextValue === '' ? null : Number(nextValue);
+                applyVersion(request, result.version);
+                cancelInlineItemEdit();
+            } catch (error) {
+                versionErrors.value.item = error.message || 'Gagal memperbarui opsi harga.';
+            } finally {
+                inlineItemSaving.value = false;
+            }
+            return;
+        }
+    }
     const payload = { version: versionOf(request) };
         if (field === 'name_raw') {
             const name = String(value ?? '').trim();
@@ -1466,16 +1494,24 @@ const selectPriceOption = async (request, option) => {
     if (isPriceBusy(request)) return;
     setPriceBusy(request, true);
     setPriceErr(request, '');
-    // Optimistik: chip pilihan berpindah seketika tanpa menunggu server.
-    const list = requestDetails.value[request.id]?.items
-        ?.find(i => String(i.id) === String(option.request_item_id))?.price_options;
-    const prev = (list || []).map(o => ({ id: o.id, is_selected: o.is_selected }));
-    (list || []).forEach(o => { o.is_selected = String(o.id) === String(option.id); });
+    // Update opsi dan baris item dari objek detail yang sama sebelum request selesai.
+    const item = detailFor(request).items?.find(i =>
+        String(i.id) === String(option.request_item_id)
+        || priceOptionsOf(i).some(o => String(o.id) === String(option.id))
+    );
+    const list = item ? priceOptionsOf(item) : [];
+    const prev = list.map(o => ({ id: o.id, is_selected: o.is_selected }));
+    list.forEach(o => { o.is_selected = String(o.id) === String(option.id); });
+    if (item) {
+        item.price_options = list;
+        item.priceOptions = list;
+    }
     try {
         const data = await jsonRequest('PATCH', route('requests.price-options.select', [request.id, option.id]), {
             version: versionOf(request),
         });
         applyVersion(request, data.version);
+        await refreshDetail(request.id, { silent: true });
     } catch (e) {
         (list || []).forEach(o => {
             const p = prev.find(x => String(x.id) === String(o.id));
@@ -1605,6 +1641,13 @@ const remarkPrintEnabled = (item, column) => {
     return row?.print_on_quotation ?? true;
 };
 const selectedPrice = (item) => priceOptionsOf(item).find(o => o.is_selected) || null;
+const selectedPriceLabel = (item) => {
+    const option = selectedPrice(item);
+    if (!option) return '';
+    return option.vendor?.name || option.label || (option.kind === 'vendor' ? 'Vendor' : 'Stok');
+};
+const selectedAvailability = (item) => selectedPrice(item)?.availability || item.availability || 'ready';
+const selectedLeadTime = (item) => selectedPrice(item)?.lead_time_days ?? item.lead_time ?? null;
 
 const viewMode = ref('table');
 const viewTabs = [
@@ -2022,7 +2065,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <tr
                                                                 v-if="!editingItem || editingItem.id !== it.id"
                                                                 class="hover:bg-[#faf9f5] cursor-pointer transition"
-                                                                :class="expandedItemId === it.id ? 'bg-[#f0faf6]' : ''"
+                                                                :class="[expandedItemId === it.id ? 'bg-[#f0faf6]' : '', selectedPrice(it) ? 'transition-colors duration-300' : '']"
                                                                 @click="toggleItemExpand(it)"
                                                             >
                                                                 <td class="px-3 py-2 text-[#6b6a68]">
@@ -2061,11 +2104,12 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                             class="w-24"
                                                                         />
                                                                         <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit status barang" @click.stop="startInlineItemEdit(req, it, 'availability')">
-                                                                            <span class="inline-flex px-1.5 py-0.5 text-xs font-medium rounded" :class="String(it.availability).toLowerCase() === 'indent' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'">
-                                                                                {{ String(it.availability || 'ready').charAt(0).toUpperCase() + String(it.availability || 'ready').slice(1) }}
+                                                                            <span class="inline-flex px-1.5 py-0.5 text-xs font-medium rounded transition-colors duration-300" :class="String(selectedAvailability(it)).toLowerCase() === 'indent' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'">
+                                                                                {{ String(selectedAvailability(it)).charAt(0).toUpperCase() + String(selectedAvailability(it)).slice(1) }}
                                                                             </span>
                                                                         </button>
-                                                                        <template v-if="String(it.availability).toLowerCase() === 'indent'">
+                                                                        <span v-if="selectedPrice(it)?.availability" class="text-[10px] font-medium text-[#0F5C4D]" title="Mengikuti opsi harga terpilih">opsi</span>
+                                                                        <template v-if="String(selectedAvailability(it)).toLowerCase() === 'indent'">
                                                                             <span class="text-xs text-[#6b6a68]">·</span>
                                                                             <input
                                                                                 v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'lead_time'"
@@ -2078,7 +2122,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                 @blur="saveInlineItemEdit(req, it)"
                                                                             />
                                                                             <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit estimasi hari" @click.stop="startInlineItemEdit(req, it, 'lead_time')">
-                                                                                {{ it.lead_time ? it.lead_time + ' hari' : '-' }}
+                                                                                {{ selectedLeadTime(it) ? selectedLeadTime(it) + ' hari' : '-' }}
                                                                             </button>
                                                                             <span v-if="!inlineItemEdit || inlineItemEdit.itemId !== it.id || inlineItemEdit.field !== 'lead_time'" class="text-xs text-[#6b6a68]">hari</span>
                                                                         </template>

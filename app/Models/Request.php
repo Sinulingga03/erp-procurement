@@ -93,17 +93,19 @@ class Request extends Model
     }
 
     /** Lampiran tambahan yang diunggah pengguna (bukan dokumen sumber). */
-    public function attachments(): MorphMany
-    {
-        return $this->morphMany(Attachment::class, 'attachable');
-    }
+        public function attachments(): MorphMany
+        {
+            return $this->morphMany(Attachment::class, 'attachable')
+                ->whereNotIn('kind', ['pdf_source', 'excel_source', 'source']);
+        }
 
-    /** Lampiran terbaru (berdasarkan created_at) untuk ditampilkan di daftar. */
-    public function latestAttachment(): MorphOne
-    {
-        return $this->morphOne(Attachment::class, 'attachable')
-            ->ofMany('created_at', 'max');
-    }
+        /** Lampiran terbaru (berdasarkan created_at) untuk ditampilkan di daftar. */
+        public function latestAttachment(): MorphOne
+        {
+            return $this->morphOne(Attachment::class, 'attachable')
+                ->whereNotIn('kind', ['pdf_source', 'excel_source', 'source'])
+                ->ofMany('created_at', 'max');
+        }
 
     public function items(): HasMany
     {
