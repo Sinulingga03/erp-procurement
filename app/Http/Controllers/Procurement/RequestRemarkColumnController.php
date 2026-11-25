@@ -239,7 +239,13 @@ class RequestRemarkColumnController extends Controller
 
     private function assertEditable(RequestModel $request): void
     {
-        if (in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
+        $user = auth()->user();
+        // Super-admin: akses penuh tanpa batasan status.
+        if ($user && $user->hasRole('super-admin')) {
+            return;
+        }
+        $isManagement = $user && $user->hasAnyRole(['admin-procurement', 'manajemen-purchasing']);
+        if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Request pada status ini tidak dapat diubah.',
             ]);

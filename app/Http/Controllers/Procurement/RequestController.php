@@ -90,7 +90,14 @@ class RequestController extends Controller
                 'attachments.file_name', 'attachments.original_name', 'attachments.mime',
                 'attachments.size', 'attachments.is_private',
             ]),
-        ])->withCount('items');
+            // Lampiran terbaru untuk tombol akses cepat di daftar.
+            'latestAttachment' => fn ($q) => $q->select([
+                'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
+                'attachments.file_name', 'attachments.original_name', 'attachments.mime',
+                'attachments.size', 'attachments.created_at', 'attachments.updated_at',
+            ]),
+        ])->withCount('items')
+          ->withExists('attachments');
 
         if ($owner === 'mine') {
             $query->where('pic_id', $user->id);
@@ -116,7 +123,27 @@ class RequestController extends Controller
             $query->where('pic_id', (int) $request->query('pic_id'));
         }
 
+        // Filter lampiran: only=1 (hanya ada lampiran), only=0 (tanpa lampiran).
+        $attachmentOnly = $request->query('has_attachment');
+        if ($attachmentOnly === '1') {
+            $query->whereHas('attachments');
+        } elseif ($attachmentOnly === '0') {
+            $query->whereDoesntHave('attachments');
+        }
+
         $perPage = $this->perPage($request, 15);
+
+        // Urutkan berdasarkan lampiran terbaru dibuat/diubah.
+        $sort = (string) $request->query('sort', '');
+        if (in_array($sort, ['latest_attachment', 'oldest_attachment'], true)) {
+            $dir = $sort === 'latest_attachment' ? 'desc' : 'asc';
+            $query->orderByRaw(
+                "(select max(attachments.updated_at) from attachments
+                   where attachments.attachable_type = ?
+                     and attachments.attachable_id = requests.id) {$dir}",
+                [RequestModel::class]
+            );
+        }
 
         if ($owner === 'mine') {
             $workflowOrder = implode(',', array_map(
@@ -134,10 +161,23 @@ class RequestController extends Controller
         // Tambahkan aksi yang tersedia per baris untuk UI
         $paginator->getCollection()->transform(function (RequestModel $req) use ($user) {
             $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
+            // Penanda boolean: 1 = punya lampiran, 0 = tanpa lampiran.
+            $req->setAttribute('has_attachment', $req->attachments_exists ? 1 : 0);
+            $latest = $req->latestAttachment;
+            $req->setAttribute('latest_attachment', $latest ? [
+                'id'         => $latest->id,
+                'name'       => $latest->original_name ?: $latest->file_name,
+                'mime'       => $latest->mime,
+                'size'       => $latest->size,
+                'created_at' => optional($latest->created_at)->toIso8601String(),
+                'updated_at' => optional($latest->updated_at)->toIso8601String(),
+                'url'        => route('requests.attachments.show', [$req->id, $latest->id]),
+            ] : null);
             $req->setAttribute('can', [
                 'update' => $user->can('update', $req),
                 'delete' => $user->can('delete', $req),
                 'change_owner' => $user->can('changeOwner', $req),
+                'change_number' => $user->hasRole('super-admin'),
                 'transition' => $user->can('transition', [$req, 'price']),
             ]);
             return $req;
@@ -154,6 +194,8 @@ class RequestController extends Controller
                 'per_page' => $perPage,
                 'vessel_id' => $request->query('vessel_id', ''),
                 'pic_id' => $request->query('pic_id', ''),
+                'has_attachment' => $request->query('has_attachment', ''),
+                'sort' => $request->query('sort', ''),
             ],
             'statuses'    => collect(self::WORKFLOW_STATUSES)
                 ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
@@ -190,7 +232,7 @@ class RequestController extends Controller
         $request->load([
                     'customer', 'vessel', 'pic',
                     'items' => fn ($q) => $q->orderBy('line_no')
-                        ->with(['item.unit', 'unit', 'priceOptions.vendor', 'priceOptions.taxRate', 'remarks.column']),
+                        ->with(['item.unit', 'unit', 'priceOptions.vendor', 'priceOptions.taxRate', 'priceOptions.attachments', 'remarks.column']),
                     'remarkColumns',
                 ]);
 
@@ -198,7 +240,7 @@ class RequestController extends Controller
                     'request' => [
                         'id'                => $request->id,
                         'version'           => $request->version,
-                        'items'             => $request->items->map(function ($item) {
+                        'items'             => $request->items->map(function ($item) use ($request) {
                     return [
                         'id'                  => $item->id,
                         'line_no'             => $item->line_no,
@@ -220,8 +262,10 @@ class RequestController extends Controller
                         ] : null,
                         'quantity'            => $item->quantity,
                         'spec'                => $item->spec,
+                        'availability'        => $item->availability,
+                        'lead_time'           => $item->lead_time,
                         'needs_review'        => $item->needs_review,
-                        'price_options'       => $item->priceOptions->map(function ($opt) {
+                        'price_options'       => $item->priceOptions->map(function ($opt) use ($request) {
                             return [
                                 'id'              => $opt->id,
                                 'kind'            => $opt->kind,
@@ -229,6 +273,7 @@ class RequestController extends Controller
                                 'vendor_id'       => $opt->vendor_id,
                                 'vendor'          => $opt->vendor ? ['id' => $opt->vendor->id, 'name' => $opt->vendor->name] : null,
                                 'brand'           => $opt->brand,
+                                'availability'    => $opt->availability,
                                 'cost_price'      => $opt->cost_price,
                                 'price_includes_tax' => $opt->price_includes_tax,
                                 'tax_rate_id'     => $opt->tax_rate_id,
@@ -241,6 +286,16 @@ class RequestController extends Controller
                                 'valid_until'     => $opt->valid_until,
                                 'note'            => $opt->note,
                                 'is_selected'     => $opt->is_selected,
+                                'attachments'     => $opt->attachments->map(fn ($att) => [
+                                    'id'         => $att->id,
+                                    'name'       => $att->original_name ?: $att->file_name,
+                                    'extension'  => strtolower((string) ($att->file_type ?: pathinfo($att->file_path, PATHINFO_EXTENSION))),
+                                    'size'       => (int) $att->size,
+                                    'mime'       => $att->mime,
+                                    'is_image'   => in_array(strtolower((string) ($att->file_type ?: pathinfo($att->file_path, PATHINFO_EXTENSION))), ['jpg', 'jpeg'], true),
+                                    'url'        => route('requests.price-options.attachments.show', [$request->id, $opt->id, $att->id]),
+                                    'delete_url' => route('requests.price-options.attachments.destroy', [$request->id, $opt->id, $att->id]),
+                                ])->values()->all(),
                             ];
                         }),
                         'remarks'             => $item->remarks->map(function ($r) {
@@ -444,14 +499,14 @@ class RequestController extends Controller
             'vessel:id,name,code',
             'pic:id,name',
             'items' => fn ($q) => $q->orderBy('line_no')
-                ->select('id','request_id','line_no','name_raw','item_id','unit_id','quantity','spec','needs_review')
-                ->with([
-                    'item:id,name,code,unit_id',
-                    'item.unit:id,name,code',
-                    'unit:id,name,code',
-                    'priceOptions' => fn ($p) => $p->select('id','request_item_id','kind','label','vendor_id','brand','cost_price','price_includes_tax','tax_rate_id','lead_time_days','valid_until','note','is_selected')->with('taxRate:id,name,rate'),
-                    'remarks',
-                ]),
+                                    ->select('id','request_id','line_no','name_raw','item_id','unit_id','quantity','spec','needs_review','availability','lead_time')
+                                    ->with([
+                                        'item:id,name,code,unit_id',
+                                        'item.unit:id,name,code',
+                                        'unit:id,name,code',
+                                        'priceOptions' => fn ($p) => $p->select('id','request_item_id','kind','label','vendor_id','brand','availability','cost_price','price_includes_tax','tax_rate_id','lead_time_days','valid_until','note','is_selected')->with('taxRate:id,name,rate'),
+                                        'remarks',
+                                    ]),
             'quotations' => fn ($q) => $q->select('id','request_id','quotation_number','status','current_revision')
                 ->with('currentRevision:id,quotation_id,total'),
             'statusHistories:id,model_type,model_id,from_status,to_status,changed_by,reason,created_at',
@@ -498,6 +553,7 @@ class RequestController extends Controller
                 'url'  => route('requests.source-pdf', $request),
             ] : null,
             'canManageAttachments' => $httpRequest->user()->can('update', $request),
+            'canChangeNumber' => $httpRequest->user()->hasRole('super-admin'),
         ]);
     }
 
@@ -779,19 +835,72 @@ class RequestController extends Controller
         return back()->with('success', 'Header request diperbarui.');
     }
 
+    /**
+     * Ganti nomor request — khusus super-admin (otoritas penuh), berlaku pada
+     * semua status termasuk approved/returned/cancelled.
+     */
+    public function updateRequestNumber(Request $httpRequest, RequestModel $request)
+    {
+        abort_unless($httpRequest->user()?->hasRole('super-admin'), 403, 'Hanya super-admin yang dapat mengganti nomor request.');
+
+        $v = $httpRequest->validate([
+            'request_number' => 'required|string|max:100',
+            'reason'         => 'nullable|string|max:500',
+        ]);
+
+        $newNumber = trim($v['request_number']);
+        $oldNumber = $request->request_number;
+
+        if ($newNumber === $oldNumber) {
+            return back()->with('success', 'Nomor request tidak berubah.');
+        }
+
+        $duplicate = RequestModel::withTrashed()
+            ->where('customer_id', $request->customer_id)
+            ->where('request_number', $newNumber)
+            ->where('id', '<>', $request->id)
+            ->exists();
+
+        if ($duplicate) {
+            throw ValidationException::withMessages([
+                'request_number' => "Nomor {$newNumber} sudah dipakai pelanggan ini.",
+            ]);
+        }
+
+        $request->request_number = $newNumber;
+        $request->number_source = 'manual';
+        $request->number_needs_confirmation = false;
+        $request->number_conflict_note = null;
+        $request->version = (int) $request->version + 1;
+        $request->save();
+
+        $this->auditLogger->record(
+            'request.number.updated',
+            $request,
+            $request,
+            ['request_number' => $oldNumber],
+            ['request_number' => $newNumber],
+            $v['reason'] ?? null
+        );
+
+        return back()->with('success', "Nomor request diubah dari {$oldNumber} menjadi {$newNumber}.");
+    }
+
     public function storeItem(Request $httpRequest, RequestModel $request)
     {
         $this->authorize('update', $request);
         $this->assertEditable($request);
 
         $v = $httpRequest->validate([
-            'item_id'   => 'nullable|exists:items,id',
-            'name_raw'  => 'nullable|string|max:500|required_without:item_id',
-            'spec'      => 'nullable|string|max:500',
-            'unit_id'   => 'nullable|exists:units,id',
-            'quantity'  => 'required|numeric|min:0.0001',
-            'notes'     => 'nullable|string',
-            'version'   => 'required|integer',
+            'item_id'      => 'nullable|exists:items,id',
+            'name_raw'     => 'nullable|string|max:500|required_without:item_id',
+            'spec'         => 'nullable|string|max:500',
+            'unit_id'      => 'nullable|exists:units,id',
+            'quantity'     => 'required|numeric|min:0.0001',
+            'notes'        => 'nullable|string',
+            'availability' => 'nullable|string|in:ready,indent',
+            'lead_time'    => 'nullable|integer|min:0|max:3650',
+            'version'      => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
@@ -814,6 +923,8 @@ class RequestController extends Controller
                 'unit_id'      => $v['unit_id'] ?? null,
                 'quantity'     => $v['quantity'],
                 'notes'        => $v['notes'] ?? null,
+                'availability' => $v['availability'] ?? null,
+                'lead_time'    => $v['lead_time'] ?? null,
                 'line_no'      => $lineNo,
                 'needs_review' => empty($v['item_id']),
             ]);
@@ -850,11 +961,13 @@ class RequestController extends Controller
             'unit_id'  => 'nullable|exists:units,id',
             'quantity' => 'sometimes|required|numeric|min:0.0001',
             'notes'    => 'nullable|string',
+            'availability' => 'nullable|string|in:ready,indent',
+            'lead_time'    => 'nullable|string|max:100',
             'version'  => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
-        $old = $item->only(['item_id','name_raw','spec','unit_id','quantity','notes']);
+        $old = $item->only(['item_id','name_raw','spec','unit_id','quantity','notes','availability','lead_time']);
         unset($v['version']);
         if (array_key_exists('item_id', $v) && $v['item_id']) {
             $v['needs_review'] = false;
@@ -880,7 +993,7 @@ class RequestController extends Controller
             $request,
             $item,
             $old,
-            $item->fresh()->only(['item_id','name_raw','spec','unit_id','quantity','notes']),
+            $item->fresh()->only(['item_id','name_raw','spec','unit_id','quantity','notes','availability','lead_time']),
             null
         );
 
@@ -940,28 +1053,36 @@ class RequestController extends Controller
     }
 
     public function transition(Request $httpRequest, RequestModel $request)
-    {
-        $v = $httpRequest->validate([
-                    'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove',
-                    'reason' => 'nullable|string|max:500',
-                    'version' => 'nullable|integer',
-                ]);
-
-        abort_unless($httpRequest->user()->can('transition', [$request, $v['action']]), 403);
-
-        if (($v['version'] ?? null) !== null && (int) $request->version !== (int) $v['version']) {
-            throw ValidationException::withMessages([
-                'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+        {
+            $v = $httpRequest->validate([
+                'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove',
+                'reason' => 'nullable|string|max:500',
+                'version' => 'nullable|integer',
             ]);
+
+            abort_unless($httpRequest->user()->can('transition', [$request, $v['action']]), 403);
+
+            $target = \App\Services\RequestStatusService::MATRIX[$v['action']]['to'] ?? null;
+            $clientVersion = isset($v['version']) ? (int) $v['version'] : null;
+
+            DB::transaction(function () use ($request, $v, $target, $clientVersion, $httpRequest) {
+                $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+
+                if ($clientVersion !== null && (int) $locked->version !== $clientVersion) {
+                    throw ValidationException::withMessages([
+                        'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                    ]);
+                }
+
+                $this->statusService->transition($locked, $target, $httpRequest->user(), $v['reason'] ?? null);
+
+                $request->setRawAttributes($locked->getAttributes(), true);
+            });
+
+            $request->refresh();
+
+            return back()->with('success', 'Status request diperbarui menjadi '.self::WORKFLOW_STATUSES[$request->extraction_status].'.');
         }
-
-        $target = \App\Services\RequestStatusService::MATRIX[$v['action']]['to'] ?? null;
-        $oldStatus = $request->extraction_status;
-        $this->statusService->transition($request, $target, $httpRequest->user(), $v['reason'] ?? null);
-        $request->refresh();
-
-        return back()->with('success', 'Status request diperbarui menjadi '.self::WORKFLOW_STATUSES[$request->extraction_status].'.');
-    }
 
     public function changeOwner(Request $httpRequest, RequestModel $request)
     {
@@ -970,7 +1091,9 @@ class RequestController extends Controller
         $v = $httpRequest->validate(['pic_id' => 'required|exists:users,id']);
 
         $old = ['pic_id' => $request->pic_id];
-        $request->update(['pic_id' => $v['pic_id']]);
+        $request->pic_id = $v['pic_id'];
+        $request->version = (int) $request->version + 1;
+        $request->save();
 
         $this->auditLogger->record(
             'request.pic_changed',
@@ -987,7 +1110,11 @@ class RequestController extends Controller
     private function assertEditable(RequestModel $request): void
     {
         $user = auth()->user();
-        $isManagement = $user && $user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing']);
+        // Super-admin: akses penuh tanpa batasan status.
+        if ($user && $user->hasRole('super-admin')) {
+            return;
+        }
+        $isManagement = $user && $user->hasAnyRole(['admin-procurement', 'manajemen-purchasing']);
         if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Request pada status ini tidak dapat diubah.',

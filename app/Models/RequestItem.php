@@ -19,6 +19,8 @@ class RequestItem extends Model
         'unit_id',
         'spec',
         'notes',
+        'availability',
+        'lead_time',
         'needs_review',
         'version',
         'return_marked',

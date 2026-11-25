@@ -13,6 +13,7 @@ class PriceOption extends Model
         'label',
         'vendor_id',
         'brand',
+        'availability',
         'cost_price',
         'price_includes_tax',
         'tax_rate_id',
@@ -50,5 +51,10 @@ class PriceOption extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function attachments(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    {
+        return $this->morphMany(Attachment::class, 'attachable')->where('kind', 'price_option_attachment');
     }
 }

@@ -7,7 +7,52 @@ const props = defineProps({
     request: { type: Object, required: true },
     sourcePdf: { type: Object, default: null },
     canManageAttachments: { type: Boolean, default: false },
+    canChangeNumber: { type: Boolean, default: false },
 });
+
+const showChangeNumberModal = ref(false);
+const submittingChangeNumber = ref(false);
+const changeNumberError = ref('');
+const changeNumberForm = ref({
+    request_number: '',
+    reason: '',
+});
+
+const openChangeNumberModal = () => {
+    changeNumberForm.value = {
+        request_number: props.request.request_number || '',
+        reason: '',
+    };
+    changeNumberError.value = '';
+    showChangeNumberModal.value = true;
+};
+
+const closeChangeNumberModal = () => {
+    showChangeNumberModal.value = false;
+    changeNumberError.value = '';
+};
+
+const submitChangeNumber = () => {
+    if (!changeNumberForm.value.request_number.trim()) {
+        changeNumberError.value = 'Nomor request tidak boleh kosong.';
+        return;
+    }
+    submittingChangeNumber.value = true;
+    changeNumberError.value = '';
+
+    router.patch(route('requests.number.update', props.request.id), changeNumberForm.value, {
+        preserveScroll: true,
+        onSuccess: () => {
+            closeChangeNumberModal();
+        },
+        onError: (errors) => {
+            changeNumberError.value = Object.values(errors).flat().join(' ');
+        },
+        onFinish: () => {
+            submittingChangeNumber.value = false;
+        },
+    });
+};
 
 const attachmentFiles = ref([]);
 const attachmentInput = ref(null);
@@ -97,12 +142,50 @@ const getBadgeClass = (status) => {
                         Cetak
                     </a>
                     <a :href="route('requests.edit', request.id)" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">Edit</a>
+                    <button v-if="canChangeNumber" @click="openChangeNumberModal" class="px-3 py-1.5 text-sm font-medium text-white bg-[#F59E0B] rounded-lg hover:bg-[#D97706] transition flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                        Ganti Nomor
+                    </button>
                     <a :href="route('requests.index')" class="px-3 py-1.5 text-sm rounded-lg border border-[#e5e4df] text-[#6b6a68] hover:bg-white transition">Kembali</a>
                 </div>
             </div>
         </template>
 
-        <div class="max-w-5xl mx-auto space-y-6">
+                <div v-if="showChangeNumberModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" @click.self="closeChangeNumberModal">
+                    <div class="w-full max-w-md bg-white rounded-xl border border-[#e5e4df] p-6 shadow-xl">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-lg font-semibold text-[#1f1e1d]">Ganti Nomor Request</h3>
+                            <button @click="closeChangeNumberModal" class="text-[#6b6a68] hover:text-[#1f1e1d]">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
+                        <p class="text-sm text-[#6b6a68] mb-4">Mengganti nomor request akan mempengaruhi pencarian dan referensi. Lanjutkan?</p>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-[#6b6a68] mb-1">Nomor Request Saat Ini</label>
+                                <input type="text" :value="request.request_number" readonly class="w-full px-3 py-2 text-sm border border-[#e5e4df] rounded-lg bg-[#faf9f5] text-[#1f1e1d]" />
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-[#6b6a68] mb-1">Nomor Request Baru <span class="text-red-500">*</span></label>
+                                <input v-model="changeNumberForm.request_number" type="text" class="w-full px-3 py-2 text-sm border border-[#e5e4df] rounded-lg text-[#1f1e1d] focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent" placeholder="Masukkan nomor baru" />
+                                <p v-if="changeNumberError" class="mt-1 text-sm text-red-500">{{ changeNumberError }}</p>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-[#6b6a68] mb-1">Alasan Perubahan (opsional)</label>
+                                <textarea v-model="changeNumberForm.reason" rows="3" class="w-full px-3 py-2 text-sm border border-[#e5e4df] rounded-lg text-[#1f1e1d] focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent" placeholder="Catat alasan perubahan nomor..."></textarea>
+                            </div>
+                        </div>
+                        <div class="flex justify-end gap-2 mt-6">
+                            <button @click="closeChangeNumberModal" class="px-4 py-2 text-sm font-medium text-[#6b6a68] bg-white border border-[#e5e4df] rounded-lg hover:bg-[#faf9f5] transition">Batal</button>
+                            <button @click="submitChangeNumber" :disabled="submittingChangeNumber" class="px-4 py-2 text-sm font-medium text-white bg-[#F59E0B] rounded-lg hover:bg-[#D97706] transition disabled:opacity-50">
+                                <span v-if="submittingChangeNumber">Menyimpan...</span>
+                                <span v-else>Simpan Perubahan</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="max-w-5xl mx-auto space-y-6">
             <div class="bg-white rounded-xl border border-[#e5e4df] p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-4">Informasi Request</h3>
                 <dl class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">

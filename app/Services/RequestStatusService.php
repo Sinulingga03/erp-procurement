@@ -44,6 +44,7 @@ class RequestStatusService
                     'to'    => 'approved',
                     'roles' => self::APPROVER_ROLES,
                     'no_self_approval' => true,
+                    'self_approval_exempt_roles' => ['super-admin', 'manajemen-purchasing'],
                 ],
                 'return' => [
                     'label' => 'Tolak Harga',
@@ -53,12 +54,12 @@ class RequestStatusService
                     'require_reason' => true,
                 ],
                 'unapprove' => [
-                    'label' => 'Batalkan Setujui',
-                    'from'  => ['approved'],
-                                        'to'    => 'returned',
-                                        'roles' => ['manajemen-purchasing'],
-                    'require_reason' => true,
-                ],
+                                                    'label' => 'Tolak Setuju (Kembali ke Input Harga)',
+                                                    'from'  => ['approved'],
+                                                    'to'    => 'in_pricing',
+                                                    'roles' => ['super-admin'],
+                                                    'require_reason' => true,
+                                                ],
             'send' => [
                 'label' => 'Kirim',
                 'from'  => ['approved'],
@@ -90,7 +91,7 @@ class RequestStatusService
         'in_pricing'   => ['submitted', 'cancelled'],
         'submitted'    => ['approved', 'returned', 'cancelled'],
         'returned'     => ['in_pricing', 'cancelled'],
-        'approved'     => ['sent', 'returned', 'cancelled'],
+        'approved'     => ['sent', 'in_pricing', 'cancelled'],
         'sent'         => ['complete', 'cancelled'],
         'complete'     => [],
         'cancelled'    => [],
@@ -123,9 +124,11 @@ class RequestStatusService
             return false;
         }
 
-        if (! empty($rule['no_self_approval']) && (int) $request->pic_id === (int) $user->id) {
-            return false;
-        }
+        if (! empty($rule['no_self_approval'])
+                    && (int) $request->pic_id === (int) $user->id
+                    && ! $user->hasAnyRole($rule['self_approval_exempt_roles'] ?? [])) {
+                    return false;
+                }
 
         return true;
     }
@@ -223,6 +226,9 @@ class RequestStatusService
             'cancelled' => 'cancelled',
             default     => 'draft',
         };
+        // Status merupakan perubahan pada request yang sama; naikkan version agar
+        // klien berikutnya mengirim token optimistik yang sesuai dengan DB.
+        $request->version = (int) $request->version + 1;
         $request->save();
 
         StatusHistory::create([

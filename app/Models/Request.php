@@ -98,6 +98,13 @@ class Request extends Model
         return $this->morphMany(Attachment::class, 'attachable');
     }
 
+    /** Lampiran terbaru (berdasarkan created_at) untuk ditampilkan di daftar. */
+    public function latestAttachment(): MorphOne
+    {
+        return $this->morphOne(Attachment::class, 'attachable')
+            ->ofMany('created_at', 'max');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(RequestItem::class);

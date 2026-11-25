@@ -101,6 +101,7 @@ Route::middleware('auth')->group(function () {
     Route::resource('requests', RequestController::class);
     Route::get('requests/{request}/detail', [RequestController::class, 'detail'])->name('requests.detail');
     Route::patch('requests/{request}/header', [RequestController::class, 'updateHeader'])->name('requests.header.update');
+    Route::patch('requests/{request}/request-number', [RequestController::class, 'updateRequestNumber'])->name('requests.number.update');
     Route::post('requests/{request}/items', [RequestController::class, 'storeItem'])->name('requests.items.store');
     Route::patch('requests/{request}/items/{item}', [RequestController::class, 'updateItem'])->name('requests.items.update');
     Route::delete('requests/{request}/items/{item}', [RequestController::class, 'destroyItem'])->name('requests.items.destroy');
@@ -118,9 +119,12 @@ Route::middleware('auth')->group(function () {
     Route::post('requests/{procurementRequest}/items/{item}/remarks', [RequestRemarkColumnController::class, 'updateItemRemark'])->name('requests.items.remarks.update');
 
     Route::post('requests/{procurementRequest}/items/{item}/price-options', [PriceOptionController::class, 'store'])->name('requests.items.price-options.store');
-    Route::patch('requests/{procurementRequest}/price-options/{option}/select', [PriceOptionController::class, 'select'])->name('requests.price-options.select');
-    Route::patch('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'update'])->name('requests.price-options.update');
-    Route::delete('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'destroy'])->name('requests.price-options.destroy');
+        Route::patch('requests/{procurementRequest}/price-options/{option}/select', [PriceOptionController::class, 'select'])->name('requests.price-options.select');
+        Route::patch('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'update'])->name('requests.price-options.update');
+        Route::delete('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'destroy'])->name('requests.price-options.destroy');
+        Route::post('requests/{procurementRequest}/price-options/{option}/attachments', [PriceOptionController::class, 'storeAttachment'])->name('requests.price-options.attachments.store');
+        Route::delete('requests/{procurementRequest}/price-options/{option}/attachments/{attachment}', [PriceOptionController::class, 'destroyAttachment'])->name('requests.price-options.attachments.destroy');
+        Route::get('requests/{procurementRequest}/price-options/{option}/attachments/{attachment}', [PriceOptionController::class, 'showAttachment'])->name('requests.price-options.attachments.show');
 
     // Modul dokumen: baca untuk semua role internal, tulis sesuai tanggung jawab modul.
     $docWrite = [
@@ -147,6 +151,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware($staff)->group(function () {
         Route::get('print/request/{request}', [PrintController::class, 'request'])->name('print.request');
         Route::get('print/request-quotation/{request}', [PrintController::class, 'requestQuotation'])->name('print.request-quotation');
+        Route::get('print/request-rfq/{request}', [PrintController::class, 'requestRfq'])->name('print.request-rfq');
         Route::get('print/quotation/{quotation}', [PrintController::class, 'quotation'])->name('print.quotation');
         Route::get('print/customer-po/{customerPo}', [PrintController::class, 'customerPo'])->name('print.customer-po');
         Route::get('print/vendor-pr/{vendorPr}', [PrintController::class, 'vendorPr'])->name('print.vendor-pr');

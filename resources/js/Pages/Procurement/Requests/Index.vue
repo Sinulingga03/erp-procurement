@@ -154,18 +154,21 @@ const remarkDrafts = ref({});
 
 // Versi terakhir yang diketahui per request. Aksi inline (remark, opsi harga,
 // toggle cetak) hanya memuat ulang detail, sehingga props baris bisa tertinggal.
-// Selalu pakai versi tertinggi yang diketahui agar optimistic lock tidak menolak.
+// Gunakan cache versi dari respons server; hindari tebakan manual +1.
 const versions = ref({});
-const versionOf = (request) => Math.max(
-    Number(request?.version ?? 0),
-    Number(versions.value[request?.id] ?? 0),
-    Number(requestDetails.value[request?.id]?.version ?? 0),
+
+const versionOf = (request) => Number(
+    versions.value[request?.id] ?? request?.version ?? 0
 );
 
 const applyVersion = (request, v) => {
     if (v !== undefined && v !== null) {
-        versions.value[request.id] = Math.max(Number(versions.value[request.id] ?? 0), Number(v));
+        versions.value[request.id] = Number(v);
     }
+};
+
+const resetVersionCache = (requestId) => {
+    if (requestId != null) delete versions.value[requestId];
 };
 
 const masterKeys = ['customers', 'companies', 'vessels', 'masterItems', 'units', 'vendors'];
@@ -194,9 +197,16 @@ const jsonRequest = async (method, url, body) => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        const msg = data?.message || Object.values(data?.errors || {}).flat()[0] || 'Permintaan gagal.';
+        const errors = Object.values(data?.errors || {}).flat().filter(Boolean);
+        const rawMessage = data?.message || errors[0] || 'Permintaan gagal.';
+        const conflict = errors.some((message) => String(message).includes('diperbarui pengguna lain'))
+            || String(rawMessage).includes('diperbarui pengguna lain');
+        const msg = conflict
+            ? 'Data request baru saja berubah. Sedang menyinkronkan data terbaru; coba simpan kembali.'
+            : rawMessage;
         const err = new Error(msg);
         err.status = res.status;
+        err.isVersionConflict = conflict;
         throw err;
     }
     return data;
@@ -234,10 +244,13 @@ const priceOptionForm = ref({
     label: '',
     vendor_id: '',
     brand: '',
+    availability: 'ready',
+    lead_time_days: null,
     cost_price: '',
     price_includes_tax: false,
     is_selected: false,
     note: '',
+    attachment: null,
 });
 const pendingPriceOptionItem = ref(null);
 const deletingPriceOptionData = ref(null);
@@ -328,6 +341,8 @@ const statusFilter = ref(props.filters?.status || '');
 const ownerFilter = ref(props.filters?.owner || 'mine');
 const vesselFilter = ref(props.filters?.vessel_id ?? '');
 const picFilter = ref(props.filters?.pic_id ?? '');
+const hasAttachmentFilter = ref(props.filters?.has_attachment ?? '');
+const sortFilter = ref(props.filters?.sort ?? '');
 const perPage = ref(props.filters?.per_page || 15);
 
 const debounce = (fn, delay) => {
@@ -375,6 +390,14 @@ const activeFilterChips = computed(() => {
             clear: () => { picFilter.value = ''; },
         });
     }
+    if (hasAttachmentFilter.value !== '' && hasAttachmentFilter.value !== null) {
+        chips.push({
+            key: 'has_attachment',
+            label: String(hasAttachmentFilter.value) === '1' ? 'Lampiran: Ada' : 'Lampiran: Tidak ada',
+            tone: String(hasAttachmentFilter.value) === '1' ? 'go' : 'wait',
+            clear: () => { hasAttachmentFilter.value = ''; applyFilters(); },
+        });
+    }
     if (ownerFilter.value && ownerFilter.value !== 'mine') {
         chips.push({
             key: 'owner',
@@ -406,6 +429,8 @@ const clearAllFilters = () => {
     statusFilter.value = '';
     vesselFilter.value = '';
     picFilter.value = '';
+    hasAttachmentFilter.value = '';
+    sortFilter.value = '';
     ownerFilter.value = 'mine';
     perPage.value = 15;
 };
@@ -418,6 +443,8 @@ const applyFilters = () => {
     if (statusFilter.value) params.status = statusFilter.value;
     if (vesselFilter.value) params.vessel_id = vesselFilter.value;
     if (picFilter.value) params.pic_id = picFilter.value;
+    if (hasAttachmentFilter.value !== '' && hasAttachmentFilter.value !== null) params.has_attachment = hasAttachmentFilter.value;
+    if (sortFilter.value) params.sort = sortFilter.value;
     params.owner = ownerFilter.value || 'all';
     if (perPage.value !== 15) params.per_page = perPage.value;
 
@@ -435,7 +462,7 @@ const applyFilters = () => {
 const debouncedApplyFilters = debounce(applyFilters, 300);
 
 watch(search, () => debouncedApplyFilters());
-watch([statusFilter, ownerFilter, vesselFilter, picFilter, perPage], () => applyFilters());
+watch([statusFilter, ownerFilter, vesselFilter, picFilter, hasAttachmentFilter, sortFilter, perPage], () => applyFilters());
 watch(
     () => page?.props?.filters,
     (f) => {
@@ -445,6 +472,8 @@ watch(
         ownerFilter.value = f.owner || 'mine';
         vesselFilter.value = f.vessel_id ?? '';
         picFilter.value = f.pic_id ?? '';
+        hasAttachmentFilter.value = f.has_attachment ?? '';
+        sortFilter.value = f.sort ?? '';
         perPage.value = f.per_page || 15;
     },
     { deep: true },
@@ -467,6 +496,7 @@ const INLINE_FIELDS = {
     customer: { attr: 'customer_id' },
     vessel: { attr: 'vessel_id' },
     pic: { attr: 'pic_id', owner: true },
+    request_number: { attr: 'request_number', owner: false, route: 'requests.number.update', check: 'change_number' },
 };
 
 const isEditing = (req, field) => inlineEdit.value.id === req.id && inlineEdit.value.field === field;
@@ -474,7 +504,8 @@ const isEditing = (req, field) => inlineEdit.value.id === req.id && inlineEdit.v
 const startEdit = async (req, field) => {
     const cfg = INLINE_FIELDS[field];
     if (!cfg) return;
-    if (cfg.owner ? !req.can?.change_owner : !req.can?.update) return;
+    const canCheck = cfg.check ? 'can' : (cfg.owner ? 'change_owner' : 'update');
+    if (!req[canCheck]?.[cfg.check || (cfg.owner ? 'change_owner' : 'update')]) return;
     // Jika sel yang sama sudah diedit, jangan reset nilai yang sedang diketik
     if (isEditing(req, field)) return;
     if (!cfg.owner && (field === 'customer' || field === 'vessel' || field === 'pic')) {
@@ -513,6 +544,10 @@ const saveInline = (req) => {
         inlineError.value = 'Tanggal request wajib diisi.';
         return;
     }
+    if (field === 'request_number' && !next) {
+        inlineError.value = 'Nomor request wajib diisi.';
+        return;
+    }
     if (!cfg.owner && next === '' && field === 'customer') {
         inlineError.value = 'Pelanggan wajib diisi.';
         return;
@@ -522,8 +557,10 @@ const saveInline = (req) => {
     const currentVersion = versionOf(req);
     const payload = cfg.owner
         ? { pic_id: next }
-        : { [cfg.attr]: next === '' ? null : next, version: currentVersion };
-    const routeName = cfg.owner ? 'requests.owner.update' : 'requests.header.update';
+        : (cfg.route
+            ? { [cfg.attr]: next }
+            : { [cfg.attr]: next === '' ? null : next, version: currentVersion });
+    const routeName = cfg.owner ? 'requests.owner.update' : (cfg.route || 'requests.header.update');
     const previousValue = req[cfg.attr];
     const previousCustomer = req.customer;
     const previousVessel = req.vessel;
@@ -533,9 +570,14 @@ const saveInline = (req) => {
         preserveState: true,
         onSuccess: () => {
             if (!cfg.owner) {
-                applyVersion(req, currentVersion + 1);
-                // Tanggal selalu disimpan sebagai string YYYY-MM-DD, bukan dikonversi ke Number
-                req[cfg.attr] = next === '' ? null : (field === 'request_date' ? next : (Number.isNaN(Number(next)) ? next : Number(next)));
+                // Versi baru datang dari props hasil kunjungan Inertia; jangan menebak.
+                resetVersionCache(req.id);
+                // Tanggal & nomor request selalu string; jangan dikonversi ke Number
+                req[cfg.attr] = next === ''
+                    ? null
+                    : ((field === 'request_date' || field === 'request_number')
+                        ? next
+                        : (Number.isNaN(Number(next)) ? next : Number(next)));
                 if (field === 'customer') {
                     req.customer = customers.value?.find((item) => Number(item.id) === Number(next)) || null;
                     if (req.vessel && Number(req.vessel.customer_id) !== Number(next)) {
@@ -575,12 +617,8 @@ const loadDetail = async (requestId, { silent = false } = {}) => {
         const data = await response.json();
         requestDetails.value[requestId] = data.request;
         if (data.request?.version != null) {
-            // Jangan pernah turunkan versi yang sudah diketahui: respons detail
-            // bisa tiba lebih lambat daripada PATCH yang menaikkannya.
-            versions.value[requestId] = Math.max(
-                Number(versions.value[requestId] ?? 0),
-                Number(data.request.version),
-            );
+            // Versi detail adalah versi server; jadikan sumber kebenaran.
+            versions.value[requestId] = Number(data.request.version);
         }
     } catch (error) {
         console.error('Gagal memuat detail request', error);
@@ -702,6 +740,13 @@ const saveInlineItemEdit = async (request, item) => {
             cancelInlineItemEdit();
         } catch (error) {
             versionErrors.value.item = error.message || 'Gagal menyimpan vendor.';
+            if (error.isVersionConflict) {
+                refreshRow(request.id).then(() => {
+                    setTimeout(() => {
+                        versionErrors.value.item = 'Data sudah disinkronkan ulang. Silakan coba simpan kembali.';
+                    }, 800);
+                });
+            }
         } finally {
             inlineItemSaving.value = false;
         }
@@ -743,7 +788,16 @@ const saveInlineItemEdit = async (request, item) => {
                     item.priceOptions = options;
                     applyVersion(request, result.version);
                     cancelInlineItemEdit();
-                } catch (error) { versionErrors.value.item = error.message; }
+                } catch (error) {
+                    versionErrors.value.item = error.message;
+                    if (error.isVersionConflict) {
+                        refreshRow(request.id).then(() => {
+                            setTimeout(() => {
+                                versionErrors.value.item = 'Data sudah disinkronkan ulang. Silakan coba simpan kembali.';
+                            }, 800);
+                        });
+                    }
+                }
                 finally { inlineItemSaving.value = false; }
                 return;
             }
@@ -754,7 +808,16 @@ const saveInlineItemEdit = async (request, item) => {
                 option.cost_price = Number(value);
                 applyVersion(request, result.version);
                 cancelInlineItemEdit();
-            } catch (error) { versionErrors.value.item = error.message; }
+            } catch (error) {
+                versionErrors.value.item = error.message;
+                if (error.isVersionConflict) {
+                    refreshRow(request.id).then(() => {
+                        setTimeout(() => {
+                            versionErrors.value.item = 'Data sudah disinkronkan ulang. Silakan coba simpan kembali.';
+                        }, 800);
+                    });
+                }
+            }
             finally { inlineItemSaving.value = false; }
             return;
         }
@@ -775,6 +838,11 @@ const saveInlineItemEdit = async (request, item) => {
             const unitId = Number(value);
             if (!Number.isFinite(unitId) || unitId <= 0) { cancelInlineItemEdit(); return; }
             payload.unit_id = unitId;
+        } else if (field === 'availability') {
+            if (!['ready', 'indent'].includes(String(value))) { cancelInlineItemEdit(); return; }
+            payload.availability = String(value);
+        } else if (field === 'lead_time') {
+            payload.lead_time = String(value).trim() || null;
         }
         inlineItemSaving.value = true;
         try {
@@ -794,11 +862,20 @@ const saveInlineItemEdit = async (request, item) => {
                 item.unit_id = payload.unit_id;
                 item.unit = units.value.find(u => Number(u.id) === Number(payload.unit_id)) || item.unit;
             }
+            if (Object.hasOwn(payload, 'availability')) item.availability = payload.availability;
+            if (Object.hasOwn(payload, 'lead_time')) item.lead_time = payload.lead_time;
             applyVersion(request, result.version);
             versionErrors.value.item = '';
             cancelInlineItemEdit();
         } catch (error) {
             versionErrors.value.item = error.message || 'Gagal menyimpan perubahan.';
+            if (error.isVersionConflict) {
+                refreshRow(request.id).then(() => {
+                    setTimeout(() => {
+                        versionErrors.value.item = 'Data sudah disinkronkan ulang. Silakan coba simpan kembali.';
+                    }, 800);
+                });
+            }
         } finally {
             inlineItemSaving.value = false;
         }
@@ -843,7 +920,19 @@ const saveHeader = (request) => {
             editingRequest.value = null;
             refreshRow(request.id);
         },
-        onError: (e) => { versionErrors.value.header = e.version; },
+        onError: (e) => {
+            const flat = Object.values(e || {}).flat().filter(Boolean);
+            const conflict = flat.some((m) => String(m).includes('diperbarui pengguna lain'));
+            if (conflict) {
+                versionErrors.value.header = 'Data request baru saja berubah. Sedang menyinkronkan data terbaru; silakan coba simpan kembali.';
+                refreshRow(request.id).then(() => {
+                    // Segarkan versi pada form agar percobaan berikutnya memakai versi terbaru.
+                    if (editingRequest.value) editingRequest.value.version = versionOf(request);
+                });
+            } else {
+                versionErrors.value.header = e.version;
+            }
+        },
     });
 };
 
@@ -857,6 +946,8 @@ const openItemEdit = (request, item) => {
         spec: item.spec || '',
         quantity: item.quantity ?? 1,
         unit_id: item.unit_id || item.item?.unit_id || '',
+        availability: item.availability || 'ready',
+        lead_time: item.lead_time || '',
         notes: item.notes || '',
         needs_review: !!item.needs_review,
         version: versionOf(request),
@@ -866,7 +957,14 @@ const openItemEdit = (request, item) => {
 
 const saveItem = () => {
     if (!editingItem.value) return;
-    const { requestId, id, ...payload } = editingItem.value;
+    const { requestId, id, ...rest } = editingItem.value;
+    const payload = { ...rest };
+    if (String(payload.availability).toLowerCase() !== 'indent') {
+        payload.lead_time = null;
+    } else {
+        const days = payload.lead_time;
+        payload.lead_time = days === null || days === '' || days === undefined ? null : Number(days);
+    }
     const opts = {
         preserveScroll: true,
         onSuccess: () => { editingItem.value = null; refreshRow(requestId); },
@@ -925,7 +1023,7 @@ const actionLabels = {
     send: 'Kirim',
     complete: 'Selesai',
     cancel: 'Batalkan',
-    unapprove: 'Batalkan Setujui',
+    unapprove: 'Tolak Setuju (Kembali ke Input Harga)',
 };
 
 const canTransition = (request, action) => {
@@ -953,11 +1051,13 @@ const executeTransition = () => {
     if (!pendingTransition.value || processingTransition.value) return;
     const { request, action } = pendingTransition.value;
 
-    // 'return' dan 'cancel' wajib alasan (validasi sama dengan RequestStatusService).
+    // 'return', 'unapprove', dan 'cancel' wajib alasan (validasi sama dengan RequestStatusService).
     if (needsReason(action) && statusReason.value.trim() === '') {
         versionErrors.value.transition = action === 'cancel'
             ? 'Alasan pembatalan wajib diisi.'
-            : 'Alasan penolakan harga wajib diisi.';
+            : (action === 'unapprove'
+                ? 'Alasan pembatalan persetujuan wajib diisi.'
+                : 'Alasan penolakan harga wajib diisi.');
         return;
     }
 
@@ -972,15 +1072,28 @@ const executeTransition = () => {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
-            const current = versionOf(request);
-            versions.value[request.id] = current + 1;
+            // Versi baru sudah ada di props hasil kunjungan Inertia; buang cache lama
+            // lalu muat detail agar panel mengikuti status terbaru.
             showStatusModal.value = false;
             pendingTransition.value = null;
             statusReason.value = '';
+            resetVersionCache(request.id);
             refreshRow(request.id);
         },
         onError: (e) => {
-            versionErrors.value.transition = e.version || e.reason || e.status || 'Transisi status gagal diproses.';
+            // Tangani error konflik versi dengan ramah: auto-refresh baris dan
+            // beri pesan jelas agar pengguna tidak bingung.
+            const msg = e.version || e.reason || e.status || 'Transisi status gagal diproses.';
+            versionErrors.value.transition = msg;
+
+            if (String(msg).includes('diperbarui pengguna lain')) {
+                // Sinkronkan ulang otomatis dari server.
+                refreshRow(request.id).then(() => {
+                    setTimeout(() => {
+                        versionErrors.value.transition = 'Data sudah disinkronkan ulang. Silakan coba kembali.';
+                    }, 800);
+                });
+            }
         },
         onFinish: () => { processingTransition.value = false; },
     });
@@ -1033,6 +1146,11 @@ const submitRemarkColumn = async () => {
     } catch (e) {
         versionErrors.value.remarkColumn = e.message;
         setRemarkErr(target, e.message);
+        if (e.isVersionConflict) {
+            await refreshRow(target.id);
+            versionErrors.value.remarkColumn = 'Data sudah disinkronkan ulang. Silakan periksa kembali lalu coba simpan.';
+            setRemarkErr(target, versionErrors.value.remarkColumn);
+        }
     }
 };
 
@@ -1179,11 +1297,14 @@ const openAddPriceOption = (request, item) => {
         label: '',
         vendor_id: '',
         brand: '',
+        availability: 'ready',
+        lead_time_days: null,
         cost_price: '',
         price_includes_tax: false,
         tax_rate_id: defaultTaxId(),
         is_selected: false,
         note: '',
+        attachment: null,
     };
     versionErrors.value.priceOption = '';
     showPriceOptionModal.value = true;
@@ -1196,6 +1317,95 @@ const onVendorSelect = (vendorId) => {
         if (found && !priceOptionForm.value.label) {
             priceOptionForm.value.label = found.name;
         }
+    }
+};
+
+const MAX_PRICE_OPTION_FILE_BYTES = 20 * 1024 * 1024;
+const ALLOWED_PRICE_OPTION_EXTS = ['pdf', 'xls', 'xlsx', 'jpg', 'jpeg'];
+
+const validatePriceOptionFile = (file) => {
+    if (!file) return null;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (!ALLOWED_PRICE_OPTION_EXTS.includes(ext)) {
+        return 'Format file harus PDF, Excel (.xls/.xlsx), atau gambar JPG/JPEG.';
+    }
+    if (file.size > MAX_PRICE_OPTION_FILE_BYTES) {
+        return 'Ukuran file maksimal 20 MB.';
+    }
+    return null;
+};
+
+const onPriceOptionModalFileChange = (e) => {
+    const file = e.target?.files?.[0] || null;
+    if (!file) {
+        priceOptionForm.value.attachment = null;
+        return;
+    }
+    const err = validatePriceOptionFile(file);
+    if (err) {
+        versionErrors.value.priceOption = err;
+        e.target.value = '';
+        priceOptionForm.value.attachment = null;
+        return;
+    }
+    versionErrors.value.priceOption = '';
+    priceOptionForm.value.attachment = file;
+};
+
+const uploadPriceOptionAttachment = async (requestId, optionId, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(route('requests.price-options.attachments.store', [requestId, optionId]), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': getXsrfToken(),
+        },
+        body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const errors = Object.values(data?.errors || {}).flat().filter(Boolean);
+        throw new Error(data?.message || errors[0] || 'Gagal mengunggah lampiran.');
+    }
+    return data.attachment;
+};
+
+const uploadInlinePriceOptionAttachment = async (req, opt, e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    const err = validatePriceOptionFile(file);
+    if (err) {
+        setPriceErr(req, err);
+        e.target.value = '';
+        return;
+    }
+    setPriceBusy(req, true);
+    setPriceErr(req, '');
+    try {
+        await uploadPriceOptionAttachment(req.id, opt.id, file);
+        await refreshDetail(req.id, { silent: true });
+    } catch (errUpload) {
+        setPriceErr(req, errUpload.message || 'Gagal mengunggah lampiran.');
+    } finally {
+        setPriceBusy(req, false);
+        e.target.value = '';
+    }
+};
+
+const deletePriceOptionAttachment = async (req, opt, att) => {
+    if (isPriceBusy(req)) return;
+    setPriceBusy(req, true);
+    setPriceErr(req, '');
+    try {
+        await jsonRequest('DELETE', att.delete_url || route('requests.price-options.attachments.destroy', [req.id, opt.id, att.id]));
+        await refreshDetail(req.id, { silent: true });
+    } catch (errDel) {
+        setPriceErr(req, errDel.message || 'Gagal menghapus lampiran.');
+    } finally {
+        setPriceBusy(req, false);
     }
 };
 
@@ -1219,6 +1429,8 @@ const submitPriceOption = async () => {
             label: form.label.trim(),
             vendor_id: form.vendor_id ? Number(form.vendor_id) : null,
             brand: form.brand.trim() || null,
+            availability: form.availability || 'ready',
+            lead_time_days: form.availability === 'indent' && form.lead_time_days !== null && form.lead_time_days !== '' ? Number(form.lead_time_days) : null,
             cost_price: parseFloat(form.cost_price),
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
@@ -1227,12 +1439,24 @@ const submitPriceOption = async () => {
             version: versionOf(target),
         });
         applyVersion(target, data.version);
+        if (form.attachment && data.option?.id) {
+            try {
+                await uploadPriceOptionAttachment(requestId, data.option.id, form.attachment);
+            } catch (uploadErr) {
+                setPriceErr(target, `Opsi harga tersimpan, namun lampiran gagal diunggah: ${uploadErr.message}`);
+            }
+        }
         showPriceOptionModal.value = false;
         pendingPriceOptionItem.value = null;
         await refreshDetail(requestId, { silent: true });
     } catch (e) {
         versionErrors.value.priceOption = e.message;
         setPriceErr(target, e.message);
+        if (e.isVersionConflict) {
+            await refreshRow(requestId);
+            versionErrors.value.priceOption = 'Data sudah disinkronkan ulang. Silakan periksa kembali lalu coba simpan.';
+            setPriceErr(target, versionErrors.value.priceOption);
+        }
     } finally {
         setPriceBusy(target, false);
     }
@@ -1346,6 +1570,23 @@ const priceBreakdown = (costPrice, tax, includesTax) => {
 };
 
 const optionBreakdown = (option) => priceBreakdown(option?.cost_price, taxOf(option), !!option?.price_includes_tax);
+
+/** Status yang sudah final approval — harga di-markup 10% untuk tampilan. */
+const MARKUP_STATUSES = ['approved', 'sent', 'complete'];
+const MARKUP_RATE = 1.10;
+
+/**
+ * Breakdown harga tampilan dengan markup 10% setelah approval.
+ * cost_price di DB tidak diubah — markup hanya untuk tampilan (view-only).
+ */
+const markedUpBreakdown = (option, request) => {
+    if (!option) return { dpp: 0, tax: 0, total: 0, rate: 0, marked_up: false };
+    const isApproved = MARKUP_STATUSES.includes(request?.extraction_status);
+    const baseCost = Number(option.cost_price) || 0;
+    const effectiveCost = isApproved ? baseCost * MARKUP_RATE : baseCost;
+    const result = priceBreakdown(effectiveCost, taxOf(option), !!option.price_includes_tax);
+    return { ...result, marked_up: isApproved };
+};
 const formBreakdown = computed(() => {
     const tax = (props.taxRates || []).find(t => String(t.id) === String(priceOptionForm.value.tax_rate_id)) || null;
     return priceBreakdown(priceOptionForm.value.cost_price, tax, !!priceOptionForm.value.price_includes_tax);
@@ -1500,35 +1741,70 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                 </div>
             </div>
 
-            <!-- Filter chips aktif -->
-            <div class="flex flex-wrap items-center gap-2 mb-4 min-h-7">
-                <span
-                    v-for="chip in activeFilterChips"
-                    :key="chip.key"
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
-                    :class="chipToneClass[chip.tone]"
-                >
-                    {{ chip.label }}
-                    <button
-                        v-if="chip.removable !== false"
-                        type="button"
-                        class="opacity-60 hover:opacity-100 transition"
-                        :aria-label="`Hapus filter ${chip.label}`"
-                        @click="chip.clear()"
+            <!-- Filter chips aktif & Tombol Cepat Lampiran -->
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4 min-h-7">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span
+                        v-for="chip in activeFilterChips"
+                        :key="chip.key"
+                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
+                        :class="chipToneClass[chip.tone]"
                     >
-                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
+                        {{ chip.label }}
+                        <button
+                            v-if="chip.removable !== false"
+                            type="button"
+                            class="opacity-60 hover:opacity-100 transition"
+                            :aria-label="`Hapus filter ${chip.label}`"
+                            @click="chip.clear()"
+                        >
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </span>
+                    <button
+                        v-if="activeFilterChips.some(c => c.removable !== false)"
+                        type="button"
+                        class="text-xs text-[#0F5C4D] hover:underline font-semibold ml-1"
+                        @click="clearAllFilters"
+                    >
+                        Reset semua filter
                     </button>
-                </span>
-                <button
-                    v-if="activeFilterChips.some(c => c.removable !== false)"
-                    type="button"
-                    class="text-xs text-[#6b6a68] underline hover:text-[#1f1e1d] transition"
-                    @click="clearAllFilters"
-                >
-                    Hapus semua
-                </button>
+                </div>
+
+                <!-- Tombol aksi cepat: Berkas/Lampiran Terbaru -->
+                <div class="flex items-center gap-2">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition"
+                        :class="hasAttachmentFilter === '1'
+                            ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                            : 'bg-white text-[#1f1e1d] border-[#e5e4df] hover:bg-[#f5f4ef]'"
+                        @click="hasAttachmentFilter = hasAttachmentFilter === '1' ? '' : '1'"
+                        title="Tampilkan hanya nomor request yang memiliki lampiran berkas"
+                    >
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                        </svg>
+                        <span>Ada Lampiran</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition"
+                        :class="sortFilter === 'latest_attachment'
+                            ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                            : 'bg-white text-[#1f1e1d] border-[#e5e4df] hover:bg-[#f5f4ef]'"
+                        @click="sortFilter = sortFilter === 'latest_attachment' ? '' : 'latest_attachment'"
+                        title="Urutkan request berdasarkan berkas lampiran yang terbaru dibuat atau diperbarui"
+                    >
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span>Lampiran Terbaru</span>
+                    </button>
+                </div>
             </div>
 
             <div class="flex flex-wrap gap-2 mb-5">
@@ -1566,7 +1842,47 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 <td class="px-3 py-3">
                                     <svg class="w-4 h-4 text-[#6b6a68] transition-transform" :class="expandedId === req.id ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
                                 </td>
-                                <td class="px-3 py-3 font-medium text-[#1f1e1d]">{{ req.request_number }}</td>
+                                <td class="px-3 py-3 font-medium text-[#1f1e1d]" @click.stop="req.can?.change_number && startEdit(req, 'request_number')">
+                                    <div v-if="isEditing(req, 'request_number')" @click.stop class="relative">
+                                        <input data-inline-editor type="text" v-model="inlineValue"
+                                            class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20"
+                                            @keydown.enter.prevent="saveInline(req)"
+                                            @keydown.esc.prevent="cancelInline"
+                                            @blur="saveInline(req)" />
+                                        <div v-if="inlineError && isEditing(req, 'request_number')" class="text-xs text-red-600 mt-0.5 whitespace-nowrap">{{ inlineError }}</div>
+                                    </div>
+                                    <div v-else class="flex items-center gap-1.5">
+                                        <span :class="req.can?.change_number ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D] font-mono' : 'font-mono'">{{ req.request_number }}</span>
+                                        <!-- Marking Boolean Lampiran (1 = ada lampiran, 0 = tidak ada) -->
+                                        <span v-if="Number(req.has_attachment) === 1"
+                                            class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[11px] font-medium bg-[#ddf0e8] text-[#0b4a3d] border border-[#a2d3c2]"
+                                            :title="req.latest_attachment ? `Lampiran terbaru: ${req.latest_attachment.name} (${formatDate(req.latest_attachment.updated_at || req.latest_attachment.created_at)})` : 'Memiliki lampiran'">
+                                            <svg class="w-3 h-3 text-[#0b4a3d]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                                            </svg>
+                                            <span class="font-mono text-[10px]">1</span>
+                                        </span>
+                                        <span v-else
+                                            class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] font-medium bg-[#f3f2ee] text-[#9a9995] border border-[#e5e4df]"
+                                            title="Belum ada lampiran">
+                                            <span class="font-mono text-[10px]">0</span>
+                                        </span>
+                                        <!-- Tombol cepat buka lampiran terbaru -->
+                                        <a
+                                            v-if="req.latest_attachment"
+                                            :href="req.latest_attachment.url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="ml-1 p-0.5 rounded hover:bg-white/40 transition"
+                                            title="Buka lampiran terbaru"
+                                            @click.stop
+                                        >
+                                            <svg class="w-3.5 h-3.5 text-[#0b4a3d]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                            </svg>
+                                        </a>
+                                    </div>
+                                </td>
                                 <td class="px-3 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
                                     <div v-if="isEditing(req, 'request_date')" @click.stop class="relative">
                                         <input data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" @blur="saveInline(req)" />
@@ -1695,6 +2011,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Item</th>
                                                             <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Qty</th>
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Satuan</th>
+                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Status Ketersediaan</th>
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Vendor</th>
                                                             <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Harga Terpilih</th>
                                                             <th class="px-3 py-2"></th>
@@ -1732,6 +2049,41 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <SelectInput v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'unit_id'" v-model="inlineItemDraft" :options="units" placeholder="Pilih satuan" @update:modelValue="saveInlineItemEdit(req, it)" @keydown="inlineItemKeydown($event, req, it)" @blur="cancelInlineItemEdit" />
                                                                     <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit satuan" @click.stop="startInlineItemEdit(req, it, 'unit_id')">{{ it.unit?.name ?? it.item?.unit?.name ?? '-' }}</button>
                                                                 </td>
+                                                                <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
+                                                                    <div class="flex items-center gap-2">
+                                                                        <SelectInput
+                                                                            v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'availability'"
+                                                                            v-model="inlineItemDraft"
+                                                                            :options="[{ value: 'ready', label: 'Ready' }, { value: 'indent', label: 'Indent' }]"
+                                                                            @update:modelValue="saveInlineItemEdit(req, it)"
+                                                                            @keydown="inlineItemKeydown($event, req, it)"
+                                                                            @blur="cancelInlineItemEdit"
+                                                                            class="w-24"
+                                                                        />
+                                                                        <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit status barang" @click.stop="startInlineItemEdit(req, it, 'availability')">
+                                                                            <span class="inline-flex px-1.5 py-0.5 text-xs font-medium rounded" :class="String(it.availability).toLowerCase() === 'indent' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'">
+                                                                                {{ String(it.availability || 'ready').charAt(0).toUpperCase() + String(it.availability || 'ready').slice(1) }}
+                                                                            </span>
+                                                                        </button>
+                                                                        <template v-if="String(it.availability).toLowerCase() === 'indent'">
+                                                                            <span class="text-xs text-[#6b6a68]">·</span>
+                                                                            <input
+                                                                                v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'lead_time'"
+                                                                                v-model.number="inlineItemDraft"
+                                                                                type="number"
+                                                                                min="0"
+                                                                                max="3650"
+                                                                                class="inline-item-editor w-16 px-2 py-1 border border-[#0F5C4D] rounded text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]/30"
+                                                                                @keydown="inlineItemKeydown($event, req, it)"
+                                                                                @blur="saveInlineItemEdit(req, it)"
+                                                                            />
+                                                                            <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit estimasi hari" @click.stop="startInlineItemEdit(req, it, 'lead_time')">
+                                                                                {{ it.lead_time ? it.lead_time + ' hari' : '-' }}
+                                                                            </button>
+                                                                            <span v-if="!inlineItemEdit || inlineItemEdit.itemId !== it.id || inlineItemEdit.field !== 'lead_time'" class="text-xs text-[#6b6a68]">hari</span>
+                                                                        </template>
+                                                                    </div>
+                                                                </td>
                                                                 <!-- Vendor: antara Satuan dan Harga Terpilih; bisa pilih master atau ketik manual -->
                                                                 <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
                                                                     <input
@@ -1750,8 +2102,8 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 <td class="px-3 py-2 text-right" @click.stop>
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                     <template v-else-if="selectedPrice(it)">
-                                                                        <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit harga" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(optionBreakdown(selectedPrice(it)).total) }}</button>
-                                                                        <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}</div>
+                                                                        <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit harga" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(markedUpBreakdown(selectedPrice(it), req).total) }}</button>
+                                                                        <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}<span v-if="markedUpBreakdown(selectedPrice(it), req).marked_up" class="ml-1 text-[#0b4a3d] font-semibold">· markup 10%</span></div>
                                                                     </template>
                                                                     <button v-else type="button" class="text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk isi harga" @click.stop="startInlineItemEdit(req, it, 'price')">-</button>
                                                                 </td>
@@ -1776,6 +2128,30 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 <td class="px-3 py-2">
                                                                     <SelectInput v-model="editingItem.unit_id" :options="units" placeholder="Satuan" />
                                                                 </td>
+                                                                <td class="px-3 py-2">
+                                                                    <div class="flex items-center gap-1.5">
+                                                                        <SelectInput
+                                                                            v-model="editingItem.availability"
+                                                                            :options="[
+                                                                                { value: 'ready', label: 'Ready' },
+                                                                                { value: 'indent', label: 'Indent' },
+                                                                            ]"
+                                                                            class="w-24"
+                                                                        />
+                                                                        <template v-if="String(editingItem.availability).toLowerCase() === 'indent'">
+                                                                            <span class="text-xs text-[#6b6a68]">·</span>
+                                                                            <input
+                                                                                type="number"
+                                                                                v-model.number="editingItem.lead_time"
+                                                                                min="0"
+                                                                                max="3650"
+                                                                                placeholder="30"
+                                                                                class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                            />
+                                                                            <span class="text-xs text-[#6b6a68]">hari</span>
+                                                                        </template>
+                                                                    </div>
+                                                                </td>
                                                                 <td class="px-3 py-2 text-[#6b6a68]">{{ vendorNameOf(it) || '-' }}</td>
                                                                 <td class="px-3 py-2 text-[#6b6a68]">-</td>
                                                                 <td class="px-3 py-2">
@@ -1790,7 +2166,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <tr
                                                                 v-if="expandedItemId === it.id && (!editingItem || editingItem.id !== it.id)"
                                                             >
-                                                                <td colspan="7" class="p-0 bg-[#fbfbf8]">
+                                                                <td colspan="9" class="p-0 bg-[#fbfbf8]">
                                                                     <div class="px-4 py-3 border-t border-[#e5e4df] space-y-4">
                                                                         <!-- Remark / Deskripsi (baris bisa ditambah, tiap baris bisa dipilih dicetak) -->
                                                                         <div class="space-y-2">
@@ -1876,15 +2252,34 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                         class="text-[#0F5C4D] focus:ring-[#0F5C4D] disabled:opacity-60"
                                                                                     />
                                                                                     <div class="flex-1 min-w-0">
-                                                                                        <div class="text-sm font-medium text-[#1f1e1d] truncate">{{ opt.label }}<span v-if="opt.brand" class="text-[#6b6a68] font-normal"> — {{ opt.brand }}</span></div>
-                                                                                        <div class="text-xs text-[#6b6a68]">{{ opt.kind === 'vendor' ? 'Vendor' : 'Stock' }}</div>
+                                                                                        <div class="text-sm font-medium text-[#1f1e1d] break-words">{{ opt.label || (opt.kind === 'vendor' ? 'Vendor' : 'Stok') }}</div>
+                                                                                        <div class="text-xs text-[#6b6a68]">{{ opt.kind === 'vendor' ? 'Vendor' : 'Stock' }}<span v-if="opt.vendor?.name"> · {{ opt.vendor.name }}</span></div>
+                                                                                        <div v-if="opt.brand" class="mt-1 inline-flex items-center gap-1 rounded bg-[#f0faf6] px-2 py-0.5 text-xs text-[#0F5C4D]"><span class="font-semibold">Merek:</span> {{ opt.brand }}</div>
+                                                                                        <div v-if="opt.note" class="mt-1 text-xs text-[#6b6a68] whitespace-pre-line">{{ opt.note }}</div>
+                                                                                        <div v-if="(opt.attachments || []).length" class="mt-2 space-y-1">
+                                                                                            <div v-for="att in opt.attachments" :key="att.id" class="flex items-center gap-2 rounded border border-[#e5e4df] bg-white px-2 py-1">
+                                                                                                <a v-if="att.is_image" :href="att.url" target="_blank" rel="noopener" class="shrink-0">
+                                                                                                    <img :src="att.url" :alt="att.name" class="h-10 w-10 rounded object-cover border border-[#e5e4df]" />
+                                                                                                </a>
+                                                                                                <span v-else class="shrink-0 inline-flex h-10 w-10 items-center justify-center rounded bg-[#f0faf6] text-[10px] font-bold uppercase text-[#0F5C4D]">{{ att.extension }}</span>
+                                                                                                <div class="min-w-0 flex-1">
+                                                                                                    <a :href="att.url" target="_blank" rel="noopener" class="block truncate text-xs font-medium text-[#0F5C4D] hover:underline">{{ att.name }}</a>
+                                                                                                    <div class="text-[10px] text-[#6b6a68]">{{ (att.size / 1024 / 1024).toFixed(2) }} MB · {{ att.is_image ? 'Klik untuk lihat' : 'Klik untuk unduh' }}</div>
+                                                                                                </div>
+                                                                                                <button v-if="req.can?.update" type="button" @click.stop.prevent="deletePriceOptionAttachment(req, opt, att)" class="shrink-0 text-xs text-red-500 hover:text-red-700">Hapus</button>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                        <label v-if="req.can?.update" class="mt-2 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#0F5C4D] hover:underline" @click.stop>
+                                                                                            <input type="file" class="hidden" accept=".pdf,.xls,.xlsx,.jpg,.jpeg" @change="uploadInlinePriceOptionAttachment(req, opt, $event)" />
+                                                                                            {{ (opt.attachments || []).length ? 'Ganti lampiran' : '+ Lampiran (PDF/Excel/JPG, maks. 20 MB)' }}
+                                                                                        </label>
                                                                                     </div>
                                                                                     <div class="text-right">
-                                                                                        <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(optionBreakdown(opt).total) }}</div>
+                                                                                        <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(markedUpBreakdown(opt, req).total) }}</div>
                                                                                         <div class="text-[10px] text-[#6b6a68]">
                                                                                             <template v-if="taxOf(opt) && Number(taxOf(opt).rate) > 0">
-                                                                                                {{ taxOf(opt).name }} · DPP {{ formatCurrency(optionBreakdown(opt).dpp) }}<span v-if="opt.price_includes_tax"> · termasuk</span>
-                                                                                            </template>
+                                                                                                                            {{ taxOf(opt).name }} · DPP {{ formatCurrency(markedUpBreakdown(opt, req).dpp) }}<span v-if="opt.price_includes_tax"> · termasuk</span>
+                                                                                                                        </template>
                                                                                             <template v-else>Tanpa pajak</template>
                                                                                         </div>
                                                                                     </div>
@@ -1914,6 +2309,15 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <td class="px-3 py-2">
                                                                 <SelectInput v-model="editingItem.unit_id" :options="units" placeholder="Satuan" />
                                                             </td>
+                                                            <td class="px-3 py-2">
+                                                                <div class="flex items-center gap-1.5">
+                                                                    <SelectInput v-model="editingItem.availability" :options="[{ value: 'ready', label: 'Ready' }, { value: 'indent', label: 'Indent' }]" class="w-24" />
+                                                                    <template v-if="String(editingItem.availability).toLowerCase() === 'indent'">
+                                                                        <input type="number" v-model.number="editingItem.lead_time" min="0" max="3650" placeholder="30" class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                        <span class="text-xs text-[#6b6a68]">hari</span>
+                                                                    </template>
+                                                                </div>
+                                                            </td>
                                                             <td class="px-3 py-2 text-[#6b6a68]">-</td>
                                                             <td class="px-3 py-2">
                                                                 <div class="flex items-center justify-end gap-2">
@@ -1924,7 +2328,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         </tr>
 
                                                         <tr v-if="!detailFor(req).items?.length && !editingItem && !detailLoading(req)" class="bg-[#f0faf6]">
-                                                            <td colspan="7" class="px-3 py-6 text-center text-[#6b6a68]">Belum ada item. Klik "Tambah Item".</td>
+                                                            <td colspan="9" class="px-3 py-6 text-center text-[#6b6a68]">Belum ada item. Klik "Tambah Item".</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>
@@ -1987,6 +2391,20 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                     class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#0F5C4D] text-[#0F5C4D] hover:bg-[#ecf7f5] transition"
                                                 >
                                                     Cetak Quotation A4
+                                                </a>
+                                                <a
+                                                    :href="route('print.request-rfq', req.id)"
+                                                    target="_blank"
+                                                    class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#4b6a62] text-[#4b6a62] hover:bg-[#f4f9f7] transition"
+                                                >
+                                                    Preview RFQ
+                                                </a>
+                                                <a
+                                                    :href="route('print.request-rfq', req.id) + '?format=pdf'"
+                                                    target="_blank"
+                                                    class="px-3 py-1.5 text-sm font-medium rounded-lg bg-[#0F5C4D] text-white hover:bg-[#0d4d41] transition"
+                                                >
+                                                    Unduh PDF RFQ
                                                 </a>
                                                 <button
                                                     v-if="req.can?.delete"
@@ -2199,6 +2617,30 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         />
                     </div>
                     <div>
+                        <InputLabel value="Ketersediaan Barang *" />
+                        <div class="flex items-center gap-2 mt-1">
+                            <SelectInput
+                                v-model="priceOptionForm.availability"
+                                :options="[
+                                    { value: 'ready', label: 'Ready (Stok tersedia)' },
+                                    { value: 'indent', label: 'Indent (Pesan ke vendor)' },
+                                ]"
+                                class="flex-1"
+                            />
+                            <template v-if="priceOptionForm.availability === 'indent'">
+                                <TextInput
+                                    v-model.number="priceOptionForm.lead_time_days"
+                                    type="number"
+                                    min="0"
+                                    max="3650"
+                                    placeholder="30"
+                                    class="w-20"
+                                />
+                                <span class="text-xs text-[#6b6a68] shrink-0">hari</span>
+                            </template>
+                        </div>
+                    </div>
+                    <div>
                         <InputLabel value="Harga Pokok (Rp) *" />
                         <TextInput
                             v-model="priceOptionForm.cost_price"
@@ -2251,6 +2693,12 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             />
                             <span class="text-sm text-[#1f1e1d]">Jadikan opsi harga terpilih langsung</span>
                         </label>
+                    </div>
+                    <div class="sm:col-span-2 rounded-lg border border-dashed border-[#c8d8d2] bg-[#f7fbf9] p-3">
+                        <InputLabel value="Lampiran Opsi Harga (Opsional)" />
+                        <p class="mt-1 text-xs text-[#6b6a68]">Pilih satu file PDF, Excel (.xls/.xlsx), atau foto JPG/JPEG. Maksimal 20 MB. File akan ditampilkan pada preview dan cetak RFQ.</p>
+                        <input type="file" accept=".pdf,.xls,.xlsx,.jpg,.jpeg" @change="onPriceOptionModalFileChange" class="mt-2 block w-full text-sm text-[#1f1e1d] file:mr-3 file:rounded-md file:border-0 file:bg-[#0F5C4D] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-[#0B4A3D]" />
+                        <p v-if="priceOptionForm.attachment" class="mt-2 text-xs text-[#0F5C4D]">Terpilih: {{ priceOptionForm.attachment.name }} ({{ (priceOptionForm.attachment.size / 1024 / 1024).toFixed(2) }} MB)</p>
                     </div>
                     <div class="sm:col-span-2">
                         <InputLabel value="Catatan Tambahan (Opsional)" />

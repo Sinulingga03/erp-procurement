@@ -25,6 +25,8 @@ class PriceOptionController extends Controller
             'label'               => 'nullable|string|max:128',
             'vendor_id'           => 'nullable|exists:vendors,id',
             'brand'               => 'nullable|string|max:128',
+            'availability'        => 'nullable|string|in:ready,indent',
+            'lead_time_days'      => 'nullable|integer|min:0|max:3650',
             'cost_price'          => 'required|numeric|min:0',
             'price_includes_tax'  => 'boolean',
             'tax_rate_id'         => 'nullable|exists:tax_rates,id',
@@ -57,6 +59,8 @@ class PriceOptionController extends Controller
                 'label'               => $v['label'] ?: 'Harga manual',
                 'vendor_id'          => $v['vendor_id'] ?? null,
                 'brand'              => $v['brand'] ?? null,
+                'availability'       => $v['availability'] ?? null,
+                'lead_time_days'     => $v['availability'] === 'indent' ? ($v['lead_time_days'] ?? null) : null,
                 'cost_price'         => $v['cost_price'],
                 'price_includes_tax' => (bool) ($v['price_includes_tax'] ?? false),
                 'tax_rate_id'        => $v['tax_rate_id'] ?? null,
@@ -130,6 +134,8 @@ class PriceOptionController extends Controller
             'label'               => 'sometimes|nullable|string|max:128',
             'vendor_id'           => 'sometimes|nullable|exists:vendors,id',
             'brand'               => 'sometimes|nullable|string|max:128',
+            'availability'          => 'sometimes|nullable|string|in:ready,indent',
+            'lead_time_days'      => 'sometimes|nullable|integer|min:0|max:3650',
             'cost_price'          => 'sometimes|required|numeric|min:0',
             'price_includes_tax'  => 'sometimes|boolean',
             'tax_rate_id'         => 'sometimes|nullable|exists:tax_rates,id',
@@ -139,7 +145,7 @@ class PriceOptionController extends Controller
 
         $version = (int) $v['version'];
         unset($v['version']);
-        $old = $option->only(['label','vendor_id','brand','cost_price','price_includes_tax','tax_rate_id','note']);
+        $old = $option->only(['label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']);
 
         DB::transaction(function () use ($procurementRequest, $option, $v, $version) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
@@ -157,7 +163,7 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.updated', $procurementRequest, $option,
             $old,
-            $option->fresh()->only(['label','vendor_id','brand','cost_price','price_includes_tax','tax_rate_id','note']),
+            $option->fresh()->only(['label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']),
             null
         );
 
@@ -215,9 +221,148 @@ class PriceOptionController extends Controller
         return back()->with('success', 'Opsi harga dihapus.');
     }
 
+    public function storeAttachment(Request $request, RequestModel $procurementRequest, PriceOption $option)
+    {
+        $this->authorize('update', $procurementRequest);
+        $this->assertEditable($procurementRequest);
+        $this->assertOptionBelongsToRequest($procurementRequest, $option);
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'max:20480', 'mimes:pdf,xls,xlsx,jpg,jpeg'],
+        ]);
+
+        $file = $validated['file'];
+        $disk = 'local';
+        $dir = 'price-option-attachments/' . $procurementRequest->id . '/' . $option->id;
+
+        // Satu opsi harga = satu lampiran: hapus lampiran lama beserta berkasnya.
+        foreach ($option->attachments()->get() as $old) {
+            \Illuminate\Support\Facades\Storage::disk($old->resolvedDisk() ?: $disk)->delete($old->file_path);
+            $old->delete();
+        }
+
+        $path = $file->store($dir, $disk);
+
+        $attachment = $option->attachments()->create([
+            'file_name'     => basename($path),
+            'file_path'     => $path,
+            'file_type'     => strtolower($file->getClientOriginalExtension()),
+            'kind'          => 'price_option_attachment',
+            'original_name' => $file->getClientOriginalName(),
+            'mime'          => $file->getMimeType(),
+            'size'          => $file->getSize(),
+            'sha256'        => hash_file('sha256', $file->getRealPath()),
+            'is_private'    => true,
+            'uploaded_by'   => $request->user()->id,
+        ]);
+
+        $this->auditLogger->record(
+            'price_option.attachment_uploaded', $procurementRequest, $option,
+            [], ['attachment' => $attachment->only(['id', 'original_name', 'size', 'file_type'])], null
+        );
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok'         => true,
+                'attachment' => $this->attachmentPayload($procurementRequest, $option, $attachment),
+            ]);
+        }
+
+        return back()->with('success', 'Lampiran opsi harga diunggah.');
+    }
+
+    public function destroyAttachment(Request $request, RequestModel $procurementRequest, PriceOption $option, \App\Models\Attachment $attachment)
+    {
+        $this->authorize('update', $procurementRequest);
+        $this->assertEditable($procurementRequest);
+        $this->assertOptionBelongsToRequest($procurementRequest, $option);
+        $this->assertAttachmentBelongsToOption($option, $attachment);
+
+        \Illuminate\Support\Facades\Storage::disk($attachment->resolvedDisk() ?: 'local')->delete($attachment->file_path);
+        $attachment->delete();
+
+        $this->auditLogger->record(
+            'price_option.attachment_deleted', $procurementRequest, $option,
+            ['attachment' => $attachment->only(['id', 'original_name'])], [], null
+        );
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true]);
+        }
+
+        return back()->with('success', 'Lampiran opsi harga dihapus.');
+    }
+
+    public function showAttachment(RequestModel $procurementRequest, PriceOption $option, \App\Models\Attachment $attachment)
+    {
+        $this->authorize('view', $procurementRequest);
+        $this->assertOptionBelongsToRequest($procurementRequest, $option);
+        $this->assertAttachmentBelongsToOption($option, $attachment);
+
+        $path = $attachment->absolutePath();
+        abort_unless($path && is_file($path), 404, 'File tidak ditemukan.');
+
+        $safeName = preg_replace('/[^\pL\pN\-_. ]+/u', '_', (string) $attachment->original_name) ?: 'lampiran';
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ];
+
+        if (in_array($attachment->file_type, ['jpg', 'jpeg'], true)) {
+            return response()->file($path, $headers + ['Content-Type' => $attachment->mime ?: 'image/jpeg']);
+        }
+
+        return response()->download($path, substr($safeName, 0, 150), $headers);
+    }
+
+    /** Payload ringkas untuk dikirim ke Vue / dipakai preview & cetak. */
+    public function attachmentPayload(RequestModel $procurementRequest, PriceOption $option, \App\Models\Attachment $attachment): array
+    {
+        return [
+            'id'         => $attachment->id,
+            'name'       => $attachment->original_name,
+            'extension'  => strtolower((string) $attachment->file_type),
+            'size'       => (int) $attachment->size,
+            'mime'       => $attachment->mime,
+            'is_image'   => in_array(strtolower((string) $attachment->file_type), ['jpg', 'jpeg'], true),
+            'url'        => route('requests.price-options.attachments.show', [
+                'procurementRequest' => $procurementRequest->id,
+                'option'             => $option->id,
+                'attachment'         => $attachment->id,
+            ]),
+            'delete_url' => route('requests.price-options.attachments.destroy', [
+                'procurementRequest' => $procurementRequest->id,
+                'option'             => $option->id,
+                'attachment'         => $attachment->id,
+            ]),
+        ];
+    }
+
+    private function assertOptionBelongsToRequest(RequestModel $request, PriceOption $option): void
+    {
+        $item = $option->requestItem;
+        abort_unless($item && (int) $item->request_id === (int) $request->id, 404);
+    }
+
+    private function assertAttachmentBelongsToOption(PriceOption $option, \App\Models\Attachment $attachment): void
+    {
+        abort_unless(
+            $attachment->attachable_type === PriceOption::class
+            && (int) $attachment->attachable_id === (int) $option->id
+            && $attachment->kind === 'price_option_attachment',
+            404
+        );
+    }
+
     private function assertEditable(RequestModel $request): void
     {
-        if (in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
+        $user = auth()->user();
+        // Super-admin: akses penuh tanpa batasan status.
+        if ($user && $user->hasRole('super-admin')) {
+            return;
+        }
+        $isManagement = $user && $user->hasAnyRole(['admin-procurement', 'manajemen-purchasing']);
+        if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Request pada status ini tidak dapat diubah.',
             ]);
