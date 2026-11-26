@@ -27,6 +27,7 @@ use App\Http\Controllers\Procurement\DeliveryController;
 use App\Http\Controllers\Procurement\CustomerInvoiceController;
 use App\Http\Controllers\PrintController;
 use App\Http\Controllers\Api\SilloController;
+use App\Http\Controllers\InertiaPageBootController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -37,6 +38,12 @@ Route::get('/', function () {
     }
     return redirect()->route('login');
 });
+
+// Bootstrap payload halaman Inertia: token sesi, sekali pakai, kedaluwarsa 120 detik.
+// Dipakai karena props halaman tidak lagi ditulis ke atribut data-page (#app).
+Route::get('/inertia/page/{token}', InertiaPageBootController::class)
+    ->middleware('throttle:180,1')
+    ->name('inertia.page.boot');
 
 // Login pintas untuk pengujian lokal. Wajib menyertakan ?token=... yang cocok
 // dengan DEV_LOGIN_TOKEN di .env, karena host ini juga diakses lewat LAN.

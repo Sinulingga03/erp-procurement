@@ -59,7 +59,10 @@ class RequestItem extends Model
 
     public function priceOptions(): HasMany
     {
-        return $this->hasMany(PriceOption::class);
+        // Urutan deterministik: tanpa ORDER BY, MySQL memakai index
+        // (request_item_id, is_selected) dan mengembalikan baris terpilih
+        // paling akhir, sehingga opsi "melompat" tiap kali sumber harga diganti.
+        return $this->hasMany(PriceOption::class)->orderBy('id');
     }
 
     public function selectedPriceOption(): HasMany

@@ -6,6 +6,8 @@
         <meta name="csrf-token" content="{{ csrf_token() }}">
         <meta name="color-scheme" content="light">
         <meta name="theme-color" content="#faf9f5">
+        {{-- Endpoint pengambil payload halaman Inertia (pengganti atribut data-page) --}}
+        <meta name="inertia-boot-url" content="{{ url('/inertia/page') }}">
         <link rel="icon" href="data:,">
 
         <title inertia>{{ config('app.name', 'Laravel') }}</title>
@@ -20,6 +22,7 @@
         @inertiaHead
     </head>
     <body class="font-sans antialiased">
-        @inertia
+        {{-- Props halaman tidak lagi ditulis ke HTML. Hanya token sesi (120 detik, sekali pakai). --}}
+        <div id="app" data-page-token="{{ app(\App\Support\InertiaPageVault::class)->stash($page ?? []) }}"></div>
     </body>
 </html>

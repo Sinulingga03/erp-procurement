@@ -19,6 +19,12 @@ const props = defineProps({
     vessels: Array,
     items: Array,
     sourcePdf: Object,
+    canDelegate: { type: Boolean, default: false },
+    picOptions: { type: Array, default: () => [] },
+    requestNumberOwners: { type: Array, default: () => [] },
+    currentPicId: { type: [Number, String], default: null },
+    requestCustomerId: { type: [Number, String], default: null },
+    requestNumber: { type: String, default: '' },
 });
 
 const formatBytes = (bytes) => {
@@ -40,7 +46,19 @@ const headerForm = ref({
     ordered_by: props.request.ordered_by || '',
     notes: props.request.notes || '',
     manual_request_number: props.request.request_number || '',
+    pic_id: props.currentPicId || '',
 });
+
+const duplicateNumberOwner = computed(() => {
+    const number = String(headerForm.value.manual_request_number || '').trim().toLowerCase();
+    if (!number) return null;
+    return props.requestNumberOwners.find(owner => Number(owner.id) !== Number(props.request.id)
+        && Number(owner.customer_id) === Number(headerForm.value.customer_id)
+        && String(owner.request_number || '').trim().toLowerCase() === number
+        && Number(owner.pic_id) !== Number(headerForm.value.pic_id));
+});
+
+const picOpts = computed(() => (props.picOptions || []).map(pic => ({ value: pic.id, label: pic.name })));
 
 const reviewItems = ref(
     (props.request.items || []).map((it, idx) => ({
@@ -249,10 +267,20 @@ const errors = computed(() => page.props.errors || {});
                         <p v-if="errors.manual_request_number" class="mt-1 text-xs text-red-600">{{ errors.manual_request_number }}</p>
                     </div>
                     <div>
-                        <InputLabel value="Pelanggan *" />
-                        <SelectInput v-model="headerForm.customer_id" :options="customerOpts" class="mt-1 w-full" />
-                        <p v-if="errors['header.customer_id']" class="mt-1 text-xs text-red-600">{{ errors['header.customer_id'] }}</p>
-                    </div>
+                                            <InputLabel value="Pelanggan *" />
+                                            <SelectInput v-model="headerForm.customer_id" :options="customerOpts" class="mt-1 w-full" />
+                                            <p v-if="errors['header.customer_id']" class="mt-1 text-xs text-red-600">{{ errors['header.customer_id'] }}</p>
+                                        </div>
+                                        <div v-if="canDelegate" class="sm:col-span-2 lg:col-span-4">
+                                            <InputLabel value="Delegasikan ke PIC Purchasing" />
+                                            <SelectInput v-model="headerForm.pic_id" :options="picOpts" placeholder="Pilih PIC..." class="mt-1 w-full" />
+                                            <p class="mt-1 text-[11px] text-[#6b6a68]">Pindahkan tanggung jawab request ini ke PIC purchasing lain.</p>
+                                            <p v-if="duplicateNumberOwner" class="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2">
+                                                ⚠ Nomor request <strong>{{ headerForm.manual_request_number }}</strong> sudah dimiliki oleh PIC lain: <strong>{{ duplicateNumberOwner.pic?.name || duplicateNumberOwner.pic_name || 'PIC tidak diketahui' }}</strong>. 
+                                                <br>Kamu tetap bisa melanjutkan, tetapi nomor request ini akan diduplikasi.
+                                            </p>
+                                            <p v-if="errors['header.pic_id']" class="mt-1 text-xs text-red-600">{{ errors['header.pic_id'] }}</p>
+                                        </div>
                     <div>
                         <InputLabel value="Perusahaan (PT/CV) *" />
                         <SelectInput v-model="headerForm.company_id" :options="companyOptions()" class="mt-1 w-full" />

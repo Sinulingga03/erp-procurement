@@ -100,6 +100,12 @@ class RequestExtractionController extends Controller
             'units'       => Unit::orderBy('name')->get(['id', 'name']),
             'customers'   => \App\Models\Customer::orderBy('name')->get(['id', 'name']),
             'vessels'     => \App\Models\Vessel::orderBy('name')->get(['id', 'name', 'code', 'customer_id']),
+            'canDelegate' => request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false,
+            'picOptions' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? \App\Models\User::orderBy('name')->get(['id', 'name']) : [],
+            'requestNumberOwners' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? RequestModel::whereNotNull('request_number')->with('pic:id,name')->get(['id', 'customer_id', 'request_number', 'pic_id']) : [],
+            'currentPicId' => $request->pic_id,
+            'requestCustomerId' => $request->customer_id,
+            'requestNumber' => $request->request_number,
             'items'       => \App\Models\Item::orderBy('name')->get(['id', 'name', 'unit_id', 'description']),
         ]);
     }
