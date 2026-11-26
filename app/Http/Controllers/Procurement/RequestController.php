@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Attachment;
 use App\Models\Customer;
 use App\Models\Item;
+use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
 use App\Models\Unit;
@@ -77,27 +78,48 @@ class RequestController extends Controller
             $owner = 'all';
         }
 
-        $query = RequestModel::with([
-            'customer:id,name,code',
-            'company:id,name,code',
-            'vessel:id,name,code',
-            'pic:id,name',
-            // Relasi morph "latest of many" memakai join beralias, jadi kolom harus
-            // dikualifikasi (attachments.*) — dan FK morph wajib ikut agar hasil
-            // eager-load bisa dicocokkan ke parent.
-            'sourceAttachment' => fn ($q) => $q->select([
-                'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
-                'attachments.file_name', 'attachments.original_name', 'attachments.mime',
-                'attachments.size', 'attachments.is_private',
-            ]),
-            // Lampiran terbaru untuk tombol akses cepat di daftar.
-            'latestAttachment' => fn ($q) => $q->select([
-                'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
-                'attachments.file_name', 'attachments.original_name', 'attachments.mime',
-                'attachments.size', 'attachments.created_at', 'attachments.updated_at',
-            ]),
-        ])->withCount('items')
-          ->withExists('attachments');
+        $query = RequestModel::query()
+          ->select('requests.*')
+          // Lampiran langsung (bukan dokumen sumber) — dipakai juga untuk sort lampiran.
+          ->selectSub(function ($sub) {
+              $sub->from('attachments as a')
+                  ->whereRaw('a.attachable_type = ?', [RequestModel::class])
+                  ->whereRaw('a.attachable_id = requests.id')
+                  ->whereNotIn('a.kind', ['pdf_source', 'excel_source', 'source'])
+                  ->selectRaw('1')->limit(1);
+          }, 'direct_attachment_exists')
+          // Lampiran per opsi harga menempel ke PriceOption (morph), bukan ke Request.
+          ->selectSub(function ($sub) {
+              $sub->from('price_options as po')
+                  ->join('request_items as ri', 'ri.id', '=', 'po.request_item_id')
+                  ->join('attachments as a', function ($join) {
+                      $join->on('a.attachable_id', '=', 'po.id')
+                          ->where('a.attachable_type', '=', PriceOption::class);
+                  })
+                  ->whereRaw('ri.request_id = requests.id')
+                  ->where('a.kind', 'price_option_attachment')
+                  ->selectRaw('1')->limit(1);
+          }, 'price_option_attachment_exists')
+          ->with([
+              'customer:id,name,code',
+              'company:id,name,code',
+              'vessel:id,name,code',
+              'pic:id,name',
+              // Relasi morph "latest of many" memakai join beralias, jadi kolom harus
+              // dikualifikasi (attachments.*) — dan FK morph wajib ikut agar hasil
+              // eager-load bisa dicocokkan ke parent.
+              'sourceAttachment' => fn ($q) => $q->select([
+                  'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
+                  'attachments.file_name', 'attachments.original_name', 'attachments.mime',
+                  'attachments.size', 'attachments.is_private',
+              ]),
+              // Lampiran terbaru untuk tombol akses cepat di daftar.
+              'latestAttachment' => fn ($q) => $q->select([
+                  'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
+                  'attachments.file_name', 'attachments.original_name', 'attachments.mime',
+                  'attachments.size', 'attachments.created_at', 'attachments.updated_at',
+              ]),
+          ])->withCount('items');
 
         if ($owner === 'mine') {
             $query->where('pic_id', $user->id);
@@ -126,9 +148,13 @@ class RequestController extends Controller
         // Filter lampiran: only=1 (hanya ada lampiran), only=0 (tanpa lampiran).
         $attachmentOnly = $request->query('has_attachment');
         if ($attachmentOnly === '1') {
-            $query->whereHas('attachments');
+            $query->where(function ($q) {
+                $q->whereHas('attachments')
+                    ->orWhereHas('items.priceOptions.attachments');
+            });
         } elseif ($attachmentOnly === '0') {
-            $query->whereDoesntHave('attachments');
+            $query->whereDoesntHave('attachments')
+                ->whereDoesntHave('items.priceOptions.attachments');
         }
 
         $perPage = $this->perPage($request, 15);
@@ -137,11 +163,19 @@ class RequestController extends Controller
         $sort = (string) $request->query('sort', '');
         if (in_array($sort, ['latest_attachment', 'oldest_attachment'], true)) {
             $dir = $sort === 'latest_attachment' ? 'desc' : 'asc';
+            // Gabungkan waktu lampiran langsung dan lampiran opsi harga. Derived table
+            // tidak boleh mereferensikan kolom query luar, jadi pakai CASE + skalar.
+            $directMax = "(select max(a.updated_at) from attachments a
+                where a.attachable_type = ? and a.attachable_id = requests.id)";
+            $poMax = "(select max(a.updated_at) from attachments a
+                join price_options po on po.id = a.attachable_id and a.attachable_type = ?
+                join request_items ri on ri.id = po.request_item_id
+                where ri.request_id = requests.id)";
             $query->orderByRaw(
-                "(select max(attachments.updated_at) from attachments
-                   where attachments.attachable_type = ?
-                     and attachments.attachable_id = requests.id) {$dir}",
-                [RequestModel::class]
+                "case when coalesce($directMax, '1970-01-01') >= coalesce($poMax, '1970-01-01')
+                      then coalesce($directMax, '1970-01-01')
+                      else coalesce($poMax, '1970-01-01') end {$dir}",
+                [RequestModel::class, PriceOption::class, RequestModel::class, PriceOption::class]
             );
         }
 
@@ -162,8 +196,26 @@ class RequestController extends Controller
         $paginator->getCollection()->transform(function (RequestModel $req) use ($user) {
             $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
             // Penanda boolean: 1 = punya lampiran, 0 = tanpa lampiran.
-            $req->setAttribute('has_attachment', $req->attachments_exists ? 1 : 0);
+            $req->setAttribute(
+                'has_attachment',
+                ($req->direct_attachment_exists || $req->price_option_attachment_exists) ? 1 : 0
+            );
             $latest = $req->latestAttachment;
+            $latestUrlOptionId = null;
+            if (! $latest && $req->price_option_attachment_exists) {
+                // Lampiran hanya ada di opsi harga: pakai yang paling baru agar tombol
+                // akses cepat tetap punya tujuan.
+                $latest = Attachment::query()
+                    ->where('attachable_type', PriceOption::class)
+                    ->where('kind', 'price_option_attachment')
+                    ->whereIn('attachable_id', PriceOption::query()
+                        ->select('price_options.id')
+                        ->join('request_items', 'request_items.id', '=', 'price_options.request_item_id')
+                        ->where('request_items.request_id', $req->id))
+                    ->orderByDesc('updated_at')
+                    ->first();
+                $latestUrlOptionId = $latest?->attachable_id;
+            }
             $req->setAttribute('latest_attachment', $latest ? [
                 'id'         => $latest->id,
                 'name'       => $latest->original_name ?: $latest->file_name,
@@ -171,7 +223,9 @@ class RequestController extends Controller
                 'size'       => $latest->size,
                 'created_at' => optional($latest->created_at)->toIso8601String(),
                 'updated_at' => optional($latest->updated_at)->toIso8601String(),
-                'url'        => route('requests.attachments.show', [$req->id, $latest->id]),
+                'url'        => $latestUrlOptionId
+                    ? route('requests.price-options.attachments.show', [$req->id, $latestUrlOptionId, $latest->id])
+                    : route('requests.attachments.show', [$req->id, $latest->id]),
             ] : null);
             $req->setAttribute('can', [
                 'update' => $user->can('update', $req),

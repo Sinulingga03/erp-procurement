@@ -102,6 +102,12 @@ class PrintController extends Controller
             $subtotal += $dpp * $qty;
             $taxAmount += $tax * $qty;
 
+            $selectedOpt = $option; // line 85: first selected or first
+            $headerAvail = $selectedOpt?->availability ?: ($item->availability ?? ($item->lead_time ? 'Indent' : 'Ready'));
+            $headerLead = ($selectedOpt?->availability === 'indent')
+                ? ($selectedOpt->lead_time_days ?? $item->lead_time)
+                : $item->lead_time;
+
             $remarkText = collect($item->remarks)
                 ->filter(fn ($r) => in_array((int) $r->column_id, $printRemarkColumnIds, true))
                 ->filter(fn ($r) => (bool) $r->print_on_quotation)
@@ -113,8 +119,8 @@ class PrintController extends Controller
                     'quantity'    => $qty,
                     'unit_price'  => round($dpp, 2),
                     'total_price' => round($dpp * $qty, 2),
-                    'availability'=> $item->availability ?? ($item->lead_time ? 'Indent' : 'Ready'),
-                    'lead_time'   => $item->lead_time,
+                    'availability'=> $headerAvail,
+                    'lead_time'   => $headerLead,
                     'remark'      => $remarkText,
                     'item'        => [
                         'name' => $item->item?->name ?? $item->name_raw,
@@ -356,6 +362,12 @@ class PrintController extends Controller
                     ->filter(fn ($v) => $v !== '')
                     ->implode(' | ');
 
+                $selectedOption = $options->firstWhere('is_selected', true);
+                $headerAvail = $selectedOption?->availability ?: ($item->availability ?? ($item->lead_time ? 'Indent' : 'Ready'));
+                $headerLead  = ($selectedOption?->availability === 'indent')
+                    ? ($selectedOption->lead_time_days ?? $item->lead_time)
+                    : $item->lead_time;
+
                 $items[] = [
                     'index'         => $index + 1,
                     'item_name'     => $item->item?->name ?? $item->name_raw,
@@ -363,8 +375,8 @@ class PrintController extends Controller
                     'spec'          => $item->spec ?? '-',
                     'qty'           => (float) $item->quantity,
                     'unit'          => $item->unit?->code ?? $item->item?->unit?->code ?? '-',
-                    'availability'  => $item->availability ?? ($item->lead_time ? 'Indent' : 'Ready'),
-                    'lead_time'     => $item->lead_time ?? '-',
+                    'availability'  => $headerAvail,
+                    'lead_time'     => $headerLead,
                     'remark'        => $remarkText,
                     'options'       => $options->map(function ($opt) use ($item, $markupRate, $req) {
                                             $gross = (float) ($opt->cost_price ?? 0) * $markupRate;

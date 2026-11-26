@@ -698,7 +698,11 @@ const startInlineItemEdit = async (request, item, field) => {
             ? String(item.item?.name ?? item.name_raw ?? '')
             : field === 'vendor_id'
                 ? String(vendorNameOf(item) ?? '')
-                : String(item[field] ?? '');
+                : field === 'availability'
+                    ? String(selectedAvailability(item) ?? 'ready')
+                    : field === 'lead_time'
+                        ? String(selectedLeadTime(item) ?? '')
+                        : String(item[field] ?? '');
     // auto-focus the editor when it appears
     await nextTick();
     const el = Array.from(document.querySelectorAll('.inline-item-editor')).find(n => n.offsetParent !== null);
@@ -708,10 +712,10 @@ const startInlineItemEdit = async (request, item, field) => {
 
 const cancelInlineItemEdit = () => { inlineItemEdit.value = null; inlineItemDraft.value = ''; };
 
-const saveInlineItemEdit = async (request, item) => {
+const saveInlineItemEdit = async (request, item, overrideValue) => {
     if (!inlineItemEdit.value || inlineItemSaving.value) return;
     const { field } = inlineItemEdit.value;
-    const value = inlineItemDraft.value;
+    const value = overrideValue !== undefined && overrideValue !== null ? overrideValue : inlineItemDraft.value;
     if (field === 'vendor_id') {
         const text = String(value ?? '').trim();
         if (!text) { cancelInlineItemEdit(); return; }
@@ -826,28 +830,34 @@ const saveInlineItemEdit = async (request, item) => {
             return;
         }
     if (field === 'availability' || field === 'lead_time') {
-        const option = selectedPrice(item);
-        if (option) {
-            const nextValue = String(value ?? '').trim();
-            if (field === 'availability' && !['ready', 'indent'].includes(nextValue)) { cancelInlineItemEdit(); return; }
-            if (field === 'lead_time' && nextValue && (!Number.isInteger(Number(nextValue)) || Number(nextValue) < 0 || Number(nextValue) > 3650)) { cancelInlineItemEdit(); return; }
-            inlineItemSaving.value = true;
-            try {
-                const patch = field === 'availability'
-                    ? { availability: nextValue }
-                    : { lead_time_days: nextValue === '' ? null : Number(nextValue) };
-                const result = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, option.id]), { ...patch, version: versionOf(request) });
-                if (field === 'availability') option.availability = nextValue;
-                else option.lead_time_days = nextValue === '' ? null : Number(nextValue);
-                applyVersion(request, result.version);
-                cancelInlineItemEdit();
-            } catch (error) {
-                versionErrors.value.item = error.message || 'Gagal memperbarui opsi harga.';
-            } finally {
-                inlineItemSaving.value = false;
+        const nextValue = String(value ?? '').trim();
+        if (field === 'availability' && !['ready', 'indent'].includes(nextValue)) { cancelInlineItemEdit(); return; }
+        if (field === 'lead_time' && nextValue && (!Number.isInteger(Number(nextValue)) || Number(nextValue) < 0 || Number(nextValue) > 3650)) { cancelInlineItemEdit(); return; }
+        inlineItemSaving.value = true;
+        try {
+            const options = priceOptionsOf(item);
+            const option = selectedPrice(item) || options[0] || null;
+            if (!option) {
+                versionErrors.value.item = 'Belum ada opsi sumber & harga untuk diperbarui.';
+                return;
             }
-            return;
+            // Jika belum ada opsi terpilih, header menggunakan opsi pertama.
+            if (!selectedPrice(item)) options.forEach(o => { o.is_selected = o === option; });
+            // Perubahan manual ikut disimpan ke opsi yang ditampilkan pada header.
+            const patch = field === 'availability'
+                ? { availability: nextValue }
+                : { lead_time_days: nextValue === '' ? null : Number(nextValue) };
+            const result = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, option.id]), { ...patch, version: versionOf(request) });
+            if (field === 'availability') option.availability = nextValue;
+            else option.lead_time_days = nextValue === '' ? null : Number(nextValue);
+            applyVersion(request, result.version);
+            cancelInlineItemEdit();
+        } catch (error) {
+            versionErrors.value.item = error.message || 'Gagal memperbarui status ketersediaan.';
+        } finally {
+            inlineItemSaving.value = false;
         }
+        return;
     }
     const payload = { version: versionOf(request) };
         if (field === 'name_raw') {
@@ -1646,8 +1656,19 @@ const selectedPriceLabel = (item) => {
     if (!option) return '';
     return option.vendor?.name || option.label || (option.kind === 'vendor' ? 'Vendor' : 'Stok');
 };
-const selectedAvailability = (item) => selectedPrice(item)?.availability || item.availability || 'ready';
-const selectedLeadTime = (item) => selectedPrice(item)?.lead_time_days ?? item.lead_time ?? null;
+const selectedAvailability = (item) => {
+    const options = priceOptionsOf(item);
+    const option = options.find(o => o.is_selected) || options[0] || null;
+    if (option && option.availability) return option.availability;
+    return item.availability || 'ready';
+};
+const selectedLeadTime = (item) => {
+    const options = priceOptionsOf(item);
+    const option = options.find(o => o.is_selected) || options[0] || null;
+    if (!option) return item.lead_time ?? null;
+    if (option.availability === 'indent') return option.lead_time_days ?? item.lead_time ?? null;
+    return option.lead_time_days ?? null;
+};
 
 const viewMode = ref('table');
 const viewTabs = [
@@ -2098,9 +2119,8 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                             v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'availability'"
                                                                             v-model="inlineItemDraft"
                                                                             :options="[{ value: 'ready', label: 'Ready' }, { value: 'indent', label: 'Indent' }]"
-                                                                            @update:modelValue="saveInlineItemEdit(req, it)"
+                                                                            @update:modelValue="saveInlineItemEdit(req, it, $event)"
                                                                             @keydown="inlineItemKeydown($event, req, it)"
-                                                                            @blur="cancelInlineItemEdit"
                                                                             class="w-24"
                                                                         />
                                                                         <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit status barang" @click.stop="startInlineItemEdit(req, it, 'availability')">
