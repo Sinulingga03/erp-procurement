@@ -504,11 +504,11 @@ const isEditing = (req, field) => inlineEdit.value.id === req.id && inlineEdit.v
 const startEdit = async (req, field) => {
     const cfg = INLINE_FIELDS[field];
     if (!cfg) return;
-    const canCheck = cfg.check ? 'can' : (cfg.owner ? 'change_owner' : 'update');
-    if (!req[canCheck]?.[cfg.check || (cfg.owner ? 'change_owner' : 'update')]) return;
+    const permKey = cfg.check || (cfg.owner ? 'change_owner' : 'update');
+    if (!req.can?.[permKey]) return;
     // Jika sel yang sama sudah diedit, jangan reset nilai yang sedang diketik
     if (isEditing(req, field)) return;
-    if (!cfg.owner && (field === 'customer' || field === 'vessel' || field === 'pic')) {
+    if (field === 'customer' || field === 'vessel') {
         await ensureMasterData();
     }
     inlineError.value = '';
@@ -517,7 +517,11 @@ const startEdit = async (req, field) => {
         ? String(raw).slice(0, 10)
         : String(raw);
     inlineEdit.value = { id: req.id, field, value: val };
-    nextTick(() => document.querySelector('[data-inline-editor]')?.focus());
+    nextTick(() => {
+        const el = document.querySelector('[data-inline-editor]');
+        const target = el?.matches('input, select, textarea') ? el : el?.querySelector('input, select, textarea');
+        target?.focus();
+    });
 };
 
 const cancelInline = () => {
@@ -569,6 +573,8 @@ const saveInline = (req) => {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
+            // Guard: pastikan masih mengedit baris/field yang sama sebelum cancel
+            if (inlineEdit.value.id !== req.id || inlineEdit.value.field !== field) return;
             if (!cfg.owner) {
                 // Versi baru datang dari props hasil kunjungan Inertia; jangan menebak.
                 resetVersionCache(req.id);
@@ -1949,17 +1955,17 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </td>
                                 <td class="px-3 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
                                     <div v-if="isEditing(req, 'request_date')" @click.stop class="relative">
-                                        <input data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" @blur="saveInline(req)" />
+                                        <input data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                         <div v-if="inlineError && isEditing(req, 'request_date')" class="text-xs text-red-600 mt-0.5 whitespace-nowrap">{{ inlineError }}</div>
                                     </div>
                                     <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ formatDate(req.request_date) }}</span>
                                 </td>
                                 <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'customer')">
-                                    <SelectInput v-if="isEditing(req, 'customer')" data-inline-editor v-model="inlineValue" :options="customers" placeholder="Pilih pelanggan" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" />
+                                    <SelectInput v-if="isEditing(req, 'customer')" data-inline-editor v-model="inlineValue" :options="customers" placeholder="Pilih pelanggan" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                     <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.customer?.name ?? '-' }}</span>
                                 </td>
                                 <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'vessel')">
-                                    <SelectInput v-if="isEditing(req, 'vessel')" data-inline-editor v-model="inlineValue" :options="vesselsFor(req)" placeholder="Pilih kapal" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" />
+                                    <SelectInput v-if="isEditing(req, 'vessel')" data-inline-editor v-model="inlineValue" :options="vesselsFor(req)" placeholder="Pilih kapal" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                     <template v-else>
                                         <span v-if="req.vessel?.name" :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.vessel.name }}</span>
                                         <span v-else-if="req.vessel_name_custom">{{ req.vessel_name_custom }}</span>
@@ -1979,7 +1985,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                     <span v-else class="text-[#9a9995]">-</span>
                                 </td>
                                 <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'pic')">
-                                    <SelectInput v-if="isEditing(req, 'pic')" data-inline-editor v-model="inlineValue" :options="pics" placeholder="Pilih PIC" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @change="saveInline(req)" />
+                                    <SelectInput v-if="isEditing(req, 'pic')" data-inline-editor v-model="inlineValue" :options="pics" placeholder="Pilih PIC" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                     <span v-else :class="req.can?.change_owner ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.pic?.name ?? '-' }}</span>
                                 </td>
                                 <td class="px-3 py-3">
@@ -2298,7 +2304,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         <div class="space-y-2 pt-3 border-t border-[#e5e4df]">
                                                                             <div class="flex items-center justify-between">
                                                                                 <span class="text-xs font-semibold uppercase tracking-wide text-[#6b6a68]">Opsi Sumber & Harga</span>
-                                                                                <button v-if="req.can?.update" @click.stop="openAddPriceOption(req, it)" class="text-xs font-medium text-[#0F5C4D] hover:underline">+ Opsi</button>
+                                                                                <button v-if="req.can?.update" type="button" :disabled="isPriceBusy(req)" :aria-label="`Tambah opsi harga untuk ${it.name || it.description || 'item'}`" @click.stop="openAddPriceOption(req, it)" class="text-xs font-medium text-[#0F5C4D] hover:underline disabled:cursor-not-allowed disabled:opacity-50">+ Opsi</button>
                                                                             </div>
 
                                                                             <div v-if="priceOptionsOf(it).length" class="space-y-1.5">

@@ -18,7 +18,7 @@ const props = defineProps({
     },
 });
 
-const emit = defineEmits(['update:modelValue', 'change']);
+const emit = defineEmits(['update:modelValue', 'change', 'blur']);
 
 const handleChange = (event) => {
     const strValue = event.target.value;
@@ -80,6 +80,7 @@ const selectValue = computed(() =>
             :id="id"
             :value="selectValue"
             @change="handleChange"
+            @blur="($event) => emit('blur', $event)"
             :disabled="disabled"
             class="
                 appearance-none
