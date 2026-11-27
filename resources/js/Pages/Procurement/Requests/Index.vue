@@ -781,6 +781,8 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
                             kind: 'vendor',
                             label: pending?.name ?? '',
                             vendor_id: pending?.id ?? null,
+                            availability: selectedAvailability(item),
+                            lead_time_days: selectedLeadTime(item),
                             cost_price: Number(value),
                             price_includes_tax: false,
                             tax_rate_id: null,

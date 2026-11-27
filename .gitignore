@@ -23,3 +23,5 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 loadtest-auth/
+/.cursor
+/AGENTS.md

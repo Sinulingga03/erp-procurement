@@ -55,12 +55,12 @@ class PriceOptionController extends Controller
             }
 
             $createdOption = $item->priceOptions()->create([
-                'kind'               => $v['kind'],
-                'label'               => $v['label'] ?: 'Harga manual',
+                'kind'               => $v['kind'] ?? 'vendor',
+                'label'               => ($v['label'] ?? null) ?: 'Harga manual',
                 'vendor_id'          => $v['vendor_id'] ?? null,
                 'brand'              => $v['brand'] ?? null,
                 'availability'       => $v['availability'] ?? null,
-                'lead_time_days'     => $v['availability'] === 'indent' ? ($v['lead_time_days'] ?? null) : null,
+                'lead_time_days'     => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_days'] ?? null) : null,
                 'cost_price'         => $v['cost_price'],
                 'price_includes_tax' => (bool) ($v['price_includes_tax'] ?? false),
                 'tax_rate_id'        => $v['tax_rate_id'] ?? null,
