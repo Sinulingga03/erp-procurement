@@ -64,7 +64,34 @@
         }
         .att-thumb { max-width: 92px; max-height: 62px; border: 1px solid #cfd8d5; border-radius: 2px; }
         .att-file { font-size: 7px; color: #0B4A3D; font-weight: bold; word-break: break-all; }
+        .att-wrap { margin-top: 3px; }
+        .att-actions { margin-top: 2px; display: flex; gap: 3px; flex-wrap: wrap; }
+        .btn-mini {
+            font-family: inherit; font-size: 6.5px; line-height: 1;
+            padding: 3px 5px; border: 1px solid #0F5C4D; border-radius: 3px;
+            background: #fff; color: #0B4A3D; cursor: pointer; text-decoration: none;
+            display: inline-block;
+        }
+        .btn-mini:hover { background: #EAF5F0; }
         .empty-opt { font-size: 8px; color: #888; font-style: italic; padding: 3px 4px; }
+
+        /* Toolbar salin (tidak ikut tercetak) */
+        .toolbar {
+            position: sticky; top: 0; z-index: 20;
+            display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+            background: #0F5C4D; color: #fff; padding: 6px 8px;
+            margin-bottom: 10px; border-radius: 4px;
+            font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px;
+        }
+        .toolbar .tb-title { font-weight: bold; margin-right: 6px; }
+        .toolbar button {
+            font-family: inherit; font-size: 11px; padding: 4px 9px;
+            border: 1px solid #fff; border-radius: 3px;
+            background: #fff; color: #0B4A3D; font-weight: bold; cursor: pointer;
+        }
+        .toolbar button:hover { background: #DDF0E8; }
+        .toolbar .tb-msg { font-size: 10px; opacity: .95; margin-left: auto; }
+        @media print { .no-print { display: none !important; } }
 
         .sign-table { width: 100%; border-collapse: collapse; margin-top: 14px; page-break-inside: avoid; }
         .sign-table td { width: 33.33%; text-align: center; font-size: 8px; padding-top: 4px; }
@@ -75,6 +102,13 @@
     </style>
 </head>
 <body>
+
+<div class="toolbar no-print">
+    <span class="tb-title">Salin RFQ</span>
+    <button type="button" onclick="copyRfqText()">Salin semua teks</button>
+    <button type="button" onclick="copyRfqTable()">Salin tabel item</button>
+    <span class="tb-msg" id="copyStatus" aria-live="polite">Teks siap ditempel ke Excel atau chat.</span>
+</div>
 
 <table class="header-table">
     <tr>
@@ -180,12 +214,24 @@
                             <td>
                                 {{ $opt['note'] }}
                                 @if(!empty($opt['attachment']))
-                                    <div style="margin-top:3px;">
+                                    <div class="att-wrap">
                                         @if($opt['attachment']['is_image'] && !empty($opt['attachment']['data_uri']))
-                                            <img class="att-thumb" src="{{ $opt['attachment']['data_uri'] }}" alt="{{ $opt['attachment']['name'] }}">
+                                            <img class="att-thumb"
+                                                 src="{{ $opt['attachment']['data_uri'] }}"
+                                                 alt="{{ $opt['attachment']['name'] }}"
+                                                 data-copy-src="{{ $opt['attachment']['data_uri'] }}">
                                         @else
                                             <div class="att-file">Lampiran: {{ $opt['attachment']['name'] }} ({{ strtoupper($opt['attachment']['extension']) }})</div>
                                         @endif
+                                        <div class="att-actions no-print">
+                                            <button type="button" class="btn-mini"
+                                                    onclick="copyImage(this)">Salin Gambar</button>
+                                            <a class="btn-mini"
+                                               href="{{ $opt['attachment']['data_uri'] ?? $opt['attachment']['url'] }}"
+                                               download="{{ $opt['attachment']['name'] }}"
+                                               target="_blank"
+                                               rel="noopener">Unduh</a>
+                                        </div>
                                     </div>
                                 @endif
                             </td>
@@ -235,6 +281,197 @@
     sebagai dasar penyusunan quotation (RFQ). Harga ditampilkan sesuai input PIC; markup penjualan
     belum diterapkan pada tahap ini.
 </div>
+
+@php
+    /* Data baris untuk salin-tempel: satu baris = satu opsi harga vendor. */
+    $copyRows = [];
+    foreach ($items as $it) {
+        $base = [
+            'no'     => (int) $it['index'],
+            'item'   => (string) ($it['item_name'] ?: '-'),
+            'code'   => (string) ($it['item_code'] ?: '-'),
+            'spec'   => (string) ($it['spec'] ?: '-'),
+            'qty'    => (float) $it['qty'],
+            'unit'   => (string) ($it['unit'] ?: '-'),
+            'status' => $it['availability'] === '-' ? '-' : ucfirst(strtolower((string) $it['availability'])),
+            'lead'   => ($it['lead_time'] === null || $it['lead_time'] === '' || $it['lead_time'] === '-')
+                            ? '' : $it['lead_time'] . ' hari',
+        ];
+
+        if (empty($it['options'])) {
+            $copyRows[] = $base + [
+                'vendor' => '-', 'brand' => '-', 'opt_status' => '-',
+                'price' => 0.0, 'tax' => 0.0, 'total' => 0.0,
+                'note' => '-', 'file' => '', 'selected' => false,
+            ];
+            continue;
+        }
+
+        foreach ($it['options'] as $opt) {
+            $copyRows[] = $base + [
+                'vendor'     => $opt['vendor'] !== '-' ? (string) $opt['vendor'] : (string) ($opt['label'] ?: 'Manual'),
+                'brand'      => (string) ($opt['brand'] ?: '-'),
+                'opt_status' => $opt['availability'] === '-' ? '-' : ucfirst(strtolower((string) $opt['availability']))
+                                    . (strtolower((string) $opt['availability']) === 'indent' && !empty($opt['lead_time_days']) && $opt['lead_time_days'] !== '-'
+                                        ? ' ' . $opt['lead_time_days'] . ' hr' : ''),
+                'price'      => (float) $opt['dpp'],
+                'tax'        => (float) $opt['tax_rate'] * 100,
+                'total'      => (float) $opt['total_price'],
+                'note'       => (string) ($opt['note'] ?: '-'),
+                'file'       => !empty($opt['attachment']) ? (string) $opt['attachment']['name'] : '',
+                'selected'   => !empty($opt['is_selected']),
+            ];
+        }
+    }
+
+    $copyMeta = [
+        'number'   => (string) $request->request_number,
+        'customer' => (string) ($request->customer->name ?? '-'),
+        'vessel'   => (string) ($request->vessel->name ?? '-'),
+        'date'     => \Illuminate\Support\Carbon::parse($today)->format('d/m/Y'),
+        'rows'     => $copyRows,
+    ];
+@endphp
+
+<script type="application/json" id="rfqCopyData">@json($copyMeta, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)</script>
+<script>
+(function () {
+    var payload = JSON.parse(document.getElementById('rfqCopyData').textContent);
+    var msg = document.getElementById('copyStatus');
+
+    function say(text) {
+        if (msg) { msg.textContent = text; }
+    }
+
+    function rupiah(n) {
+        var v = Math.round(Number(n) || 0);
+        return 'Rp ' + v.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
+
+    function clean(v) {
+        return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim();
+    }
+
+    /* Tabel: tab-separated, angka tanpa pemisah ribuan supaya rapi di Excel. */
+    function buildTable() {
+        var head = ['No', 'Item', 'Kode', 'Spesifikasi', 'Qty', 'Satuan', 'Status Item', 'Lead Time',
+                    'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Pajak (%)', 'Total (Qty)',
+                    'Catatan', 'Lampiran'];
+        var lines = [head.join('\t')];
+        payload.rows.forEach(function (r) {
+            lines.push([
+                r.no, clean(r.item), clean(r.code), clean(r.spec), r.qty, clean(r.unit),
+                clean(r.status), clean(r.lead), clean(r.vendor), clean(r.brand), clean(r.opt_status),
+                Math.round(Number(r.price) || 0), (Number(r.tax) || 0).toFixed(2),
+                Math.round(Number(r.total) || 0), clean(r.note), clean(r.file)
+            ].join('\t'));
+        });
+        return lines.join('\r\n');
+    }
+
+    /* Teks bebas: enak dibaca saat ditempel ke WhatsApp / email. */
+    function buildText() {
+        var out = [];
+        out.push('RFQ ' + payload.number);
+        out.push('Customer : ' + payload.customer);
+        out.push('Vessel   : ' + payload.vessel);
+        out.push('Tanggal  : ' + payload.date);
+        out.push('');
+
+        var lastNo = null;
+        payload.rows.forEach(function (r) {
+            if (r.no !== lastNo) {
+                if (lastNo !== null) { out.push(''); }
+                out.push(r.no + '. ' + clean(r.item) + (r.code && r.code !== '-' ? ' [' + clean(r.code) + ']' : ''));
+                if (r.spec && r.spec !== '-') { out.push('   Spesifikasi: ' + clean(r.spec)); }
+                out.push('   Qty: ' + r.qty + ' ' + clean(r.unit)
+                    + ' | Status: ' + clean(r.status)
+                    + (r.lead ? ' | Lead time: ' + clean(r.lead) : ''));
+                lastNo = r.no;
+            }
+            var line = '   - ' + clean(r.vendor) + ' | ' + clean(r.brand) + ' | ' + clean(r.opt_status)
+                + ' | ' + rupiah(r.price);
+            if (Number(r.tax) > 0) { line += ' + PPN ' + (Number(r.tax) % 1 === 0 ? Number(r.tax) : Number(r.tax).toFixed(2)) + '%'; }
+            line += ' | Total ' + rupiah(r.total);
+            if (r.selected) { line = line.replace('   - ', '   - [DIPILIH] '); }
+            out.push(line);
+            if (r.note && r.note !== '-') { out.push('     Catatan: ' + clean(r.note)); }
+            if (r.file) { out.push('     Lampiran: ' + clean(r.file)); }
+        });
+        return out.join('\n');
+    }
+
+    function legacyCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        return ok;
+    }
+
+    function copyText(text, okMessage) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+                say(okMessage);
+            }).catch(function () {
+                say(legacyCopy(text) ? okMessage : 'Gagal menyalin. Blok teks lalu Ctrl+C.');
+            });
+            return;
+        }
+        say(legacyCopy(text) ? okMessage : 'Gagal menyalin. Blok teks lalu Ctrl+C.');
+    }
+
+    window.copyRfqText = function () {
+        copyText(buildText(), 'Teks RFQ tersalin. Tempel ke WhatsApp/email.');
+    };
+
+    window.copyRfqTable = function () {
+        copyText(buildTable(), 'Tabel tersalin. Tempel ke Excel (Ctrl+V).');
+    };
+
+    /* Salin gambar lampiran sebagai PNG ke clipboard. */
+    window.copyImage = function (btn) {
+        var box = btn.closest('.att-wrap');
+        var img = box ? box.querySelector('.att-thumb') : null;
+        if (!img) { say('Gambar lampiran tidak ditemukan.'); return; }
+
+        var src = img.getAttribute('data-copy-src') || img.src;
+
+        function fallback() {
+            window.open(src, '_blank', 'noopener');
+            say('Clipboard gambar diblokir. Gambar dibuka di tab baru, klik kanan lalu Copy image.');
+        }
+
+        if (!navigator.clipboard || !window.ClipboardItem || !window.createImageBitmap) {
+            fallback();
+            return;
+        }
+
+        fetch(src)
+            .then(function (res) { return res.blob(); })
+            .then(function (blob) { return createImageBitmap(blob); })
+            .then(function (bmp) {
+                var canvas = document.createElement('canvas');
+                canvas.width = bmp.width;
+                canvas.height = bmp.height;
+                canvas.getContext('2d').drawImage(bmp, 0, 0);
+                return new Promise(function (resolve) { canvas.toBlob(resolve, 'image/png'); });
+            })
+            .then(function (png) {
+                if (!png) { throw new Error('encode-failed'); }
+                return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+            })
+            .then(function () { say('Gambar lampiran tersalin. Tempel ke Word/WhatsApp.'); })
+            .catch(fallback);
+    };
+})();
+</script>
 
 </body>
 </html>

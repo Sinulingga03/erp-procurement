@@ -736,7 +736,20 @@ class RequestController extends Controller
         ]);
 
         // Satu jalur pembatalan: service mencatat status_histories + audit.
-        $this->statusService->transition($request, 'cancelled', $httpRequest->user(), $v['reason']);
+        // Request yang sudah dibatalkan (atau sudah final lain) tidak perlu
+        // transisi — transisi dari status final ditolak oleh service.
+        $alreadyCancelled = $request->extraction_status === 'cancelled';
+
+        if (! $alreadyCancelled) {
+            if (RequestStatusService::isTerminal($request->extraction_status)) {
+                $request->deleted_reason = $v['reason'];
+                $request->deleted_by = $httpRequest->user()->id;
+                $request->save();
+            } else {
+                $this->statusService->transition($request, 'cancelled', $httpRequest->user(), $v['reason']);
+            }
+        }
+
         $request->delete(); // soft delete
 
         $this->auditLogger->record(
@@ -744,11 +757,14 @@ class RequestController extends Controller
             $request,
             $request,
             ['request_number' => $request->request_number],
-            ['deleted_reason' => $v['reason']],
+            ['deleted_reason' => $v['reason'], 'already_cancelled' => $alreadyCancelled],
             $v['reason']
         );
 
-        return redirect()->route('requests.index')->with('success', 'Request dibatalkan dan dihapus.');
+        return redirect()->route('requests.index')->with(
+            'success',
+            $alreadyCancelled ? 'Request dihapus.' : 'Request dibatalkan dan dihapus.'
+        );
     }
 
     public function storeAttachment(Request $httpRequest, RequestModel $request)

@@ -40,10 +40,23 @@ class RequestPolicy
         return $request->pic_id === $user->id;
     }
 
+    /**
+     * Request yang sudah DIBATALKAN boleh dihapus oleh siapa pun yang berhak
+     * membatalkannya (super-admin, admin-procurement, PIC pemilik, manajemen).
+     * Untuk status lain, penghapusan (yang sekaligus membatalkan) tetap
+     * hanya milik super-admin.
+     */
     public function delete(User $user, Request $request): bool
     {
-        // Hanya super-admin yang boleh menghapus request beserta itemnya
-        return $user->hasRole('super-admin');
+        if ($user->hasRole('super-admin')) {
+            return true;
+        }
+
+        if ($request->extraction_status === 'cancelled') {
+            return \App\Services\RequestStatusService::roleAllows($request, $user, 'cancel');
+        }
+
+        return false;
     }
 
     public function changeOwner(User $user, Request $request): bool

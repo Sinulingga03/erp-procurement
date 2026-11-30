@@ -85,6 +85,47 @@ class RequestDeleteTest extends TestCase
     }
 
     #[Test]
+    public function cancelled_request_can_be_deleted_by_admin_pic_and_super_admin_but_not_other_pic(): void
+    {
+        $pic = $this->userWithRole('pic-purchasing', 'del.pic.cancel@sillo.test');
+        $otherPic = $this->userWithRole('pic-purchasing', 'del.otherpic.cancel@sillo.test');
+        $admin = $this->userWithRole('admin-procurement', 'del.adminproc.cancel@sillo.test');
+        $super = $this->userWithRole('super-admin', 'del.super.cancel@sillo.test');
+
+        $reqForAdmin = $this->makeRequest($pic);
+        $reqForAdmin->update(['extraction_status' => 'cancelled']);
+
+        $reqForPic = $this->makeRequest($pic);
+        $reqForPic->update(['extraction_status' => 'cancelled']);
+
+        $reqForSuper = $this->makeRequest($pic);
+        $reqForSuper->update(['extraction_status' => 'cancelled']);
+
+        // PIC lain tidak boleh hapus
+        $this->actingAs($otherPic)
+            ->delete("/requests/{$reqForAdmin->id}", ['reason' => 'Bukan milik saya'])
+            ->assertForbidden();
+
+        // admin-procurement boleh hapus request yang sudah dibatalkan
+        $this->actingAs($admin)
+            ->delete("/requests/{$reqForAdmin->id}", ['reason' => 'Bersihkan data batal'])
+            ->assertRedirect(route('requests.index'));
+        $this->assertNotNull(DB::table('requests')->where('id', $reqForAdmin->id)->value('deleted_at'));
+
+        // PIC pemilik boleh hapus request miliknya yang sudah dibatalkan
+        $this->actingAs($pic)
+            ->delete("/requests/{$reqForPic->id}", ['reason' => 'Request batal tidak dipakai'])
+            ->assertRedirect(route('requests.index'));
+        $this->assertNotNull(DB::table('requests')->where('id', $reqForPic->id)->value('deleted_at'));
+
+        // super-admin tetap boleh hapus request yang sudah dibatalkan
+        $this->actingAs($super)
+            ->delete("/requests/{$reqForSuper->id}", ['reason' => 'Arsip bersih'])
+            ->assertRedirect(route('requests.index'));
+        $this->assertNotNull(DB::table('requests')->where('id', $reqForSuper->id)->value('deleted_at'));
+    }
+
+    #[Test]
     public function deleted_request_disappears_from_index(): void
     {
         $pic = $this->userWithRole('pic-purchasing', 'del.pic4@sillo.test');
