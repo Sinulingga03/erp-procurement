@@ -20,7 +20,7 @@ class StaffRoles
     ];
 
     /** Role yang hanya melihat & menyetujui request (tanpa modul lain). */
-    public const APPROVER_ONLY = ['manajemen-purchasing'];
+    public const APPROVER_ONLY = ['manajemen-purchasing','super-admin'];
 
     /**
      * Role operasional (semua kecuali approver-only): dipakai untuk akses

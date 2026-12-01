@@ -28,13 +28,13 @@ class RequestPolicy
 
     public function create(User $user): bool 
     {
-        return $user->hasAnyRole(['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing']);
+        return $user->hasAnyRole(['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing','it-admin']);
     }
 
     public function update(User $user, Request $request): bool
     {
         // Owner (PIC) or Admin can update
-        if ($user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing'])) {
+        if ($user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing','it-admin'])) {
             return true;
         }
         return $request->pic_id === $user->id;
@@ -48,7 +48,7 @@ class RequestPolicy
      */
     public function delete(User $user, Request $request): bool
     {
-        if ($user->hasRole('super-admin')) {
+        if ($user->hasRole('super-admin','it-admin')) {
             return true;
         }
 
@@ -61,7 +61,7 @@ class RequestPolicy
 
     public function changeOwner(User $user, Request $request): bool
     {
-        return $user->hasAnyRole(['super-admin', 'admin-procurement','manajemen-purchasing']);
+        return $user->hasAnyRole(['super-admin', 'admin-procurement','manajemen-purchasing','it-admin']);
     }
 
     public function transition(User $user, Request $request, string $action): bool

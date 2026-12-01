@@ -80,25 +80,25 @@ const hasAnyRole = (...names) => names.some((n) => roles.value.includes(n));
 const STAFF_ROLES = ['super-admin', 'it-admin', 'admin-procurement', 'manajemen-purchasing', 'finance-admin', 'finance', 'pic-purchasing', 'logistik'];
 const navGate = {
     // Master data
-    'companies.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
-    'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
+    'companies.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin','manajemen-purchasing'),
+    'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin','manajemen-purchasing'),
     // Procurement
     'requests.index': () => hasAnyRole(...STAFF_ROLES),
-    'quotations.index': () => hasAnyRole('super-admin', 'admin-procurement'),
-    'customer-pos.index': () => hasAnyRole('super-admin', 'admin-procurement'),
-    'vendor-prs.index': () => hasAnyRole('super-admin', 'admin-procurement'),
-    'vendor-quotations.index': () => hasAnyRole('super-admin', 'admin-procurement'),
-    'vendor-pos.index': () => hasAnyRole('super-admin', 'admin-procurement', 'finance-admin'),
-    'vendor-invoices.index': () => hasAnyRole('super-admin', 'finance-admin', 'finance'),
-    'tukar-fakturs.index': () => hasAnyRole('super-admin', 'finance-admin', 'finance'),
+    'quotations.index': () => hasAnyRole('it-admin', 'admin-procurement'),
+    'customer-pos.index': () => hasAnyRole('it-admin', 'admin-procurement'),
+    'vendor-prs.index': () => hasAnyRole('it-admin', 'admin-procurement'),
+    'vendor-quotations.index': () => hasAnyRole('it-admin', 'admin-procurement'),
+    'vendor-pos.index': () => hasAnyRole('it-admin', 'admin-procurement', 'finance-admin'),
+    'vendor-invoices.index': () => hasAnyRole('it-admin', 'finance-admin', 'finance'),
+    'tukar-fakturs.index': () => hasAnyRole('it-admin', 'finance-admin', 'finance'),
     // Logistik
-    'goods-receipts.index': () => hasAnyRole('super-admin', 'logistik'),
-    'delivery-orders.index': () => hasAnyRole('super-admin', 'logistik'),
-    'deliveries.index': () => hasAnyRole('super-admin', 'logistik'),
+    'goods-receipts.index': () => hasAnyRole('it-admin','logistik'),
+    'delivery-orders.index': () => hasAnyRole('it-admin','logistik'),
+    'deliveries.index': () => hasAnyRole('it-admin','logistik'),
     // Finance
-    'customer-invoices.index': () => hasAnyRole('super-admin', 'finance-admin', 'finance'),
+    'customer-invoices.index': () => hasAnyRole( 'it-admin','finance-admin', 'finance'),
     // Pengaturan
-    'users.index': () => hasAnyRole('super-admin'),
+    'users.index': () => hasAnyRole('super-admin','it-admin'),
 };
 /* Menu dasar; role non-operasional (tanpa akses modul) otomatis tidak melihat grup. */
 const visibleNavigation = computed(() =>

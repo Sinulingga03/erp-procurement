@@ -248,7 +248,7 @@
 @endforelse
 
 @if($request->notes)
-    <div style="margin-top: 8px; font-size: 8.5px;">
+    <div class="no-print" style="margin-top: 8px; font-size: 8.5px;">
         <strong>Catatan Request:</strong> {{ $request->notes }}
     </div>
 @endif

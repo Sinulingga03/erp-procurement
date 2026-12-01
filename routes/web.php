@@ -90,8 +90,8 @@ Route::middleware('auth')->group(function () {
     }
     Route::resource('units', UnitController::class)->middleware('role:super-admin|it-admin|finance-admin');
 
-    // Kelola user: hanya super-admin.
-    Route::middleware('role:super-admin')->group(function () {
+    // Kelola user: hanya super-admin dan it-admin.
+        Route::middleware('role:super-admin|it-admin')->group(function () {
         Route::patch('users/{user}/verify', [UserController::class, 'verify'])->name('users.verify');
         Route::resource('users', UserController::class)->except(['show', 'create', 'edit']);
     });

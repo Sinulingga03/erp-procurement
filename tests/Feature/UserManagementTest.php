@@ -41,9 +41,19 @@ class UserManagementTest extends TestCase
     }
 
     #[Test]
-    public function non_super_admin_cannot_open_user_page(): void
+    public function it_admin_can_open_user_page_and_other_roles_cannot(): void
     {
-        foreach (['it-admin', 'admin-procurement', 'pic-purchasing', 'finance-admin', 'logistik'] as $role) {
+        $itAdmin = $this->userWithRole('it-admin', 'allowed.it-admin@sillo.test');
+        $this->actingAs($itAdmin)
+            ->get('/users')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('MasterData/Users/Index')
+                ->has('users.data')
+                ->has('roles'));
+        $this->actingAs($itAdmin)->post('/users', [])->assertSessionHasErrors(['name', 'email', 'password', 'roles']);
+
+        foreach (['admin-procurement', 'pic-purchasing', 'finance-admin', 'logistik'] as $role) {
             $user = $this->userWithRole($role, "blocked.{$role}@sillo.test");
             $this->actingAs($user)->get('/users')->assertForbidden();
             $this->actingAs($user)->post('/users', [])->assertForbidden();
