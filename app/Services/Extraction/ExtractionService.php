@@ -104,9 +104,10 @@ class ExtractionService
         $resolvedCustomerId = $headerCustomerId ?? $numberResolution['customer_id'];
         $resolvedVesselId   = $headerVesselId   ?? $numberResolution['vessel_id'];
 
-        // Blokir bila dokumen/nomor yang sama sudah dipegang PIC lain.
+        // Blokir bila dokumen/nomor yang sama sudah dipegang PIC lain,
+        // kecuali role manajemen-purchasing dan super-admin (tetap diberi peringatan).
         // PIC yang sama tetap boleh mengunggah ulang → nomor diberi suffix.
-        $this->guardDuplicateOwnership($requestNumber, $sha256, $user, $attachment, $storedPath);
+        $duplicateOwner = $this->guardDuplicateOwnership($requestNumber, $sha256, $user, $attachment, $storedPath);
 
         $conflictNote = $this->detectNumberConflict(
             $parsed['header'] ?? [],
@@ -114,6 +115,11 @@ class ExtractionService
             $resolvedVesselId,
             $numberResolution
         );
+
+        if ($duplicateOwner !== null) {
+            $ownerWarning = "Nomor request {$duplicateOwner['request_number']} sudah dimiliki oleh PIC lain: {$duplicateOwner['pic_name']}.";
+            $conflictNote = trim(($conflictNote ? $conflictNote . ' ' : '') . $ownerWarning);
+        }
 
         $numberNeedsConfirmation = $conflictNote !== null
             || $numberResolution['needs_confirmation']
@@ -186,7 +192,7 @@ class ExtractionService
             $resolvedCustomerId, $companyId, $resolvedVesselId, $requestNumber, $requestDate,
             $orderedBy, $attachment, $user, $notes, $parsed, $parseStatus,
             $rawText, $durationMs, $error, $numberResolution,
-            $numberNeedsConfirmation, $conflictNote
+            $numberNeedsConfirmation, $conflictNote, $duplicateOwner
         ) {
             $req = RequestModel::create([
                 'request_number'                 => $requestNumber,
@@ -276,6 +282,7 @@ class ExtractionService
                     'item_count'          => count($parsed['items'] ?? []),
                     'header_keys'         => array_keys($parsed['header'] ?? []),
                     'request_number_resolution' => $numberResolution,
+                    'duplicate_owner'     => $duplicateOwner,
                 ],
                 'field_confidence' => $parsed['field_confidence'] ?? [],
                 'duration_ms'      => $durationMs,
@@ -296,21 +303,24 @@ class ExtractionService
     }
 
     /**
-     * Cegah PIC lain memakai nomor/dokumen yang sudah ada.
+     * Cegah PIC lain memakai nomor/dokumen yang sudah ada,
+     * kecuali role super-admin & manajemen-purchasing (kembalikan info pemilik untuk peringatan).
      * PIC pemilik nomor yang sama tetap boleh unggah ulang (diberi suffix).
      */
     private function guardDuplicateOwnership(
-        string $requestNumber,
+        ?string $requestNumber,
         string $sha256,
         User $user,
         Attachment $attachment,
         string $storedPath
-    ): void {
-        $duplicateNumber = RequestModel::query()
-            ->where('request_number', $requestNumber)
-            ->where('pic_id', '!=', $user->id)
-            ->select('request_number', 'pic_id')
-            ->first();
+    ): ?array {
+        $duplicateNumber = $requestNumber !== null
+            ? RequestModel::query()
+                ->where('request_number', $requestNumber)
+                ->where('pic_id', '!=', $user->id)
+                ->select('id', 'request_number', 'pic_id')
+                ->first()
+            : null;
 
         $duplicateFile = null;
         if (! $duplicateNumber && $sha256 !== '') {
@@ -322,17 +332,27 @@ class ExtractionService
                 ->where('attachments.sha256', $sha256)
                 ->whereNull('requests.deleted_at')
                 ->where('requests.pic_id', '!=', $user->id)
-                ->select('requests.request_number', 'requests.pic_id')
+                ->select('requests.id', 'requests.request_number', 'requests.pic_id')
                 ->first();
         }
 
         $conflict = $duplicateNumber ?? $duplicateFile;
         if (! $conflict) {
-            return;
+            return null;
         }
 
         $ownerName = User::whereKey($conflict->pic_id)->value('name') ?? 'PIC lain';
         $ownerNumber = $conflict->request_number;
+
+        if ($user->hasAnyRole(['super-admin', 'manajemen-purchasing'])) {
+            return [
+                'request_id'     => (int) $conflict->id,
+                'request_number' => $ownerNumber,
+                'pic_id'         => (int) $conflict->pic_id,
+                'pic_name'       => $ownerName,
+                'matched_by'     => $duplicateNumber ? 'number' : 'file',
+            ];
+        }
 
         // Bersihkan berkas & baris attachment agar tidak menjadi orphan.
         $attachment->delete();

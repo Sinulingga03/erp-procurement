@@ -296,6 +296,43 @@ class SecurityHardeningTest extends TestCase
         $this->assertSame($pic->id, $second['request']->pic_id);
     }
 
+    /** 9b. manajemen-purchasing & super-admin boleh unggah nomor/dokumen milik PIC lain dengan peringatan di preview. */
+    #[Test]
+    public function management_and_super_admin_can_upload_duplicate_number_with_owner_warning(): void
+    {
+        $picA = $this->pic('pic.owner@sillo.test', 'PIC Pemilik');
+        $manager = User::firstOrCreate(
+            ['email' => 'manager.dup@sillo.test'],
+            ['name' => 'Manajer Purchasing', 'password' => bcrypt('password')]
+        );
+        $manager->syncRoles(['manajemen-purchasing']);
+        $superAdmin = $this->admin();
+
+        $service = app(ExtractionService::class);
+        $path = $this->makePrPdf('PR/TEST/DUP/0003', 'PT TEST SEJAHTERA');
+
+        $first = $service->processUploadedPdf($this->uploadedPdf($path), $picA);
+        $this->assertSame('PR/TEST/DUP/0003', $first['request']->request_number);
+
+        $byManager = $service->processUploadedPdf($this->uploadedPdf($path), $manager);
+        $this->assertSame($manager->id, $byManager['request']->pic_id);
+        $this->assertStringContainsString('PIC Pemilik', (string) $byManager['request']->number_conflict_note);
+        $this->assertStringContainsString('PR/TEST/DUP/0003', (string) $byManager['request']->number_conflict_note);
+
+        $this->actingAs($manager)
+            ->get(route('requests.review', $byManager['request']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Procurement/Requests/Review')
+                ->where('extractedDuplicateOwner.request_number', 'PR/TEST/DUP/0003')
+                ->where('extractedDuplicateOwner.pic_name', 'PIC Pemilik')
+            );
+
+        $byAdmin = $service->processUploadedPdf($this->uploadedPdf($path), $superAdmin);
+        $this->assertSame($superAdmin->id, $byAdmin['request']->pic_id);
+        $this->assertStringContainsString('PIC Pemilik', (string) $byAdmin['request']->number_conflict_note);
+    }
+
     /** User tanpa role (mis. hasil registrasi publik) tidak boleh menyentuh master data/dokumen. */
     #[Test]
     public function roleless_user_cannot_reach_master_data_or_documents(): void

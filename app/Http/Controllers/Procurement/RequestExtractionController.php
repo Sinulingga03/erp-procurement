@@ -68,8 +68,12 @@ class RequestExtractionController extends Controller
         $this->authorize('view', $request);
 
         $latestRun = $request->extractionRuns()->latest('id')
-            ->select('id','request_id','attachment_id','method','parser_version','status','field_confidence','duration_ms','error')
+            ->select('id','request_id','attachment_id','method','parser_version','status','field_confidence','raw_output','duration_ms','error')
             ->first();
+
+        $extractedDuplicateOwner = is_array($latestRun?->raw_output)
+            ? ($latestRun->raw_output['duplicate_owner'] ?? null)
+            : null;
 
         $request->load([
             'customer', 'vessel', 'pic',
@@ -103,6 +107,7 @@ class RequestExtractionController extends Controller
             'canDelegate' => request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false,
             'picOptions' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? \App\Models\User::orderBy('name')->get(['id', 'name']) : [],
             'requestNumberOwners' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? RequestModel::whereNotNull('request_number')->with('pic:id,name')->get(['id', 'customer_id', 'request_number', 'pic_id']) : [],
+            'extractedDuplicateOwner' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? $extractedDuplicateOwner : null,
             'currentPicId' => $request->pic_id,
             'requestCustomerId' => $request->customer_id,
             'requestNumber' => $request->request_number,

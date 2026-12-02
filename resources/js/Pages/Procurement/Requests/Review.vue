@@ -22,6 +22,7 @@ const props = defineProps({
     canDelegate: { type: Boolean, default: false },
     picOptions: { type: Array, default: () => [] },
     requestNumberOwners: { type: Array, default: () => [] },
+    extractedDuplicateOwner: { type: Object, default: null },
     currentPicId: { type: [Number, String], default: null },
     requestCustomerId: { type: [Number, String], default: null },
     requestNumber: { type: String, default: '' },
@@ -51,11 +52,40 @@ const headerForm = ref({
 
 const duplicateNumberOwner = computed(() => {
     const number = String(headerForm.value.manual_request_number || '').trim().toLowerCase();
-    if (!number) return null;
-    return props.requestNumberOwners.find(owner => Number(owner.id) !== Number(props.request.id)
-        && Number(owner.customer_id) === Number(headerForm.value.customer_id)
-        && String(owner.request_number || '').trim().toLowerCase() === number
-        && Number(owner.pic_id) !== Number(headerForm.value.pic_id));
+    if (number) {
+        const sameCustomerMatch = props.requestNumberOwners.find(owner => Number(owner.id) !== Number(props.request.id)
+            && Number(owner.customer_id) === Number(headerForm.value.customer_id)
+            && String(owner.request_number || '').trim().toLowerCase() === number
+            && Number(owner.pic_id) !== Number(headerForm.value.pic_id));
+        if (sameCustomerMatch) {
+            return {
+                request_number: sameCustomerMatch.request_number,
+                pic_name: sameCustomerMatch.pic?.name || sameCustomerMatch.pic_name || 'PIC tidak diketahui',
+                same_customer: true,
+            };
+        }
+
+        const anyCustomerMatch = props.requestNumberOwners.find(owner => Number(owner.id) !== Number(props.request.id)
+            && String(owner.request_number || '').trim().toLowerCase() === number
+            && Number(owner.pic_id) !== Number(headerForm.value.pic_id));
+        if (anyCustomerMatch) {
+            return {
+                request_number: anyCustomerMatch.request_number,
+                pic_name: anyCustomerMatch.pic?.name || anyCustomerMatch.pic_name || 'PIC tidak diketahui',
+                same_customer: false,
+            };
+        }
+    }
+
+    if (props.extractedDuplicateOwner && Number(props.extractedDuplicateOwner.pic_id) !== Number(headerForm.value.pic_id)) {
+        return {
+            request_number: props.extractedDuplicateOwner.request_number,
+            pic_name: props.extractedDuplicateOwner.pic_name || 'PIC tidak diketahui',
+            same_customer: false,
+        };
+    }
+
+    return null;
 });
 
 const picOpts = computed(() => (props.picOptions || []).map(pic => ({ value: pic.id, label: pic.name })));
@@ -159,6 +189,7 @@ const submitReview = () => {
         items: toRaw(reviewItems.value),
         number_confirmation: numberConfirmation.value,
         manual_request_number: headerForm.value.manual_request_number,
+        ...(duplicateNumberOwner.value?.same_customer ? { number_action: 'keep_new' } : {}),
         version: Number(props.request.version),
     }));
 
@@ -226,6 +257,9 @@ const errors = computed(() => page.props.errors || {});
                         </div>
                         <a :href="sourcePdf.url" target="_blank" rel="noopener" class="text-xs text-[#0F5C4D] hover:underline shrink-0">{{ sourcePdf.kind === 'excel' ? 'Unduh Excel' : 'Buka penuh' }}</a>
                     </div>
+                    <div v-if="duplicateNumberOwner" class="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-xs text-amber-900">
+                        <span class="font-semibold">⚠ Peringatan:</span> Nomor request <strong>{{ duplicateNumberOwner.request_number }}</strong> sudah dimiliki oleh PIC lain: <strong>{{ duplicateNumberOwner.pic_name }}</strong>.
+                    </div>
                     <div class="flex-1 p-2 min-h-0 bg-[#f3f4f2]">
                         <iframe
                             :src="sourcePdf.preview_url || sourcePdf.url"
@@ -256,6 +290,12 @@ const errors = computed(() => page.props.errors || {});
                 <span class="px-2 py-1 rounded bg-blue-100 text-blue-800 font-medium">Status: {{ latestRun.status }}</span>
             </div>
 
+            <!-- Peringatan nomor request sudah dimiliki PIC lain -->
+            <div v-if="duplicateNumberOwner" class="bg-amber-50 border border-amber-300 rounded-xl p-4 text-sm text-amber-900">
+                <p class="font-semibold">⚠ Nomor request {{ duplicateNumberOwner.request_number }} sudah milik PIC lain</p>
+                <p class="mt-1">Pemilik nomor request saat ini: <strong>{{ duplicateNumberOwner.pic_name }}</strong>. Kamu tetap dapat melanjutkan, dan nomor akan disesuaikan bila pelanggan sama.</p>
+            </div>
+
             <!-- Header Info -->
             <div class="bg-white rounded-xl border border-[#e5e4df] p-4 sm:p-6 space-y-4">
                 <h3 class="text-sm font-bold text-[#1f1e1d] uppercase tracking-wide">Informasi Header Request</h3>
@@ -276,7 +316,7 @@ const errors = computed(() => page.props.errors || {});
                                             <SelectInput v-model="headerForm.pic_id" :options="picOpts" placeholder="Pilih PIC..." class="mt-1 w-full" />
                                             <p class="mt-1 text-[11px] text-[#6b6a68]">Pindahkan tanggung jawab request ini ke PIC purchasing lain.</p>
                                             <p v-if="duplicateNumberOwner" class="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2">
-                                                ⚠ Nomor request <strong>{{ headerForm.manual_request_number }}</strong> sudah dimiliki oleh PIC lain: <strong>{{ duplicateNumberOwner.pic?.name || duplicateNumberOwner.pic_name || 'PIC tidak diketahui' }}</strong>. 
+                                                ⚠ Nomor request <strong>{{ duplicateNumberOwner.request_number }}</strong> sudah dimiliki oleh PIC lain: <strong>{{ duplicateNumberOwner.pic_name }}</strong>.
                                                 <br>Kamu tetap bisa melanjutkan, tetapi nomor request ini akan diduplikasi.
                                             </p>
                                             <p v-if="errors['header.pic_id']" class="mt-1 text-xs text-red-600">{{ errors['header.pic_id'] }}</p>
