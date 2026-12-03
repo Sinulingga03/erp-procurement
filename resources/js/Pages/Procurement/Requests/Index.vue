@@ -1036,7 +1036,12 @@ const openItemEdit = (request, item) => {
 const saveItem = () => {
     if (!editingItem.value) return;
     const { requestId, id, ...rest } = editingItem.value;
-    const payload = { ...rest };
+    const payload = {
+        ...rest,
+        name_raw: typeof rest.name_raw === 'string' ? rest.name_raw.trim() : rest.name_raw,
+        spec: typeof rest.spec === 'string' ? rest.spec.trim() : rest.spec,
+        notes: typeof rest.notes === 'string' ? rest.notes.trim() : rest.notes,
+    };
     if (String(payload.availability).toLowerCase() !== 'indent') {
         payload.lead_time = null;
     } else {
@@ -1801,6 +1806,10 @@ const remarkColumnsOf = (request) => {
     return detail?.remark_columns || request.remark_columns || request.remarkColumns || [];
 };
 const remarkValueOf = (item, column) => {
+    const key = remarkKey(item, column);
+    if (key in remarkDrafts.value) {
+        return remarkDrafts.value[key];
+    }
     const rows = item.remarks || [];
     const hit = column ? rows.find(r => String(r.column_id) === String(column.id)) : rows[0];
     return hit ? (hit.value ?? '') : '';
@@ -2337,9 +2346,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <tr v-else class="bg-[#f0faf6]">
                                                                 <td class="px-3 py-2">{{ it.id ? idx + 1 : '+' }}</td>
                                                                 <td class="px-3 py-2 space-y-1">
-                                                                                                                                <input type="text" v-model.trim="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
-                                                                                                                                <input type="text" v-model.trim="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
-                                                                                                                                <input type="text" v-model.trim="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                                <input type="text" v-model="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                                <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                                <input type="text" v-model="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                             </td>
                                                                 <td class="px-3 py-2">
                                                                     <input type="number" min="1" v-model.number="editingItem.quantity" class="w-20 px-2 py-1 border border-[#e5e4df] rounded text-sm" />
@@ -2649,9 +2658,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         <tr v-if="editingItem && !editingItem.id && editingItem.requestId === req.id" class="bg-[#f0faf6]">
                                                             <td class="px-3 py-2 text-[#0F5C4D] font-medium">+</td>
                                                             <td class="px-3 py-2 space-y-1">
-                                                                                                                            <input type="text" v-model.trim="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
-                                                                                                                            <input type="text" v-model.trim="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
-                                                                                                                            <input type="text" v-model.trim="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            <input type="text" v-model="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            <input type="text" v-model="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                         </td>
                                                             <td class="px-3 py-2">
                                                                 <input type="number" min="1" v-model.number="editingItem.quantity" class="w-20 px-2 py-1 border border-[#e5e4df] rounded text-sm" />
