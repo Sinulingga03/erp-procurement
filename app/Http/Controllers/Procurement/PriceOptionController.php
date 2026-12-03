@@ -6,13 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
+use App\Models\Vendor;
+use App\Services\VendorAutoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PriceOptionController extends Controller
 {
-    public function __construct(private readonly \App\Services\AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly \App\Services\AuditLogger $auditLogger,
+        private readonly VendorAutoService $vendorAutoService
+    ) {}
 
     public function store(Request $request, RequestModel $procurementRequest, RequestItem $item)
     {
@@ -54,10 +59,24 @@ class PriceOptionController extends Controller
                 $isSelected = true;
             }
 
+            $kind = $v['kind'] ?? 'vendor';
+            $vendorId = $v['vendor_id'] ?? null;
+            $label = trim((string) ($v['label'] ?? ''));
+
+            if ($kind === 'vendor') {
+                if (! $vendorId && $label !== '' && $label !== 'Harga manual') {
+                    $resolvedVendor = $this->vendorAutoService->resolveOrCreate($label);
+                    $vendorId = $resolvedVendor->id;
+                    $label = $resolvedVendor->name;
+                } elseif ($vendorId && $label === '') {
+                    $label = (string) (Vendor::whereKey($vendorId)->value('name') ?? '');
+                }
+            }
+
             $createdOption = $item->priceOptions()->create([
-                'kind'               => $v['kind'] ?? 'vendor',
-                'label'               => ($v['label'] ?? null) ?: 'Harga manual',
-                'vendor_id'          => $v['vendor_id'] ?? null,
+                'kind'               => $kind,
+                'label'              => $label !== '' ? $label : 'Harga manual',
+                'vendor_id'          => $vendorId,
                 'brand'              => $v['brand'] ?? null,
                 'availability'       => $v['availability'] ?? null,
                 'lead_time_days'     => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_days'] ?? null) : null,
@@ -81,7 +100,7 @@ class PriceOptionController extends Controller
         );
 
         if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'version' => (int) $procurementRequest->version, 'option' => $createdOption]);
+            return response()->json(['ok' => true, 'version' => (int) $procurementRequest->version, 'option' => $createdOption?->load('vendor:id,name')]);
         }
         return back()->with('success', 'Opsi harga ditambahkan.');
     }
@@ -131,10 +150,11 @@ class PriceOptionController extends Controller
         abort_unless($item && $item->request_id === $procurementRequest->id, 404);
 
         $v = $request->validate([
+            'kind'                => 'sometimes|in:vendor,stock,other',
             'label'               => 'sometimes|nullable|string|max:128',
             'vendor_id'           => 'sometimes|nullable|exists:vendors,id',
             'brand'               => 'sometimes|nullable|string|max:128',
-            'availability'          => 'sometimes|nullable|string|in:ready,indent',
+            'availability'        => 'sometimes|nullable|string|in:ready,indent',
             'lead_time_days'      => 'sometimes|nullable|integer|min:0|max:3650',
             'cost_price'          => 'sometimes|required|numeric|min:0',
             'price_includes_tax'  => 'sometimes|boolean',
@@ -145,12 +165,34 @@ class PriceOptionController extends Controller
 
         $version = (int) $v['version'];
         unset($v['version']);
-        $old = $option->only(['label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']);
+        $old = $option->only(['kind','label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']);
 
-        DB::transaction(function () use ($procurementRequest, $option, $v, $version) {
+        DB::transaction(function () use ($procurementRequest, $option, &$v, $version) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
             if ((int) $locked->version !== $version) {
                 throw ValidationException::withMessages(['version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.']);
+            }
+
+            $effectiveKind = $v['kind'] ?? $option->kind;
+            if ($effectiveKind !== 'vendor') {
+                $v['vendor_id'] = null;
+            } elseif (array_key_exists('vendor_id', $v) && empty($v['vendor_id'])) {
+                $rawLabel = trim((string) ($v['label'] ?? ''));
+                if ($rawLabel !== '' && $rawLabel !== 'Harga manual') {
+                    $resolvedVendor = $this->vendorAutoService->resolveOrCreate($rawLabel);
+                    $v['vendor_id'] = $resolvedVendor->id;
+                    $v['label'] = $resolvedVendor->name;
+                }
+            }
+
+            if (array_key_exists('label', $v)) {
+                $trimmedLabel = trim((string) ($v['label'] ?? ''));
+                $v['label'] = $trimmedLabel !== '' ? $trimmedLabel : 'Harga manual';
+            }
+
+            $effectiveAvailability = $v['availability'] ?? $option->availability;
+            if ($effectiveAvailability !== 'indent') {
+                $v['lead_time_days'] = null;
             }
 
             $option->update($v);
@@ -163,7 +205,7 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.updated', $procurementRequest, $option,
             $old,
-            $option->fresh()->only(['label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']),
+            $option->fresh()->only(['kind','label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']),
             null
         );
 
@@ -171,7 +213,7 @@ class PriceOptionController extends Controller
             return response()->json([
                 'ok' => true,
                 'version' => (int) $procurementRequest->version,
-                'option' => $option->fresh(),
+                'option' => $option->fresh('vendor:id,name'),
             ]);
         }
 

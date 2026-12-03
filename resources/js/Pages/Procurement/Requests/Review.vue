@@ -368,15 +368,14 @@ const errors = computed(() => page.props.errors || {});
                 </div>
 
                 <div class="overflow-x-auto">
-                    <table class="w-full text-xs min-w-[850px]">
+                    <table class="w-full text-xs min-w-[760px]">
                         <thead>
                             <tr class="border-b border-[#e5e4df] bg-[#faf9f5]">
                                 <th class="px-3 py-2 text-left w-12 font-semibold text-[#6b6a68]">No</th>
                                 <th class="px-3 py-2 text-left font-semibold text-[#6b6a68]">Teks Item Asli PDF / Nama</th>
-                                <th class="px-3 py-2 text-left w-48 font-semibold text-[#6b6a68]">Hubungkan Master</th>
                                 <th class="px-3 py-2 text-right w-24 font-semibold text-[#6b6a68]">Qty</th>
                                 <th class="px-3 py-2 text-left w-28 font-semibold text-[#6b6a68]">Satuan</th>
-                                <th class="px-3 py-2 text-left w-48 font-semibold text-[#6b6a68]">Spesifikasi / Spec</th>
+                                <th class="px-3 py-2 text-left w-56 font-semibold text-[#6b6a68]">Spesifikasi / Remark</th>
                                 <th class="px-3 py-2 text-center w-12 font-semibold text-[#6b6a68]">Hapus</th>
                             </tr>
                         </thead>
@@ -387,23 +386,20 @@ const errors = computed(() => page.props.errors || {});
                                     <textarea rows="2" v-model="it.name_raw" class="w-full px-2 py-1 border border-[#e5e4df] rounded text-xs focus:ring-[#0F5C4D] focus:border-[#0F5C4D]" placeholder="Nama item barang..."></textarea>
                                 </td>
                                 <td class="px-3 py-2">
-                                    <SelectInput v-model="it.item_id" :options="masterItemOpts" @change="onMasterItemChange(it)" class="w-full text-xs" />
-                                </td>
-                                <td class="px-3 py-2">
                                     <TextInput type="number" step="any" v-model.number="it.quantity" class="w-full text-right text-xs" />
                                 </td>
                                 <td class="px-3 py-2">
                                     <SelectInput v-model="it.unit_id" :options="unitOpts" class="w-full text-xs" />
                                 </td>
                                 <td class="px-3 py-2">
-                                    <textarea rows="2" v-model="it.spec" class="w-full px-2 py-1 border border-[#e5e4df] rounded text-xs focus:ring-[#0F5C4D] focus:border-[#0F5C4D]" placeholder="Spesifikasi..."></textarea>
+                                    <textarea rows="2" v-model="it.spec" class="w-full px-2 py-1 border border-[#e5e4df] rounded text-xs focus:ring-[#0F5C4D] focus:border-[#0F5C4D]" placeholder="Spesifikasi / remark..."></textarea>
                                 </td>
                                 <td class="px-3 py-2 text-center pt-2.5">
                                     <button type="button" @click="removeItemRow(idx)" class="text-gray-400 hover:text-red-600 font-bold text-sm">×</button>
                                 </td>
                             </tr>
                             <tr v-if="reviewItems.length === 0">
-                                <td colspan="7" class="px-3 py-6 text-center text-[#6b6a68]">
+                                <td colspan="6" class="px-3 py-6 text-center text-[#6b6a68]">
                                     Belum ada baris item. Silakan klik "+ Tambah Baris Item".
                                 </td>
                             </tr>

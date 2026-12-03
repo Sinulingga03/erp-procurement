@@ -455,6 +455,185 @@ class RequestController extends Controller
         return response()->json(['data' => $items]);
     }
 
+    /** Pencarian vendor master (dasar autocomplete & anti-typo). */
+    public function searchVendors(Request $httpRequest)
+    {
+        $q = trim((string) $httpRequest->get('q', ''));
+        $normalizedQ = preg_replace('/\s+/', ' ', str_replace(['.', ','], ' ', mb_strtolower($q))) ?? '';
+        $tokens = array_values(array_filter(explode(' ', trim($normalizedQ)), fn (string $t) => $t !== ''));
+
+        $vendors = Vendor::where('is_active', true)
+            ->when($q !== '', function ($query) use ($q, $tokens) {
+                $query->where(function ($sub) use ($q, $tokens) {
+                    $sub->where('name', 'like', "%{$q}%")
+                        ->orWhere('code', 'like', "%{$q}%");
+                    if (! empty($tokens)) {
+                        $sub->orWhere(function ($tokenQuery) use ($tokens) {
+                            foreach ($tokens as $token) {
+                                $tokenQuery->whereRaw('LOWER(name) LIKE ?', ["%{$token}%"]);
+                            }
+                        });
+                    }
+                });
+            })
+            ->orderBy('name')
+            ->limit(min(max((int) $httpRequest->get('limit', 20), 1), 50))
+            ->get(['id', 'name', 'code']);
+
+        return response()->json(['data' => $vendors]);
+    }
+
+    /** Saran harga dari opsi yang pernah di-approve atau dari PIC lain untuk item yang sama. */
+    public function priceSuggestions(Request $httpRequest)
+    {
+        $itemId = $httpRequest->filled('item_id') ? (int) $httpRequest->get('item_id') : null;
+        $rawName = trim((string) $httpRequest->get('name_raw', ''));
+        $excludeRequestId = $httpRequest->filled('exclude_request_id') ? (int) $httpRequest->get('exclude_request_id') : null;
+        $limit = min(max((int) $httpRequest->get('limit', 8), 1), 20);
+
+        $normalize = static function (string $val): string {
+            $s = mb_strtolower(trim($val));
+            $s = preg_replace('/\s+/', ' ', $s) ?? $s;
+
+            return trim($s);
+        };
+
+        $normalizedName = $rawName !== '' ? $normalize($rawName) : '';
+        if (! $itemId && $normalizedName === '') {
+            return response()->json(['data' => []]);
+        }
+
+        $words = array_values(array_filter(
+            explode(' ', $normalizedName),
+            fn (string $w) => mb_strlen($w) >= 3
+        ));
+        usort($words, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
+        $anchorWord = $words[0] ?? null;
+
+        $candidates = \App\Models\PriceOption::query()
+            ->whereHas('requestItem', function ($q) use ($itemId, $normalizedName, $anchorWord, $excludeRequestId) {
+                $q->whereHas('request', function ($rq) use ($excludeRequestId) {
+                    $rq->whereNull('deleted_at')
+                        ->where('extraction_status', '!=', 'cancelled');
+                    if ($excludeRequestId) {
+                        $rq->where('id', '!=', $excludeRequestId);
+                    }
+                });
+
+                $q->where(function ($matchQ) use ($itemId, $normalizedName, $anchorWord) {
+                    if ($itemId) {
+                        $matchQ->where('item_id', $itemId);
+                    }
+                    if ($normalizedName !== '') {
+                        $method = $itemId ? 'orWhereRaw' : 'whereRaw';
+                        if ($anchorWord !== null) {
+                            $matchQ->{$method}('LOWER(name_raw) LIKE ?', ['%' . $anchorWord . '%']);
+                        } else {
+                            $matchQ->{$method}('LOWER(TRIM(name_raw)) = ?', [$normalizedName]);
+                        }
+                    }
+                });
+            })
+            ->with([
+                'vendor:id,name',
+                'taxRate:id,name,rate',
+                'requestItem:id,request_id,item_id,name_raw',
+                'requestItem.item:id,name',
+                'requestItem.remarks:id,request_item_id,column_id,value,print_on_quotation',
+                'requestItem.remarks.column:id,label,print_on_quotation',
+                'requestItem.request:id,request_number,request_date,extraction_status,pic_id',
+                'requestItem.request.pic:id,name',
+            ])
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+
+        $currentUserId = $httpRequest->user()?->id;
+        $approvedStatuses = ['approved', 'sent', 'complete'];
+
+        $ranked = [];
+        foreach ($candidates as $opt) {
+            $reqItem = $opt->requestItem;
+            $req = $reqItem?->request;
+            if (! $reqItem || ! $req) {
+                continue;
+            }
+
+            // Pastikan kecocokan item_id atau name_raw ternormalisasi
+            $matchesItem = $itemId && (int) $reqItem->item_id === $itemId;
+            $matchesName = $normalizedName !== '' && $normalize((string) $reqItem->name_raw) === $normalizedName;
+            if (! $matchesItem && ! $matchesName) {
+                continue;
+            }
+
+            $isApproved = $opt->is_selected && in_array($req->extraction_status, $approvedStatuses, true);
+            $isOtherPic = $currentUserId !== null && (int) $req->pic_id !== (int) $currentUserId;
+            $priority = $isApproved ? 1 : ($isOtherPic ? 2 : 3);
+
+            $vendorName = $opt->vendor?->name ?: $opt->label;
+            $itemName = $reqItem->item?->name ?: $reqItem->name_raw;
+            $printedRemark = collect($reqItem->remarks)
+                ->filter(fn ($r) => (bool) $r->print_on_quotation && (bool) $r->column?->print_on_quotation)
+                ->map(fn ($r) => trim((string) $r->value))
+                ->filter(fn (string $val) => $val !== '')
+                ->implode(' | ');
+
+            $dedupeKey = implode('|', [
+                mb_strtolower(trim((string) $vendorName)),
+                (string) ((float) $opt->cost_price),
+                mb_strtolower(trim((string) ($opt->brand ?? ''))),
+            ]);
+
+            $ranked[] = [
+                'priority' => $priority,
+                'dedupe' => $dedupeKey,
+                'id' => $opt->id,
+                'kind' => $opt->kind ?? 'vendor',
+                'vendor_id' => $opt->vendor_id,
+                'vendor_name' => $vendorName,
+                'item_name' => $itemName,
+                'printed_remark' => $printedRemark !== '' ? $printedRemark : null,
+                'label' => $opt->label,
+                'brand' => $opt->brand,
+                'cost_price' => (float) $opt->cost_price,
+                'price_includes_tax' => (bool) $opt->price_includes_tax,
+                'tax_rate_id' => $opt->tax_rate_id,
+                'tax_rate_name' => $opt->taxRate?->name,
+                'availability' => $opt->availability ?: 'ready',
+                'lead_time_days' => $opt->lead_time_days,
+                'is_approved' => $isApproved,
+                'is_other_pic' => $isOtherPic,
+                'pic_name' => $req->pic?->name,
+                'request_number' => $req->request_number,
+                'request_date' => $req->request_date?->format('Y-m-d'),
+            ];
+        }
+
+        usort($ranked, function (array $a, array $b) {
+            if ($a['priority'] !== $b['priority']) {
+                return $a['priority'] <=> $b['priority'];
+            }
+
+            return $b['id'] <=> $a['id'];
+        });
+
+        $unique = [];
+        $seen = [];
+        foreach ($ranked as $row) {
+            if (isset($seen[$row['dedupe']])) {
+                continue;
+            }
+            $seen[$row['dedupe']] = true;
+            unset($row['priority'], $row['dedupe']);
+            $unique[] = $row;
+            if (count($unique) >= $limit) {
+                break;
+            }
+        }
+
+        return response()->json(['data' => $unique]);
+    }
+
     public function store(Request $request)
     {
         $this->authorize('create', RequestModel::class);

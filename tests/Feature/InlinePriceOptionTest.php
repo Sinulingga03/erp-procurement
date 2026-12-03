@@ -117,4 +117,55 @@ class InlinePriceOptionTest extends TestCase
         $option->refresh();
         $this->assertSame('25000.50', (string) $option->cost_price);
     }
+
+    #[Test]
+    public function inline_update_full_source_option_including_kind_succeeds(): void
+    {
+        $user = $this->user();
+        [$request, $item] = $this->requestWithItem($user);
+
+        $option = $item->priceOptions()->create([
+            'kind'               => 'vendor',
+            'label'              => 'Vendor Lama',
+            'brand'              => 'Yanmar',
+            'availability'       => 'indent',
+            'lead_time_days'     => 14,
+            'cost_price'         => 50000,
+            'price_includes_tax' => false,
+            'is_selected'        => false,
+        ]);
+
+        $payload = [
+            'kind'               => 'stock',
+            'label'              => 'Stok Gudang Surabaya',
+            'vendor_id'          => null,
+            'brand'              => 'CAT',
+            'availability'       => 'ready',
+            'lead_time_days'     => null,
+            'cost_price'         => 45000,
+            'price_includes_tax' => true,
+            'note'               => 'Siap kirim',
+            'version'            => $request->version,
+        ];
+
+        $this->actingAs($user)
+            ->withHeaders([
+                'Accept' => 'application/json',
+                'X-Requested-With' => 'XMLHttpRequest',
+            ])
+            ->patch("/requests/{$request->id}/price-options/{$option->id}", $payload)
+            ->assertStatus(200)
+            ->assertJsonPath('ok', true);
+
+        $option->refresh();
+        $this->assertSame('stock', $option->kind);
+        $this->assertSame('Stok Gudang Surabaya', $option->label);
+        $this->assertNull($option->vendor_id);
+        $this->assertSame('CAT', $option->brand);
+        $this->assertSame('ready', $option->availability);
+        $this->assertNull($option->lead_time_days);
+        $this->assertSame('45000.00', (string) $option->cost_price);
+        $this->assertTrue($option->price_includes_tax);
+        $this->assertSame('Siap kirim', $option->note);
+    }
 }

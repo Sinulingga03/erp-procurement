@@ -105,6 +105,8 @@ Route::middleware('auth')->group(function () {
     Route::post('requests/{request}/confirm-extraction', [RequestExtractionController::class, 'confirm'])->name('requests.confirm-extraction');
     Route::get('requests/master-data', [RequestController::class, 'masterData'])->name('requests.master-data')->middleware($staff);
     Route::get('requests/search-items', [RequestController::class, 'searchItems'])->name('requests.search-items')->middleware($staff);
+    Route::get('requests/search-vendors', [RequestController::class, 'searchVendors'])->name('requests.search-vendors')->middleware($staff);
+    Route::get('requests/price-suggestions', [RequestController::class, 'priceSuggestions'])->name('requests.price-suggestions')->middleware($staff);
     Route::resource('requests', RequestController::class);
     Route::get('requests/{request}/detail', [RequestController::class, 'detail'])->name('requests.detail');
     Route::patch('requests/{request}/header', [RequestController::class, 'updateHeader'])->name('requests.header.update');

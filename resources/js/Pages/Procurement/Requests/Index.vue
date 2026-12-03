@@ -12,6 +12,7 @@ import Modal from '@/Components/Modal.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
+import VendorAutocomplete from '@/Components/VendorAutocomplete.vue';
 
 const props = defineProps({
     items: Object,
@@ -255,6 +256,19 @@ const priceOptionForm = ref({
 const pendingPriceOptionItem = ref(null);
 const deletingPriceOptionData = ref(null);
 const showDeletePriceOptionModal = ref(false);
+const editingPriceOptionId = ref(null);
+const editingPriceOptionForm = ref({
+    kind: 'vendor',
+    label: '',
+    vendor_id: null,
+    brand: '',
+    availability: 'ready',
+    lead_time_days: null,
+    cost_price: '',
+    price_includes_tax: false,
+    tax_rate_id: null,
+    note: '',
+});
 
 // Modal states for Upload PDF PR
 const showUploadPdfModal = ref(false);
@@ -679,9 +693,18 @@ const detailLoading = (request) => !!loadingDetails.value[request.id];
 
 const inlineItemEdit = ref(null);
 const inlineItemDraft = ref('');
+const inlineItemVendorId = ref(null);
 const inlineItemSaving = ref(false);
 // vendor sementara untuk item yang belum punya price_option
 const pendingVendors = ref({});
+
+const syncVendorMaster = (vendor) => {
+    if (!vendor?.id || !vendor?.name) return;
+    if (!masterData.value.vendors.some(v => String(v.id) === String(vendor.id))) {
+        masterData.value.vendors = [...masterData.value.vendors, { id: vendor.id, name: vendor.name }]
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }
+};
 
 const vendorNameOf = (item) => {
     const opt = selectedPrice(item);
@@ -709,27 +732,31 @@ const startInlineItemEdit = async (request, item, field) => {
                     : field === 'lead_time'
                         ? String(selectedLeadTime(item) ?? '')
                         : String(item[field] ?? '');
+    if (field === 'vendor_id') {
+        inlineItemVendorId.value = selectedPrice(item)?.vendor_id ?? pendingVendors.value[item.id]?.id ?? null;
+    }
     // auto-focus the editor when it appears
     await nextTick();
     const el = Array.from(document.querySelectorAll('.inline-item-editor')).find(n => n.offsetParent !== null);
-    el?.focus();
-    el?.select?.();
+    const focusTarget = el?.matches?.('input,select,textarea') ? el : el?.querySelector?.('input,select,textarea');
+    focusTarget?.focus();
+    focusTarget?.select?.();
 };
 
-const cancelInlineItemEdit = () => { inlineItemEdit.value = null; inlineItemDraft.value = ''; };
+const cancelInlineItemEdit = () => { inlineItemEdit.value = null; inlineItemDraft.value = ''; inlineItemVendorId.value = null; };
 
 const saveInlineItemEdit = async (request, item, overrideValue) => {
     if (!inlineItemEdit.value || inlineItemSaving.value) return;
     const { field } = inlineItemEdit.value;
     const value = overrideValue !== undefined && overrideValue !== null ? overrideValue : inlineItemDraft.value;
     if (field === 'vendor_id') {
-        const text = String(value ?? '').trim();
+        const picked = (overrideValue && typeof overrideValue === 'object') ? overrideValue : null;
+        const text = String(picked ? picked.name : (overrideValue !== undefined && overrideValue !== null ? overrideValue : inlineItemDraft.value) ?? '').trim();
         if (!text) { cancelInlineItemEdit(); return; }
-        // Cek apakah cocok dengan master vendor (nama persis atau id)
-        const matchedVendor = vendors.value.find(
-            v => v.name.toLowerCase() === text.toLowerCase() || String(v.id) === text
-        ) || null;
-        const vendorId = matchedVendor ? matchedVendor.id : null;
+        const matchedVendor = picked?.id
+            ? { id: picked.id, name: picked.name }
+            : (vendors.value.find(v => v.name.toLowerCase() === text.toLowerCase() || String(v.id) === text) || null);
+        const vendorId = matchedVendor ? matchedVendor.id : (inlineItemVendorId.value || null);
         const vendorLabel = matchedVendor ? matchedVendor.name : text;
 
         const option = selectedPrice(item);
@@ -746,9 +773,11 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
                 route('requests.price-options.update', [request.id, option.id]),
                 { vendor_id: vendorId, label: vendorLabel, version: versionOf(request) },
             );
-            option.vendor_id = vendorId;
-            option.vendor = matchedVendor ? { id: matchedVendor.id, name: matchedVendor.name } : null;
-            option.label = vendorLabel;
+            const savedOpt = result.option || {};
+            option.vendor_id = savedOpt.vendor_id ?? vendorId;
+            option.vendor = savedOpt.vendor ?? (matchedVendor ? { id: matchedVendor.id, name: matchedVendor.name } : null);
+            option.label = savedOpt.label ?? vendorLabel;
+            if (savedOpt.vendor) syncVendorMaster(savedOpt.vendor);
             applyVersion(request, result.version);
             versionErrors.value.item = '';
             cancelInlineItemEdit();
@@ -793,10 +822,13 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
                     const options = priceOptionsOf(item);
                     const newOpt = result.option;
                     newOpt.is_selected = true;
+                    if (newOpt.vendor) {
+                        syncVendorMaster(newOpt.vendor);
+                    }
                     if (pending) {
-                        newOpt.vendor_id = pending.id;
-                        newOpt.vendor = { id: pending.id, name: pending.name };
-                        newOpt.label = pending.name;
+                        newOpt.vendor_id = newOpt.vendor_id ?? pending.id;
+                        newOpt.vendor = newOpt.vendor ?? (pending.id ? { id: pending.id, name: pending.name } : null);
+                        newOpt.label = newOpt.label ?? pending.name;
                         delete pendingVendors.value[item.id];
                     }
                     options.unshift(newOpt);
@@ -1336,6 +1368,49 @@ const defaultTaxId = () => {
     return zero ? zero.id : ((props.taxRates || [])[0]?.id ?? '');
 };
 
+const priceSuggestions = ref([]);
+const priceSuggestionsLoading = ref(false);
+
+const loadPriceSuggestions = async (request, item) => {
+    priceSuggestions.value = [];
+    const nameRaw = String(item.item?.name || item.name_raw || '').trim();
+    if (!item.item_id && !nameRaw) return;
+    priceSuggestionsLoading.value = true;
+    try {
+        const url = route('requests.price-suggestions', {
+            item_id: item.item_id || '',
+            name_raw: nameRaw,
+            exclude_request_id: request.id,
+        });
+        const res = await fetch(url, {
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        priceSuggestions.value = Array.isArray(json.data) ? json.data : [];
+    } catch (_) {
+        priceSuggestions.value = [];
+    } finally {
+        priceSuggestionsLoading.value = false;
+    }
+};
+
+const applyPriceSuggestion = (s) => {
+    priceOptionForm.value.kind = s.kind || 'vendor';
+    priceOptionForm.value.vendor_id = s.vendor_id || null;
+    priceOptionForm.value.label = s.vendor_name || s.label || '';
+    priceOptionForm.value.brand = s.brand || '';
+    priceOptionForm.value.cost_price = s.cost_price ?? '';
+    priceOptionForm.value.price_includes_tax = Boolean(s.price_includes_tax);
+    priceOptionForm.value.tax_rate_id = s.tax_rate_id || defaultTaxId();
+    priceOptionForm.value.availability = s.availability || 'ready';
+    priceOptionForm.value.lead_time_days = s.availability === 'indent' ? (s.lead_time_days ?? null) : null;
+};
+
 const openAddPriceOption = (request, item) => {
     pendingPriceOptionItem.value = { request, item };
     priceOptionForm.value = {
@@ -1354,6 +1429,7 @@ const openAddPriceOption = (request, item) => {
     };
     versionErrors.value.priceOption = '';
     showPriceOptionModal.value = true;
+    loadPriceSuggestions(request, item);
 };
 
 const onVendorSelect = (vendorId) => {
@@ -1485,6 +1561,9 @@ const submitPriceOption = async () => {
             version: versionOf(target),
         });
         applyVersion(target, data.version);
+        if (data.option?.vendor) {
+            syncVendorMaster(data.option.vendor);
+        }
         if (form.attachment && data.option?.id) {
             try {
                 await uploadPriceOptionAttachment(requestId, data.option.id, form.attachment);
@@ -1536,6 +1615,78 @@ const selectPriceOption = async (request, option) => {
             if (p) o.is_selected = p.is_selected;
         });
         setPriceErr(request, e.message);
+    } finally {
+        setPriceBusy(request, false);
+    }
+};
+
+const inlinePriceOptionBreakdown = computed(() => {
+    const tax = (props.taxRates || []).find(t => String(t.id) === String(editingPriceOptionForm.value.tax_rate_id)) || null;
+    return priceBreakdown(editingPriceOptionForm.value.cost_price, tax, !!editingPriceOptionForm.value.price_includes_tax);
+});
+
+const startInlinePriceOptionEdit = (request, opt) => {
+    if (!request?.can?.update || isPriceBusy(request)) return;
+    setPriceErr(request, '');
+    editingPriceOptionId.value = opt.id;
+    editingPriceOptionForm.value = {
+        kind: opt.kind || 'vendor',
+        label: opt.label || opt.vendor?.name || '',
+        vendor_id: opt.vendor_id || null,
+        brand: opt.brand || '',
+        availability: opt.availability || 'ready',
+        lead_time_days: opt.availability === 'indent' ? (opt.lead_time_days ?? null) : null,
+        cost_price: opt.cost_price ?? '',
+        price_includes_tax: Boolean(opt.price_includes_tax),
+        tax_rate_id: opt.tax_rate_id || null,
+        note: opt.note || '',
+    };
+};
+
+const cancelInlinePriceOptionEdit = () => {
+    editingPriceOptionId.value = null;
+};
+
+const saveInlinePriceOptionEdit = async (request, opt) => {
+    if (isPriceBusy(request)) return;
+    const form = editingPriceOptionForm.value;
+    const label = String(form.label ?? '').trim();
+    const cost = form.cost_price;
+    if (!label || cost === '' || !Number.isFinite(Number(cost)) || Number(cost) < 0) {
+        setPriceErr(request, 'Nama sumber dan harga pokok wajib diisi angka valid.');
+        return;
+    }
+
+    setPriceBusy(request, true);
+    setPriceErr(request, '');
+    try {
+        const data = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, opt.id]), {
+            kind: form.kind || 'vendor',
+            label,
+            vendor_id: (form.kind || 'vendor') === 'vendor' ? (form.vendor_id ? Number(form.vendor_id) : null) : null,
+            brand: String(form.brand ?? '').trim() || null,
+            availability: form.availability || 'ready',
+            lead_time_days: form.availability === 'indent' && form.lead_time_days !== null && form.lead_time_days !== ''
+                ? Number(form.lead_time_days)
+                : null,
+            cost_price: parseFloat(cost),
+            price_includes_tax: Boolean(form.price_includes_tax),
+            tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
+            note: String(form.note ?? '').trim() || null,
+            version: versionOf(request),
+        });
+        applyVersion(request, data.version);
+        if (data.option?.vendor) {
+            syncVendorMaster(data.option.vendor);
+        }
+        editingPriceOptionId.value = null;
+        await refreshDetail(request.id, { silent: true });
+    } catch (e) {
+        setPriceErr(request, e.message);
+        if (e.isVersionConflict) {
+            await refreshRow(request.id);
+            setPriceErr(request, 'Data sudah disinkronkan ulang. Silakan periksa kembali lalu coba simpan.');
+        }
     } finally {
         setPriceBusy(request, false);
     }
@@ -2073,9 +2224,6 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                             </div>
 
                                             <div class="overflow-x-auto">
-                                                <datalist id="vendor-datalist">
-                                                    <option v-for="v in vendors" :key="v.id" :value="v.name" />
-                                                </datalist>
                                                 <table class="w-full text-sm min-w-[880px]">
                                                     <thead>
                                                         <tr class="border-b border-[#e5e4df] bg-white">
@@ -2156,20 +2304,19 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         </template>
                                                                     </div>
                                                                 </td>
-                                                                <!-- Vendor: antara Satuan dan Harga Terpilih; bisa pilih master atau ketik manual -->
+                                                                <!-- Vendor: antara Satuan dan Harga Terpilih; autocomplete server + auto-simpan vendor baru -->
                                                                 <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
-                                                                    <input
+                                                                    <VendorAutocomplete
                                                                         v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'vendor_id'"
                                                                         v-model="inlineItemDraft"
-                                                                        list="vendor-datalist"
-                                                                        type="text"
-                                                                        maxlength="128"
+                                                                        v-model:vendorId="inlineItemVendorId"
+                                                                        :commit-on-blur="true"
                                                                         placeholder="Pilih / ketik vendor"
-                                                                        class="inline-item-editor w-44 px-2 py-1 border border-[#0F5C4D] rounded text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]/30"
-                                                                        @keydown="inlineItemKeydown($event, req, it)"
-                                                                        @blur="saveInlineItemEdit(req, it)"
+                                                                        input-class="inline-item-editor w-48 px-2 py-1 border border-[#0F5C4D] rounded text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]/30"
+                                                                        @commit="saveInlineItemEdit(req, it, $event)"
+                                                                        @cancel="cancelInlineItemEdit"
                                                                     />
-                                                                    <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit vendor (pilih master atau ketik manual)" @click.stop="startInlineItemEdit(req, it, 'vendor_id')">{{ vendorNameOf(it) || '-' }}</button>
+                                                                    <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit vendor (cari master atau ketik baru)" @click.stop="startInlineItemEdit(req, it, 'vendor_id')">{{ vendorNameOf(it) || '-' }}</button>
                                                                 </td>
                                                                 <td class="px-3 py-2 text-right" @click.stop>
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
@@ -2310,53 +2457,184 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                             </div>
 
                                                                             <div v-if="priceOptionsOf(it).length" class="space-y-1.5">
-                                                                                <label
+                                                                                <div
                                                                                     v-for="opt in priceOptionsOf(it)"
                                                                                     :key="opt.id"
-                                                                                    class="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white rounded-lg border border-[#e5e4df] transition"
+                                                                                    class="rounded-lg border transition"
+                                                                                    :class="editingPriceOptionId === opt.id ? 'border-[#0F5C4D] bg-[#f7fbf9] p-3' : 'flex items-center gap-3 px-3 py-2 border-[#e5e4df] hover:bg-white'"
                                                                                 >
-                                                                                    <input
-                                                                                        type="radio"
-                                                                                        :name="'opt-' + it.id"
-                                                                                        :checked="!!opt.is_selected"
-                                                                                        :disabled="!req.can?.update"
-                                                                                        @change="selectPriceOption(req, opt)"
-                                                                                        class="text-[#0F5C4D] focus:ring-[#0F5C4D] disabled:opacity-60"
-                                                                                    />
-                                                                                    <div class="flex-1 min-w-0">
-                                                                                        <div class="text-sm font-medium text-[#1f1e1d] break-words">{{ opt.label || (opt.kind === 'vendor' ? 'Vendor' : 'Stok') }}</div>
-                                                                                        <div class="text-xs text-[#6b6a68]">{{ opt.kind === 'vendor' ? 'Vendor' : 'Stock' }}<span v-if="opt.vendor?.name"> · {{ opt.vendor.name }}</span></div>
-                                                                                        <div v-if="opt.brand" class="mt-1 inline-flex items-center gap-1 rounded bg-[#f0faf6] px-2 py-0.5 text-xs text-[#0F5C4D]"><span class="font-semibold">Merek:</span> {{ opt.brand }}</div>
-                                                                                        <div v-if="opt.note" class="mt-1 text-xs text-[#6b6a68] whitespace-pre-line">{{ opt.note }}</div>
-                                                                                        <div v-if="(opt.attachments || []).length" class="mt-2 space-y-1">
-                                                                                            <div v-for="att in opt.attachments" :key="att.id" class="flex items-center gap-2 rounded border border-[#e5e4df] bg-white px-2 py-1">
-                                                                                                <a v-if="att.is_image" :href="att.url" target="_blank" rel="noopener" class="shrink-0">
-                                                                                                    <img :src="att.url" :alt="att.name" class="h-10 w-10 rounded object-cover border border-[#e5e4df]" />
-                                                                                                </a>
-                                                                                                <span v-else class="shrink-0 inline-flex h-10 w-10 items-center justify-center rounded bg-[#f0faf6] text-[10px] font-bold uppercase text-[#0F5C4D]">{{ att.extension }}</span>
-                                                                                                <div class="min-w-0 flex-1">
-                                                                                                    <a :href="att.url" target="_blank" rel="noopener" class="block truncate text-xs font-medium text-[#0F5C4D] hover:underline">{{ att.name }}</a>
-                                                                                                    <div class="text-[10px] text-[#6b6a68]">{{ (att.size / 1024 / 1024).toFixed(2) }} MB · {{ att.is_image ? 'Klik untuk lihat' : 'Klik untuk unduh' }}</div>
+                                                                                    <template v-if="editingPriceOptionId === opt.id">
+                                                                                        <div class="space-y-2.5" @click.stop @keydown.esc.stop="cancelInlinePriceOptionEdit">
+                                                                                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                                                                                <div class="sm:col-span-3">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Jenis Sumber</label>
+                                                                                                    <SelectInput v-model="editingPriceOptionForm.kind" :options="kindOpts" class="w-full text-xs" />
                                                                                                 </div>
-                                                                                                <button v-if="req.can?.update" type="button" @click.stop.prevent="deletePriceOptionAttachment(req, opt, att)" class="shrink-0 text-xs text-red-500 hover:text-red-700">Hapus</button>
+                                                                                                <div class="sm:col-span-5">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">{{ editingPriceOptionForm.kind === 'vendor' ? 'Nama Vendor *' : 'Label / Nama Sumber *' }}</label>
+                                                                                                    <VendorAutocomplete
+                                                                                                        v-if="editingPriceOptionForm.kind === 'vendor'"
+                                                                                                        v-model="editingPriceOptionForm.label"
+                                                                                                        v-model:vendorId="editingPriceOptionForm.vendor_id"
+                                                                                                        placeholder="Ketik nama vendor..."
+                                                                                                        input-class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                    />
+                                                                                                    <input
+                                                                                                        v-else
+                                                                                                        v-model="editingPriceOptionForm.label"
+                                                                                                        type="text"
+                                                                                                        maxlength="128"
+                                                                                                        placeholder="Contoh: Stok Gudang..."
+                                                                                                        class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                    />
+                                                                                                </div>
+                                                                                                <div class="sm:col-span-4">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Merek / Brand</label>
+                                                                                                    <input
+                                                                                                        v-model="editingPriceOptionForm.brand"
+                                                                                                        type="text"
+                                                                                                        maxlength="128"
+                                                                                                        placeholder="Opsional"
+                                                                                                        class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                    />
+                                                                                                </div>
+                                                                                            </div>
+
+                                                                                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                                                                                <div class="sm:col-span-4">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Harga Pokok (Rp) *</label>
+                                                                                                    <input
+                                                                                                        v-model="editingPriceOptionForm.cost_price"
+                                                                                                        type="number"
+                                                                                                        min="0"
+                                                                                                        step="any"
+                                                                                                        placeholder="0"
+                                                                                                        class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs font-mono bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                        @keydown.enter.prevent="saveInlinePriceOptionEdit(req, opt)"
+                                                                                                    />
+                                                                                                </div>
+                                                                                                <div class="sm:col-span-4">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Pajak</label>
+                                                                                                    <SelectInput v-model="editingPriceOptionForm.tax_rate_id" :options="taxOptions" placeholder="Tanpa Pajak" class="w-full text-xs" />
+                                                                                                </div>
+                                                                                                <div class="sm:col-span-4">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Ketersediaan</label>
+                                                                                                    <div class="flex items-center gap-1.5">
+                                                                                                        <SelectInput
+                                                                                                            v-model="editingPriceOptionForm.availability"
+                                                                                                            :options="[
+                                                                                                                { value: 'ready', label: 'Ready' },
+                                                                                                                { value: 'indent', label: 'Indent' },
+                                                                                                            ]"
+                                                                                                            class="flex-1 text-xs"
+                                                                                                        />
+                                                                                                        <template v-if="editingPriceOptionForm.availability === 'indent'">
+                                                                                                            <input
+                                                                                                                v-model.number="editingPriceOptionForm.lead_time_days"
+                                                                                                                type="number"
+                                                                                                                min="0"
+                                                                                                                max="3650"
+                                                                                                                placeholder="30"
+                                                                                                                class="w-16 px-2 py-1.5 border border-[#e5e4df] rounded text-xs bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                            />
+                                                                                                            <span class="text-[11px] text-[#6b6a68] shrink-0">hari</span>
+                                                                                                        </template>
+                                                                                                    </div>
+                                                                                                </div>
+                                                                                            </div>
+
+                                                                                            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                                                                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                                                                                                    <input
+                                                                                                        type="checkbox"
+                                                                                                        v-model="editingPriceOptionForm.price_includes_tax"
+                                                                                                        class="rounded border-[#e5e4df] text-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                    />
+                                                                                                    <span class="text-[#1f1e1d]">Harga sudah termasuk pajak</span>
+                                                                                                </label>
+                                                                                                <div class="text-[11px] text-[#6b6a68] font-mono">
+                                                                                                    DPP {{ formatCurrency(inlinePriceOptionBreakdown.dpp) }} · Pajak {{ formatCurrency(inlinePriceOptionBreakdown.tax) }} · <span class="font-semibold text-[#0F5C4D]">Total {{ formatCurrency(inlinePriceOptionBreakdown.total) }}</span>
+                                                                                                </div>
+                                                                                            </div>
+
+                                                                                            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                                                                                <input
+                                                                                                    v-model="editingPriceOptionForm.note"
+                                                                                                    type="text"
+                                                                                                    maxlength="500"
+                                                                                                    placeholder="Catatan tambahan (opsional)"
+                                                                                                    class="flex-1 px-2 py-1.5 border border-[#e5e4df] rounded text-xs bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                    @keydown.enter.prevent="saveInlinePriceOptionEdit(req, opt)"
+                                                                                                />
+                                                                                                <div class="flex items-center justify-end gap-2 shrink-0">
+                                                                                                    <button
+                                                                                                        type="button"
+                                                                                                        :disabled="isPriceBusy(req)"
+                                                                                                        @click="cancelInlinePriceOptionEdit"
+                                                                                                        class="px-2.5 py-1 text-xs text-[#6b6a68] hover:text-[#1f1e1d] border border-[#e5e4df] bg-white rounded disabled:opacity-50"
+                                                                                                    >Batal</button>
+                                                                                                    <button
+                                                                                                        type="button"
+                                                                                                        :disabled="isPriceBusy(req)"
+                                                                                                        @click="saveInlinePriceOptionEdit(req, opt)"
+                                                                                                        class="px-3 py-1 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0B4A3D] rounded disabled:opacity-50"
+                                                                                                    >Simpan</button>
+                                                                                                </div>
                                                                                             </div>
                                                                                         </div>
-                                                                                        <label v-if="req.can?.update" class="mt-2 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#0F5C4D] hover:underline" @click.stop>
-                                                                                            <input type="file" class="hidden" accept=".pdf,.xls,.xlsx,.jpg,.jpeg" @change="uploadInlinePriceOptionAttachment(req, opt, $event)" />
-                                                                                            {{ (opt.attachments || []).length ? 'Ganti lampiran' : '+ Lampiran (PDF/Excel/JPG, maks. 20 MB)' }}
-                                                                                        </label>
-                                                                                    </div>
-                                                                                    <div class="text-right">
-                                                                                        <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(markedUpBreakdown(opt, req).total) }}</div>
-                                                                                        <div class="text-[10px] text-[#6b6a68]">
-                                                                                            <template v-if="taxOf(opt) && Number(taxOf(opt).rate) > 0">
-                                                                                                                            {{ taxOf(opt).name }} · DPP {{ formatCurrency(markedUpBreakdown(opt, req).dpp) }}<span v-if="opt.price_includes_tax"> · termasuk</span>
-                                                                                                                        </template>
-                                                                                            <template v-else>Tanpa pajak</template>
+                                                                                    </template>
+
+                                                                                    <template v-else>
+                                                                                        <input
+                                                                                            type="radio"
+                                                                                            :name="'opt-' + it.id"
+                                                                                            :checked="!!opt.is_selected"
+                                                                                            :disabled="!req.can?.update"
+                                                                                            @change="selectPriceOption(req, opt)"
+                                                                                            class="text-[#0F5C4D] focus:ring-[#0F5C4D] disabled:opacity-60 cursor-pointer"
+                                                                                        />
+                                                                                        <div class="flex-1 min-w-0 cursor-pointer" @click="req.can?.update && !opt.is_selected && selectPriceOption(req, opt)">
+                                                                                            <div class="text-sm font-medium text-[#1f1e1d] break-words">{{ opt.label || (opt.kind === 'vendor' ? 'Vendor' : 'Stok') }}</div>
+                                                                                            <div class="text-xs text-[#6b6a68] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                                                                                <span>{{ opt.kind === 'vendor' ? 'Vendor' : (opt.kind === 'stock' ? 'Stok Internal' : 'Lainnya') }}</span>
+                                                                                                <span v-if="opt.vendor?.name">· {{ opt.vendor.name }}</span>
+                                                                                                <span v-if="opt.availability" class="inline-flex px-1.5 py-0.5 text-[10px] font-medium rounded" :class="opt.availability === 'indent' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'">
+                                                                                                    {{ opt.availability === 'indent' ? `Indent${opt.lead_time_days ? ` ${opt.lead_time_days} hari` : ''}` : 'Ready' }}
+                                                                                                </span>
+                                                                                            </div>
+                                                                                            <div v-if="opt.brand" class="mt-1 inline-flex items-center gap-1 rounded bg-[#f0faf6] px-2 py-0.5 text-xs text-[#0F5C4D]"><span class="font-semibold">Merek:</span> {{ opt.brand }}</div>
+                                                                                            <div v-if="opt.note" class="mt-1 text-xs text-[#6b6a68] whitespace-pre-line">{{ opt.note }}</div>
+                                                                                            <div v-if="(opt.attachments || []).length" class="mt-2 space-y-1">
+                                                                                                <div v-for="att in opt.attachments" :key="att.id" class="flex items-center gap-2 rounded border border-[#e5e4df] bg-white px-2 py-1" @click.stop>
+                                                                                                    <a v-if="att.is_image" :href="att.url" target="_blank" rel="noopener" class="shrink-0">
+                                                                                                        <img :src="att.url" :alt="att.name" class="h-10 w-10 rounded object-cover border border-[#e5e4df]" />
+                                                                                                    </a>
+                                                                                                    <span v-else class="shrink-0 inline-flex h-10 w-10 items-center justify-center rounded bg-[#f0faf6] text-[10px] font-bold uppercase text-[#0F5C4D]">{{ att.extension }}</span>
+                                                                                                    <div class="min-w-0 flex-1">
+                                                                                                        <a :href="att.url" target="_blank" rel="noopener" class="block truncate text-xs font-medium text-[#0F5C4D] hover:underline">{{ att.name }}</a>
+                                                                                                        <div class="text-[10px] text-[#6b6a68]">{{ (att.size / 1024 / 1024).toFixed(2) }} MB · {{ att.is_image ? 'Klik untuk lihat' : 'Klik untuk unduh' }}</div>
+                                                                                                    </div>
+                                                                                                    <button v-if="req.can?.update" type="button" @click.stop.prevent="deletePriceOptionAttachment(req, opt, att)" class="shrink-0 text-xs text-red-500 hover:text-red-700">Hapus</button>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <label v-if="req.can?.update" class="mt-2 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#0F5C4D] hover:underline" @click.stop>
+                                                                                                <input type="file" class="hidden" accept=".pdf,.xls,.xlsx,.jpg,.jpeg" @change="uploadInlinePriceOptionAttachment(req, opt, $event)" />
+                                                                                                {{ (opt.attachments || []).length ? 'Ganti lampiran' : '+ Lampiran (PDF/Excel/JPG, maks. 20 MB)' }}
+                                                                                            </label>
                                                                                         </div>
-                                                                                    </div>
-                                                                                    <button v-if="req.can?.update" @click.stop="confirmDeletePriceOption(req, it, opt)" class="text-red-500 hover:text-red-700 text-lg leading-none px-1">×</button>
-                                                                                </label>
+                                                                                        <div class="text-right">
+                                                                                            <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(markedUpBreakdown(opt, req).total) }}</div>
+                                                                                            <div class="text-[10px] text-[#6b6a68]">
+                                                                                                <template v-if="taxOf(opt) && Number(taxOf(opt).rate) > 0">
+                                                                                                    {{ taxOf(opt).name }} · DPP {{ formatCurrency(markedUpBreakdown(opt, req).dpp) }}<span v-if="opt.price_includes_tax"> · termasuk</span>
+                                                                                                </template>
+                                                                                                <template v-else>Tanpa pajak</template>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                        <button v-if="req.can?.update" type="button" :disabled="isPriceBusy(req)" @click.stop="startInlinePriceOptionEdit(req, opt)" class="text-xs font-medium text-[#0F5C4D] hover:underline px-1 disabled:opacity-50">Edit</button>
+                                                                                        <button v-if="req.can?.update" type="button" :disabled="isPriceBusy(req)" @click.stop="confirmDeletePriceOption(req, it, opt)" class="text-red-500 hover:text-red-700 text-lg leading-none px-1 disabled:opacity-50">×</button>
+                                                                                    </template>
+                                                                                </div>
                                                                             </div>
 
                                                                             <p v-else class="px-3 py-2 text-xs text-[#6b6a68]">Belum ada opsi harga untuk item ini.</p>
@@ -2654,29 +2932,69 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">Tambah Opsi Harga</h3>
                 <p class="text-sm text-[#6b6a68] mb-4">
-                    Item: <span class="font-medium text-[#1f1e1d]">{{ pendingPriceOptionItem?.item?.item?.name ?? 'Item' }}</span>
+                    Item: <span class="font-medium text-[#1f1e1d]">{{ pendingPriceOptionItem?.item?.item?.name ?? pendingPriceOptionItem?.item?.name_raw ?? 'Item' }}</span>
                 </p>
+
+                <div v-if="priceSuggestionsLoading || priceSuggestions.length > 0" class="mb-4 rounded-lg border border-[#d6e7e1] bg-[#f4faf8] p-3">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-semibold text-[#0F5C4D]">Referensi Harga Sebelumnya (Approved / PIC Lain)</span>
+                        <span v-if="priceSuggestionsLoading" class="text-[11px] text-[#6b6a68]">Memuat...</span>
+                    </div>
+                    <div v-if="priceSuggestions.length > 0" class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                        <div
+                            v-for="s in priceSuggestions"
+                            :key="s.id"
+                            class="flex items-center justify-between gap-2 rounded border border-[#e5e4df] bg-white px-2.5 py-1.5 text-xs"
+                        >
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-medium text-[#1f1e1d] truncate">{{ s.vendor_name || '-' }}</span>
+                                    <span v-if="s.brand" class="text-[11px] text-[#6b6a68]">({{ s.brand }})</span>
+                                    <span v-if="s.is_approved" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Approved</span>
+                                    <span v-else-if="s.is_other_pic" class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-medium">PIC: {{ s.pic_name || 'Lain' }}</span>
+                                </div>
+                                <div class="text-[11px] text-[#6b6a68] mt-0.5">
+                                    <span class="font-mono font-semibold text-[#0F5C4D]">{{ formatCurrency(s.cost_price) }}</span>
+                                    · {{ s.tax_rate_name || 'Tanpa pajak' }}
+                                    · {{ s.availability === 'indent' ? `Indent ${s.lead_time_days || '?'} hari` : 'Ready' }}
+                                    <span v-if="s.request_number"> · {{ s.request_number }}</span>
+                                    <span v-if="s.request_date"> ({{ s.request_date }})</span>
+                                </div>
+                                <div v-if="s.item_name || s.printed_remark" class="text-[11px] text-[#4b4a48] mt-0.5 truncate">
+                                    <span class="font-medium">{{ s.item_name }}</span>
+                                    <span v-if="s.printed_remark" class="text-[#6b6a68]"> · Remark cetak: {{ s.printed_remark }}</span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                class="shrink-0 px-2.5 py-1 rounded bg-[#0F5C4D] text-white text-[11px] font-medium hover:bg-[#0b4a3d] transition"
+                                @click="applyPriceSuggestion(s)"
+                            >
+                                Pakai
+                            </button>
+                        </div>
+                    </div>
+                </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                     <div>
                         <InputLabel value="Jenis Sumber *" />
                         <SelectInput v-model="priceOptionForm.kind" :options="kindOpts" class="mt-1" />
                     </div>
-                    <div>
-                        <InputLabel value="Pilih Vendor Terdaftar (Opsional)" />
-                        <SelectInput
-                            :modelValue="priceOptionForm.vendor_id"
-                            :options="vendors.map(v => ({ value: v.id, label: v.name }))"
-                            @update:modelValue="onVendorSelect"
-                            placeholder="Pilih Vendor..."
-                            class="mt-1"
+                    <div v-if="priceOptionForm.kind === 'vendor'" class="sm:col-span-2">
+                        <InputLabel value="Nama Vendor * (ketik untuk cari master atau tambah otomatis)" />
+                        <VendorAutocomplete
+                            v-model="priceOptionForm.label"
+                            v-model:vendorId="priceOptionForm.vendor_id"
+                            placeholder="Ketik nama vendor... (otomatis tersimpan ke master bila baru)"
+                            input-class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
                         />
                     </div>
-                    <div class="sm:col-span-2">
-                        <InputLabel value="Label / Nama Sumber " />
+                    <div v-else class="sm:col-span-2">
+                        <InputLabel value="Label / Nama Sumber *" />
                         <TextInput
                             v-model="priceOptionForm.label"
-                            placeholder="Contoh: PT Vendor Contoh, Toko Glodok, Stok Gudang Surabaya..."
+                            placeholder="Contoh: Stok Gudang Surabaya, Sumber Lainnya..."
                             class="mt-1 w-full"
                         />
                     </div>
