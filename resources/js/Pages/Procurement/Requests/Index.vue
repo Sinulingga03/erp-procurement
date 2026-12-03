@@ -152,6 +152,9 @@ const remarkErrors = ref({});
 const remarkSaveTimers = new Map();
 const remarkSaveQueues = new Map();
 const remarkDrafts = ref({});
+// Sel remark yang sedang difokuskan: draft ketikan tidak boleh dihapus selama
+// textarea aktif, supaya respons server tidak menimpa spasi/kursor.
+const remarkFocusedKey = ref('');
 
 // Versi terakhir yang diketahui per request. Aksi inline (remark, opsi harga,
 // toggle cetak) hanya memuat ulang detail, sehingga props baris bisa tertinggal.
@@ -1331,7 +1334,7 @@ const persistRemark = async (request, item, column) => {
         const idx = item.remarks.findIndex(r => String(r.column_id) === String(data.column_id));
         if (idx >= 0) item.remarks[idx].value = data.value;
         else item.remarks.push({ id: null, column_id: data.column_id, value: data.value });
-        if (remarkDrafts.value[key] === value) delete remarkDrafts.value[key];
+        if (remarkDrafts.value[key] === value && remarkFocusedKey.value !== key) delete remarkDrafts.value[key];
         setRemarkErr(request, '');
     } catch (e) {
         if (remarkSaveSeqs[key] !== seq) return;
@@ -1365,6 +1368,19 @@ const flushRemarkValue = (request, item, column) => {
         remarkSaveTimers.delete(key);
     }
     if (key in remarkDrafts.value) persistRemark(request, item, column);
+};
+
+/** Tandai sel remark aktif; draft tetap dipakai sebagai sumber tampilan. */
+const focusRemarkValue = (item, column) => {
+    remarkFocusedKey.value = remarkKey(item, column);
+};
+
+/** Lepas fokus lalu simpan sisa ketikan; draft baru dihapus setelah tersimpan. */
+const blurRemarkValue = (request, item, column) => {
+    if (remarkFocusedKey.value === remarkKey(item, column)) {
+        remarkFocusedKey.value = '';
+    }
+    flushRemarkValue(request, item, column);
 };
 
 /* ---------- price options ---------- */
@@ -2440,8 +2456,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                         :readonly="!req.can?.update"
                                                                                         maxlength="500"
                                                                                         @click.stop
+                                                                                        @focus="focusRemarkValue(it, col)"
                                                                                         @input="req.can?.update && saveRemarkValue(req, it, col, $event.target.value)"
-                                                                                        @blur="req.can?.update && flushRemarkValue(req, it, col)"
+                                                                                        @blur="req.can?.update && blurRemarkValue(req, it, col)"
                                                                                         placeholder="Isi detail spesifikasi atau keterangan item..."
                                                                                         class="flex-1 min-w-0 px-2 py-1 border border-[#e5e4df] rounded text-xs leading-5 resize-y focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]"
                                                                                     ></textarea>
