@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attachment;
+use App\Models\Company;
 use App\Models\CustomerInvoice;
 use App\Models\CustomerPo;
 use App\Models\DeliveryOrder;
@@ -13,6 +15,7 @@ use App\Models\VendorInvoice;
 use App\Models\VendorPo;
 use App\Models\VendorPr;
 use App\Models\VendorQuotation;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -33,7 +36,7 @@ class PrintController extends Controller
 
         return Inertia::render('Print/Request', [
             'request' => $req,
-            'company' => $req->company ?? \App\Models\Company::where('is_active', true)->orderBy('id')->first(),
+            'company' => $req->company ?? Company::where('is_active', true)->orderBy('id')->first(),
         ]);
     }
 
@@ -68,10 +71,10 @@ class PrintController extends Controller
         $customQuotationNumber = $httpRequest->query('quotation_number');
         $quotationNumber = ($customQuotationNumber !== null && $customQuotationNumber !== '')
             ? $customQuotationNumber
-            : ('Q-' . $req->request_number);
+            : ('Q-'.$req->request_number);
 
         // Kop surat mengikuti perusahaan (PT/CV) yang dipilih saat review.
-        $company = $req->company ?? \App\Models\Company::where('is_active', true)->orderBy('id')->first();
+        $company = $req->company ?? Company::where('is_active', true)->orderBy('id')->first();
 
         $subtotal = 0.0;
         $taxAmount = 0.0;
@@ -82,21 +85,21 @@ class PrintController extends Controller
         $printRemarkColumnIds = $printRemarkColumns->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         foreach ($req->items->values() as $index => $item) {
-                    $option = $item->priceOptions->firstWhere('is_selected', true) ?? $item->priceOptions->first();
-                    $gross = (float) ($option->cost_price ?? 0);
-                    $rate = (float) ($option?->taxRate?->rate ?? 0);
-                    $includes = (bool) ($option?->price_includes_tax ?? false);
+            $option = $item->priceOptions->firstWhere('is_selected', true) ?? $item->priceOptions->first();
+            $gross = (float) ($option->cost_price ?? 0);
+            $rate = (float) ($option?->taxRate?->rate ?? 0);
+            $includes = (bool) ($option?->price_includes_tax ?? false);
 
-                    // Markup 10% setelah approval final (approved/sent/complete)
-                    $gross *= 1.10;
+            // Markup sesuai request (default 10% jika null)
+            $gross = (float) ($option->cost_price ?? 0) * (1 + (float) ($req->markup_pct ?? 10) / 100);
 
-                    if ($includes && $rate > 0) {
-                        $dpp = $gross / (1 + $rate);
-                        $tax = $gross - $dpp;
-                    } else {
-                        $dpp = $gross;
-                        $tax = $gross * $rate;
-                    }
+            if ($includes && $rate > 0) {
+                $dpp = $gross / (1 + $rate);
+                $tax = $gross - $dpp;
+            } else {
+                $dpp = $gross;
+                $tax = $gross * $rate;
+            }
 
             $qty = (float) $item->quantity;
             $subtotal += $dpp * $qty;
@@ -107,6 +110,9 @@ class PrintController extends Controller
             $headerLead = ($selectedOpt?->availability === 'indent')
                 ? ($selectedOpt->lead_time_days ?? $item->lead_time)
                 : $item->lead_time;
+            $headerLeadUnit = ($selectedOpt?->availability === 'indent')
+                ? ($selectedOpt->lead_time_unit ?? $item->lead_time_unit ?? 'hari')
+                : ($item->lead_time_unit ?? 'hari');
 
             $remarkText = collect($item->remarks)
                 ->filter(fn ($r) => in_array((int) $r->column_id, $printRemarkColumnIds, true))
@@ -116,18 +122,19 @@ class PrintController extends Controller
                 ->implode(' | ');
 
             $items[] = [
-                    'quantity'    => $qty,
-                    'unit_price'  => round($dpp, 2),
-                    'total_price' => round($dpp * $qty, 2),
-                    'availability'=> $headerAvail,
-                    'lead_time'   => $headerLead,
-                    'remark'      => $remarkText,
-                    'item'        => [
-                        'name' => $item->item?->name ?? $item->name_raw,
-                        'code' => $item->item?->code,
-                        'unit' => ['code' => $item->unit?->code ?? $item->item?->unit?->code ?? '-'],
-                    ],
-                ];
+                'quantity' => $qty,
+                'unit_price' => round($dpp, 2),
+                'total_price' => round($dpp * $qty, 2),
+                'availability' => $headerAvail,
+                'lead_time' => $headerLead,
+                'lead_time_unit' => $headerLeadUnit,
+                'remark' => $remarkText,
+                'item' => [
+                    'name' => $item->item?->name ?? $item->name_raw,
+                    'code' => $item->item?->code,
+                    'unit' => ['code' => $item->unit?->code ?? $item->item?->unit?->code ?? '-'],
+                ],
+            ];
         }
 
         $subtotal = round($subtotal, 2);
@@ -137,33 +144,33 @@ class PrintController extends Controller
 
         $payload = [
             'quotation_number' => '',
-            'quotation_date'   => optional($req->updated_at)->toDateString(),
-            'status'           => 'approved',
-            'notes'            => $req->notes,
-            'remark_label'     => $printRemarkColumns->first()->label ?? null,
-            'company'          => $company,
-            'request'          => [
+            'quotation_date' => optional($req->updated_at)->toDateString(),
+            'status' => 'approved',
+            'notes' => $req->notes,
+            'remark_label' => $printRemarkColumns->first()->label ?? null,
+            'company' => $company,
+            'request' => [
                 'request_number' => $req->request_number,
-                'customer'       => $req->customer,
-                'vessel'         => $req->vessel,
-                'ordered_by'     => $req->ordered_by,
+                'customer' => $req->customer,
+                'vessel' => $req->vessel,
+                'ordered_by' => $req->ordered_by,
             ],
-            'currentRevision'  => [[
+            'currentRevision' => [[
                 'revision_number' => 1,
-                'pic'             => $req->pic,
-                'company'         => $company,
-                'items'           => $items,
-                'total'           => $total,
+                'pic' => $req->pic,
+                'company' => $company,
+                'items' => $items,
+                'total' => $total,
             ]],
         ];
 
         return Inertia::render('Print/Quotation', [
             'quotation' => $payload,
-            'totals'    => [
-                'subtotal'  => $subtotal,
-                'taxRate'   => $effectiveRate,
+            'totals' => [
+                'subtotal' => $subtotal,
+                'taxRate' => $effectiveRate,
                 'taxAmount' => $taxAmount,
-                'total'     => $total,
+                'total' => $total,
             ],
         ]);
     }
@@ -307,164 +314,171 @@ class PrintController extends Controller
     }
 
     public function customerInvoice(Request $request): Response
-        {
-            $invoice = CustomerInvoice::with([
-                'company',
-                'customer',
-                'deliveryOrder.vessel',
-                'deliveryOrder.customerPo',
-                'items.item.unit',
-            ])->findOrFail($request->route('customerInvoice'));
+    {
+        $invoice = CustomerInvoice::with([
+            'company',
+            'customer',
+            'deliveryOrder.vessel',
+            'deliveryOrder.customerPo',
+            'items.item.unit',
+        ])->findOrFail($request->route('customerInvoice'));
 
-            return Inertia::render('Print/CustomerInvoice', [
-                'customerInvoice' => $invoice,
-            ]);
-        }
+        return Inertia::render('Print/CustomerInvoice', [
+            'customerInvoice' => $invoice,
+        ]);
+    }
 
-        /**
-         * PDF: Lembar Pembanding Harga Vendor (RFQ) — dibangun dengan Dompdf.
-         * Dapat diakses saat request sudah memiliki minimal 1 opsi harga.
-         * Query: ?format=pdf  → download PDF; default → preview HTML.
-         */
-        public function requestRfq(Request $httpRequest)
-        {
-            $req = RequestModel::with([
-                'customer',
-                'company',
-                'vessel',
-                'pic',
-                'items.item.unit',
-                'items.unit',
-                'items.priceOptions.vendor',
-                'items.priceOptions.taxRate',
-                'items.priceOptions.attachments',
-                'items.remarks.column',
-                'remarkColumns',
-            ])->findOrFail($httpRequest->route('request'));
+    /**
+     * PDF: Lembar Pembanding Harga Vendor (RFQ) — dibangun dengan Dompdf.
+     * Dapat diakses saat request sudah memiliki minimal 1 opsi harga.
+     * Query: ?format=pdf  → download PDF; default → preview HTML.
+     */
+    public function requestRfq(Request $httpRequest)
+    {
+        $req = RequestModel::with([
+            'customer',
+            'company',
+            'vessel',
+            'pic',
+            'items.item.unit',
+            'items.unit',
+            'items.priceOptions.vendor',
+            'items.priceOptions.taxRate',
+            'items.priceOptions.attachments',
+            'items.remarks.column',
+            'remarkColumns',
+        ])->findOrFail($httpRequest->route('request'));
 
-            $this->authorize('view', $req);
+        $this->authorize('view', $req);
 
-            // Ambil kolom remark yang print_on_quotation = 1
-            $printRemarkColumns = $req->remarkColumns->where('print_on_quotation', true);
-            $printRemarkColumnIds = $printRemarkColumns->pluck('id')->map(fn ($id) => (int) $id)->all();
+        // Ambil kolom remark yang print_on_quotation = 1
+        $printRemarkColumns = $req->remarkColumns->where('print_on_quotation', true);
+        $printRemarkColumnIds = $printRemarkColumns->pluck('id')->map(fn ($id) => (int) $id)->all();
 
-            $items = [];
-            $isApproved = in_array($req->extraction_status, ['approved', 'sent', 'complete'], true);
-            $markupRate = $isApproved ? 1.10 : 1.00;
+        $items = [];
+        $isApproved = in_array($req->extraction_status, ['approved', 'sent', 'complete'], true);
+        $markupRate = $isApproved ? 1 + (float) ($req->markup_pct ?? 10) / 100 : 1.00;
 
-            foreach ($req->items->values() as $index => $item) {
-                $options = $item->priceOptions->sortBy([['is_selected', 'desc'], ['vendor_id', 'asc']])->values();
+        foreach ($req->items->values() as $index => $item) {
+            $options = $item->priceOptions->sortBy([['is_selected', 'desc'], ['vendor_id', 'asc']])->values();
 
-                $remarkText = collect($item->remarks)
-                    ->filter(fn ($r) => in_array((int) $r->column_id, $printRemarkColumnIds, true))
-                    ->filter(fn ($r) => (bool) $r->print_on_quotation)
-                    ->map(fn ($r) => trim((string) $r->value))
-                    ->filter(fn ($v) => $v !== '')
-                    ->implode(' | ');
+            $remarkText = collect($item->remarks)
+                ->filter(fn ($r) => in_array((int) $r->column_id, $printRemarkColumnIds, true))
+                ->filter(fn ($r) => (bool) $r->print_on_quotation)
+                ->map(fn ($r) => trim((string) $r->value))
+                ->filter(fn ($v) => $v !== '')
+                ->implode(' | ');
 
-                $selectedOption = $options->firstWhere('is_selected', true);
-                $headerAvail = $selectedOption?->availability ?: ($item->availability ?? ($item->lead_time ? 'Indent' : 'Ready'));
-                $headerLead  = ($selectedOption?->availability === 'indent')
-                    ? ($selectedOption->lead_time_days ?? $item->lead_time)
-                    : $item->lead_time;
+            $selectedOption = $options->firstWhere('is_selected', true);
+            $headerAvail = $selectedOption?->availability ?: ($item->availability ?? ($item->lead_time ? 'Indent' : 'Ready'));
+            $headerLead = ($selectedOption?->availability === 'indent')
+                ? ($selectedOption->lead_time_days ?? $item->lead_time)
+                : $item->lead_time;
+            $headerLeadUnit = ($selectedOption?->availability === 'indent')
+                ? ($selectedOption->lead_time_unit ?? $item->lead_time_unit ?? 'hari')
+                : ($item->lead_time_unit ?? 'hari');
 
-                $items[] = [
-                    'index'         => $index + 1,
-                    'item_name'     => $item->item?->name ?? $item->name_raw,
-                    'item_code'     => $item->item?->code ?? '-',
-                    'spec'          => $item->spec ?? '-',
-                    'qty'           => (float) $item->quantity,
-                    'unit'          => $item->unit?->code ?? $item->item?->unit?->code ?? '-',
-                    'availability'  => $headerAvail,
-                    'lead_time'     => $headerLead,
-                    'remark'        => $remarkText,
-                    'options'       => $options->map(function ($opt) use ($item, $markupRate, $req) {
-                                            $gross = (float) ($opt->cost_price ?? 0) * $markupRate;
-                                            $rate  = (float) ($opt?->taxRate?->rate ?? 0);
-                                            $includes = (bool) ($opt?->price_includes_tax ?? false);
-                                            if ($includes && $rate > 0) {
-                                                $dpp = $gross / (1 + $rate);
-                                                $tax = $gross - $dpp;
-                                            } else {
-                                                $dpp = $gross;
-                                                $tax = $gross * $rate;
-                                            }
-                                            $qty = (float) $item->quantity;
-                                            return [
-                                                'is_selected'     => (bool) $opt->is_selected,
-                                                'vendor'          => $opt->vendor?->name ?? '-',
-                                                'label'           => $opt->label ?? '',
-                                                'brand'           => $opt->brand ?? '-',
-                                                'availability'    => $opt->availability ?? '-',
-                                                'cost_price'      => round($gross, 2),
-                                                'price_includes_tax' => $includes,
-                                                'tax_rate'        => $rate,
-                                                'dpp'             => round($dpp, 2),
-                                                'tax'             => round($tax, 2),
-                                                'total_price'     => round(($dpp + $tax) * $qty, 2),
-                                                'lead_time_days'  => $opt->lead_time_days ?? '-',
-                                                'note'            => $opt->note ?? '-',
-                                                'attachment'      => $this->rfqAttachmentPayload($opt->attachments->first(), $req->id, $opt->id),
-                                            ];
-                                        })->values()->all(),
-                ];
-            }
-
-            $company = $req->company ?? \App\Models\Company::where('is_active', true)->orderBy('id')->first();
-            $today = now()->toDateString();
-
-            $data = [
-                'request'   => $req,
-                'company'   => $company,
-                'items'     => $items,
-                'today'     => $today,
-            ];
-
-            if ($httpRequest->query('format') === 'pdf') {
-                $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('print.rfq', $data)
-                    ->setPaper('A4', 'landscape')
-                    ->setWarnings(false);
-                $safeNumber = preg_replace('/[^A-Za-z0-9._-]+/', '-', (string) $req->request_number);
-                return $pdf->download("RFQ-{$safeNumber}-{$today}.pdf");
-            }
-
-            return view('print.rfq', $data);
-        }
-
-        /**
-         * Data lampiran opsi harga untuk preview & cetak RFQ.
-         * Gambar JPG/JPEG disematkan sebagai data URI agar ikut tercetak di PDF
-         * (Dompdf tidak bisa membaca route ber-autentikasi). PDF/Excel hanya
-         * ditampilkan sebagai nama + tautan unduh.
-         */
-        private function rfqAttachmentPayload(?\App\Models\Attachment $attachment, int $requestId, int $optionId): ?array
-        {
-            if (! $attachment) {
-                return null;
-            }
-
-            $ext = strtolower((string) ($attachment->file_type ?: pathinfo($attachment->file_path, PATHINFO_EXTENSION)));
-            $isImage = in_array($ext, ['jpg', 'jpeg'], true);
-            $payload = [
-                'name'     => $attachment->original_name ?: $attachment->file_name,
-                'extension'=> $ext,
-                'size'     => (int) $attachment->size,
-                'is_image' => $isImage,
-                'data_uri' => null,
-                'url'      => route('requests.price-options.attachments.show', [$requestId, $optionId, $attachment->id]),
-            ];
-
-            // Batas 8 MB agar berkas base64 tidak membengkak di PDF.
-            if ($isImage && (int) $attachment->size <= 8 * 1024 * 1024) {
-                $path = $attachment->absolutePath();
-                if ($path && is_file($path)) {
-                    $contents = @file_get_contents($path);
-                    if ($contents !== false) {
-                        $payload['data_uri'] = 'data:' . ($attachment->mime ?: 'image/jpeg') . ';base64,' . base64_encode($contents);
+            $items[] = [
+                'index' => $index + 1,
+                'item_name' => $item->item?->name ?? $item->name_raw,
+                'item_code' => $item->item?->code ?? '-',
+                'spec' => $item->spec ?? '-',
+                'qty' => (float) $item->quantity,
+                'unit' => $item->unit?->code ?? $item->item?->unit?->code ?? '-',
+                'availability' => $headerAvail,
+                'lead_time' => $headerLead,
+                'lead_time_unit' => $headerLeadUnit,
+                'remark' => $remarkText,
+                'options' => $options->map(function ($opt) use ($item, $markupRate, $req) {
+                    $gross = (float) ($opt->cost_price ?? 0) * $markupRate;
+                    $rate = (float) ($opt?->taxRate?->rate ?? 0);
+                    $includes = (bool) ($opt?->price_includes_tax ?? false);
+                    if ($includes && $rate > 0) {
+                        $dpp = $gross / (1 + $rate);
+                        $tax = $gross - $dpp;
+                    } else {
+                        $dpp = $gross;
+                        $tax = $gross * $rate;
                     }
+                    $qty = (float) $item->quantity;
+
+                    return [
+                        'is_selected' => (bool) $opt->is_selected,
+                        'vendor' => $opt->vendor?->name ?? '-',
+                        'label' => $opt->label ?? '',
+                        'brand' => $opt->brand ?? '-',
+                        'availability' => $opt->availability ?? '-',
+                        'cost_price' => round($gross, 2),
+                        'price_includes_tax' => $includes,
+                        'tax_rate' => $rate,
+                        'dpp' => round($dpp, 2),
+                        'tax' => round($tax, 2),
+                        'total_price' => round(($dpp + $tax) * $qty, 2),
+                        'lead_time_days' => $opt->lead_time_days ?? '-',
+                        'lead_time_unit' => $opt->lead_time_unit ?? 'hari',
+                        'note' => $opt->note ?? '-',
+                        'attachment' => $this->rfqAttachmentPayload($opt->attachments->first(), $req->id, $opt->id),
+                    ];
+                })->values()->all(),
+            ];
+        }
+
+        $company = $req->company ?? Company::where('is_active', true)->orderBy('id')->first();
+        $today = now()->toDateString();
+
+        $data = [
+            'request' => $req,
+            'company' => $company,
+            'items' => $items,
+            'today' => $today,
+        ];
+
+        if ($httpRequest->query('format') === 'pdf') {
+            $pdf = Pdf::loadView('print.rfq', $data)
+                ->setPaper('A4', 'landscape')
+                ->setWarnings(false);
+            $safeNumber = preg_replace('/[^A-Za-z0-9._-]+/', '-', (string) $req->request_number);
+
+            return $pdf->download("RFQ-{$safeNumber}-{$today}.pdf");
+        }
+
+        return view('print.rfq', $data);
+    }
+
+    /**
+     * Data lampiran opsi harga untuk preview & cetak RFQ.
+     * Gambar JPG/JPEG disematkan sebagai data URI agar ikut tercetak di PDF
+     * (Dompdf tidak bisa membaca route ber-autentikasi). PDF/Excel hanya
+     * ditampilkan sebagai nama + tautan unduh.
+     */
+    private function rfqAttachmentPayload(?Attachment $attachment, int $requestId, int $optionId): ?array
+    {
+        if (! $attachment) {
+            return null;
+        }
+
+        $ext = strtolower((string) ($attachment->file_type ?: pathinfo($attachment->file_path, PATHINFO_EXTENSION)));
+        $isImage = in_array($ext, ['jpg', 'jpeg'], true);
+        $payload = [
+            'name' => $attachment->original_name ?: $attachment->file_name,
+            'extension' => $ext,
+            'size' => (int) $attachment->size,
+            'is_image' => $isImage,
+            'data_uri' => null,
+            'url' => route('requests.price-options.attachments.show', [$requestId, $optionId, $attachment->id]),
+        ];
+
+        // Batas 8 MB agar berkas base64 tidak membengkak di PDF.
+        if ($isImage && (int) $attachment->size <= 8 * 1024 * 1024) {
+            $path = $attachment->absolutePath();
+            if ($path && is_file($path)) {
+                $contents = @file_get_contents($path);
+                if ($contents !== false) {
+                    $payload['data_uri'] = 'data:'.($attachment->mime ?: 'image/jpeg').';base64,'.base64_encode($contents);
                 }
             }
-
-            return $payload;
         }
+
+        return $payload;
+    }
 }

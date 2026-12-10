@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class PriceOption extends Model
 {
@@ -18,6 +19,7 @@ class PriceOption extends Model
         'price_includes_tax',
         'tax_rate_id',
         'lead_time_days',
+        'lead_time_unit',
         'valid_until',
         'note',
         'source',
@@ -29,6 +31,7 @@ class PriceOption extends Model
         'cost_price' => 'decimal:2',
         'price_includes_tax' => 'boolean',
         'lead_time_days' => 'integer',
+        'lead_time_unit' => 'string',
         'valid_until' => 'date',
         'is_selected' => 'boolean',
     ];
@@ -53,7 +56,7 @@ class PriceOption extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    public function attachments(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    public function attachments(): MorphMany
     {
         return $this->morphMany(Attachment::class, 'attachable')->where('kind', 'price_option_attachment');
     }

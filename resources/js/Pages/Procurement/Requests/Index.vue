@@ -243,6 +243,30 @@ const showDeleteColumnModal = ref(false);
 
 // Modal states for Price Option
 const showPriceOptionModal = ref(false);
+const leadTimeUnits = [
+    { value: 'hari', label: 'Hari', days: 1 },
+    { value: 'minggu', label: 'Minggu', days: 7 },
+    { value: 'bulan', label: 'Bulan', days: 30 },
+];
+const leadTimeDaysPerUnit = (unit) => leadTimeUnits.find((option) => option.value === unit)?.days ?? 1;
+const leadTimeAmount = (days, unit) => {
+    if (days === null || days === undefined || days === '') return '';
+    const value = Number(days);
+    if (!Number.isFinite(value)) return '';
+    const amount = value / leadTimeDaysPerUnit(unit);
+    return Number.isInteger(amount) ? amount : Math.round(amount * 100) / 100;
+};
+const leadTimeToDays = (amount, unit) => {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return null;
+    return Math.round(value * leadTimeDaysPerUnit(unit));
+};
+const leadTimeLabel = (days, unit) => {
+    if (days === null || days === undefined || days === '') return '';
+    const normalized = leadTimeUnits.some((option) => option.value === unit) ? unit : 'hari';
+    return `${leadTimeAmount(days, normalized)} ${normalized}`;
+};
+
 const priceOptionForm = ref({
     kind: 'vendor',
     label: '',
@@ -250,6 +274,7 @@ const priceOptionForm = ref({
     brand: '',
     availability: 'ready',
     lead_time_days: null,
+    lead_time_unit: 'hari',
     cost_price: '',
     price_includes_tax: false,
     is_selected: false,
@@ -267,6 +292,7 @@ const editingPriceOptionForm = ref({
     brand: '',
     availability: 'ready',
     lead_time_days: null,
+    lead_time_unit: 'hari',
     cost_price: '',
     price_includes_tax: false,
     tax_rate_id: null,
@@ -456,7 +482,7 @@ const clearAllFilters = () => {
 let lastQuerySignature = null;
 const applyFilters = () => {
     const params = {};
-    if (search.value) params.search = search.value;
+    if (search.value.trim()) params.search = search.value.trim();
     if (statusFilter.value) params.status = statusFilter.value;
     if (vesselFilter.value) params.vessel_id = vesselFilter.value;
     if (picFilter.value) params.pic_id = picFilter.value;
@@ -484,7 +510,13 @@ watch(
     () => page?.props?.filters,
     (f) => {
         if (!f) return;
-        search.value = f.search || '';
+        // Server (TrimStrings) mengembalikan search tanpa spasi di ujung.
+        // Jangan timpa draft lokal saat nilainya sama setelah di-trim,
+        // supaya spasi yang sedang diketik tidak hilang dari textbox.
+        const incomingSearch = f.search || '';
+        if (incomingSearch !== search.value.trim()) {
+            search.value = incomingSearch;
+        }
         statusFilter.value = f.status || '';
         ownerFilter.value = f.owner || 'mine';
         vesselFilter.value = f.vessel_id ?? '';
@@ -696,6 +728,7 @@ const detailLoading = (request) => !!loadingDetails.value[request.id];
 
 const inlineItemEdit = ref(null);
 const inlineItemDraft = ref('');
+const inlineItemUnitDraft = ref('hari');
 const inlineItemVendorId = ref(null);
 const inlineItemSaving = ref(false);
 // vendor sementara untuk item yang belum punya price_option
@@ -733,8 +766,11 @@ const startInlineItemEdit = async (request, item, field) => {
                 : field === 'availability'
                     ? String(selectedAvailability(item) ?? 'ready')
                     : field === 'lead_time'
-                        ? String(selectedLeadTime(item) ?? '')
+                        ? String(leadTimeAmount(selectedLeadTime(item), selectedLeadTimeUnit(item)) ?? '')
                         : String(item[field] ?? '');
+    if (field === 'lead_time') {
+        inlineItemUnitDraft.value = selectedLeadTimeUnit(item);
+    }
     if (field === 'vendor_id') {
         inlineItemVendorId.value = selectedPrice(item)?.vendor_id ?? pendingVendors.value[item.id]?.id ?? null;
     }
@@ -746,7 +782,12 @@ const startInlineItemEdit = async (request, item, field) => {
     focusTarget?.select?.();
 };
 
-const cancelInlineItemEdit = () => { inlineItemEdit.value = null; inlineItemDraft.value = ''; inlineItemVendorId.value = null; };
+const cancelInlineItemEdit = () => { inlineItemEdit.value = null; inlineItemDraft.value = ''; inlineItemUnitDraft.value = 'hari'; inlineItemVendorId.value = null; };
+const handleInlineLeadTimeBlur = (event, request, item) => {
+    const next = event?.relatedTarget;
+    if (next && event.currentTarget?.parentElement?.contains(next)) return;
+    saveInlineItemEdit(request, item);
+};
 
 const saveInlineItemEdit = async (request, item, overrideValue) => {
     if (!inlineItemEdit.value || inlineItemSaving.value) return;
@@ -815,6 +856,7 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
                             vendor_id: pending?.id ?? null,
                             availability: selectedAvailability(item),
                             lead_time_days: selectedLeadTime(item),
+                            lead_time_unit: selectedLeadTimeUnit(item),
                             cost_price: Number(value),
                             price_includes_tax: false,
                             tax_rate_id: null,
@@ -875,24 +917,50 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
     if (field === 'availability' || field === 'lead_time') {
         const nextValue = String(value ?? '').trim();
         if (field === 'availability' && !['ready', 'indent'].includes(nextValue)) { cancelInlineItemEdit(); return; }
-        if (field === 'lead_time' && nextValue && (!Number.isInteger(Number(nextValue)) || Number(nextValue) < 0 || Number(nextValue) > 3650)) { cancelInlineItemEdit(); return; }
+        const nextUnit = ['hari', 'minggu', 'bulan'].includes(inlineItemUnitDraft.value) ? inlineItemUnitDraft.value : 'hari';
+        const nextDays = field === 'lead_time' && nextValue !== '' ? leadTimeToDays(nextValue, nextUnit) : null;
+        if (field === 'lead_time' && nextValue !== '' && (nextDays === null || !Number.isInteger(nextDays) || nextDays < 0 || nextDays > 3650)) { cancelInlineItemEdit(); return; }
         inlineItemSaving.value = true;
         try {
             const options = priceOptionsOf(item);
             const option = selectedPrice(item) || options[0] || null;
             if (!option) {
-                versionErrors.value.item = 'Belum ada opsi sumber & harga untuk diperbarui.';
+                const payload = { version: versionOf(request) };
+                if (field === 'availability') {
+                    payload.availability = nextValue;
+                    if (nextValue !== 'indent') {
+                        payload.lead_time = null;
+                        payload.lead_time_unit = 'hari';
+                    }
+                } else {
+                    payload.lead_time = nextDays === null ? null : String(nextDays);
+                    payload.lead_time_unit = nextUnit;
+                }
+                const result = await jsonRequest('PATCH', route('requests.items.update', [request.id, item.id]), payload);
+                if (Object.hasOwn(payload, 'availability')) item.availability = payload.availability;
+                if (Object.hasOwn(payload, 'lead_time')) item.lead_time = payload.lead_time;
+                if (Object.hasOwn(payload, 'lead_time_unit')) item.lead_time_unit = payload.lead_time_unit;
+                applyVersion(request, result.version);
+                cancelInlineItemEdit();
                 return;
             }
             // Jika belum ada opsi terpilih, header menggunakan opsi pertama.
             if (!selectedPrice(item)) options.forEach(o => { o.is_selected = o === option; });
             // Perubahan manual ikut disimpan ke opsi yang ditampilkan pada header.
             const patch = field === 'availability'
-                ? { availability: nextValue }
-                : { lead_time_days: nextValue === '' ? null : Number(nextValue) };
+                ? { availability: nextValue, ...(nextValue !== 'indent' ? { lead_time_days: null, lead_time_unit: 'hari' } : {}) }
+                : { lead_time_days: nextDays, lead_time_unit: nextUnit };
             const result = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, option.id]), { ...patch, version: versionOf(request) });
-            if (field === 'availability') option.availability = nextValue;
-            else option.lead_time_days = nextValue === '' ? null : Number(nextValue);
+            if (field === 'availability') {
+                option.availability = nextValue;
+                if (nextValue !== 'indent') {
+                    option.lead_time_days = null;
+                    option.lead_time_unit = 'hari';
+                }
+            } else {
+                option.lead_time_days = nextDays;
+                option.lead_time_unit = nextUnit;
+            }
             applyVersion(request, result.version);
             cancelInlineItemEdit();
         } catch (error) {
@@ -988,6 +1056,7 @@ const openHeaderEdit = (request) => {
         pic_id: request.pic_id,
         request_date: request.request_date ? String(request.request_date).slice(0, 10) : '',
         notes: request.notes || '',
+        markup_pct: request.markup_pct ?? detailFor(request)?.markup_pct ?? '',
         version: versionOf(request),
     };
     versionErrors.value = {};
@@ -1028,7 +1097,8 @@ const openItemEdit = (request, item) => {
         quantity: item.quantity ?? 1,
         unit_id: item.unit_id || item.item?.unit_id || '',
         availability: item.availability || 'ready',
-        lead_time: item.lead_time || '',
+        lead_time: leadTimeAmount(item.lead_time ?? null, item.lead_time_unit || 'hari'),
+        lead_time_unit: ['hari', 'minggu', 'bulan'].includes(item.lead_time_unit) ? item.lead_time_unit : 'hari',
         notes: item.notes || '',
         needs_review: !!item.needs_review,
         version: versionOf(request),
@@ -1047,9 +1117,11 @@ const saveItem = () => {
     };
     if (String(payload.availability).toLowerCase() !== 'indent') {
         payload.lead_time = null;
+        payload.lead_time_unit = 'hari';
     } else {
-        const days = payload.lead_time;
-        payload.lead_time = days === null || days === '' || days === undefined ? null : Number(days);
+        const amount = payload.lead_time;
+        payload.lead_time = amount === null || amount === '' || amount === undefined ? null : leadTimeToDays(amount, payload.lead_time_unit);
+        payload.lead_time_unit = ['hari', 'minggu', 'bulan'].includes(payload.lead_time_unit) ? payload.lead_time_unit : 'hari';
     }
     const opts = {
         preserveScroll: true,
@@ -1429,7 +1501,10 @@ const applyPriceSuggestion = (s) => {
     priceOptionForm.value.price_includes_tax = Boolean(s.price_includes_tax);
     priceOptionForm.value.tax_rate_id = s.tax_rate_id || defaultTaxId();
     priceOptionForm.value.availability = s.availability || 'ready';
-    priceOptionForm.value.lead_time_days = s.availability === 'indent' ? (s.lead_time_days ?? null) : null;
+    priceOptionForm.value.lead_time_unit = s.availability === 'indent' && ['hari', 'minggu', 'bulan'].includes(s.lead_time_unit) ? s.lead_time_unit : 'hari';
+    priceOptionForm.value.lead_time_days = s.availability === 'indent' && s.lead_time_days !== null && s.lead_time_days !== undefined
+        ? leadTimeAmount(s.lead_time_days, priceOptionForm.value.lead_time_unit)
+        : null;
 };
 
 const openAddPriceOption = (request, item) => {
@@ -1441,6 +1516,7 @@ const openAddPriceOption = (request, item) => {
         brand: '',
         availability: 'ready',
         lead_time_days: null,
+        lead_time_unit: 'hari',
         cost_price: '',
         price_includes_tax: false,
         tax_rate_id: defaultTaxId(),
@@ -1573,7 +1649,10 @@ const submitPriceOption = async () => {
             vendor_id: form.vendor_id ? Number(form.vendor_id) : null,
             brand: form.brand.trim() || null,
             availability: form.availability || 'ready',
-            lead_time_days: form.availability === 'indent' && form.lead_time_days !== null && form.lead_time_days !== '' ? Number(form.lead_time_days) : null,
+            lead_time_days: form.availability === 'indent' && form.lead_time_days !== null && form.lead_time_days !== ''
+                ? leadTimeToDays(form.lead_time_days, form.lead_time_unit)
+                : null,
+            lead_time_unit: form.availability === 'indent' ? (form.lead_time_unit || 'hari') : 'hari',
             cost_price: parseFloat(form.cost_price),
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
@@ -1656,7 +1735,8 @@ const startInlinePriceOptionEdit = (request, opt) => {
         vendor_id: opt.vendor_id || null,
         brand: opt.brand || '',
         availability: opt.availability || 'ready',
-        lead_time_days: opt.availability === 'indent' ? (opt.lead_time_days ?? null) : null,
+        lead_time_days: opt.availability === 'indent' ? leadTimeAmount(opt.lead_time_days ?? null, opt.lead_time_unit || 'hari') : null,
+        lead_time_unit: ['hari', 'minggu', 'bulan'].includes(opt.lead_time_unit) ? opt.lead_time_unit : 'hari',
         cost_price: opt.cost_price ?? '',
         price_includes_tax: Boolean(opt.price_includes_tax),
         tax_rate_id: opt.tax_rate_id || null,
@@ -1688,8 +1768,9 @@ const saveInlinePriceOptionEdit = async (request, opt) => {
             brand: String(form.brand ?? '').trim() || null,
             availability: form.availability || 'ready',
             lead_time_days: form.availability === 'indent' && form.lead_time_days !== null && form.lead_time_days !== ''
-                ? Number(form.lead_time_days)
+                ? leadTimeToDays(form.lead_time_days, form.lead_time_unit)
                 : null,
+            lead_time_unit: form.availability === 'indent' ? (form.lead_time_unit || 'hari') : 'hari',
             cost_price: parseFloat(cost),
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
@@ -1797,21 +1878,29 @@ const priceBreakdown = (costPrice, tax, includesTax) => {
 
 const optionBreakdown = (option) => priceBreakdown(option?.cost_price, taxOf(option), !!option?.price_includes_tax);
 
-/** Status yang sudah final approval — harga di-markup 10% untuk tampilan. */
+/** Status yang sudah final approval — harga di-markup (default 10%, bisa custom desimal per request). */
 const MARKUP_STATUSES = ['approved', 'sent', 'complete'];
-const MARKUP_RATE = 1.10;
+const DEFAULT_MARKUP_PCT = 10;
+
+const effectiveMarkupPct = (request) => {
+    const raw = detailFor(request)?.markup_pct ?? request?.markup_pct;
+    if (raw === null || raw === undefined || raw === '') return DEFAULT_MARKUP_PCT;
+    const num = Number(raw);
+    return Number.isFinite(num) && num >= 0 ? num : DEFAULT_MARKUP_PCT;
+};
 
 /**
- * Breakdown harga tampilan dengan markup 10% setelah approval.
+ * Breakdown harga tampilan dengan markup setelah approval.
  * cost_price di DB tidak diubah — markup hanya untuk tampilan (view-only).
  */
 const markedUpBreakdown = (option, request) => {
-    if (!option) return { dpp: 0, tax: 0, total: 0, rate: 0, marked_up: false };
+    if (!option) return { dpp: 0, tax: 0, total: 0, rate: 0, marked_up: false, markup_pct: 0 };
     const isApproved = MARKUP_STATUSES.includes(request?.extraction_status);
+    const pct = isApproved ? effectiveMarkupPct(request) : 0;
     const baseCost = Number(option.cost_price) || 0;
-    const effectiveCost = isApproved ? baseCost * MARKUP_RATE : baseCost;
+    const effectiveCost = isApproved ? baseCost * (1 + pct / 100) : baseCost;
     const result = priceBreakdown(effectiveCost, taxOf(option), !!option.price_includes_tax);
-    return { ...result, marked_up: isApproved };
+    return { ...result, marked_up: isApproved, markup_pct: pct };
 };
 const formBreakdown = computed(() => {
     const tax = (props.taxRates || []).find(t => String(t.id) === String(priceOptionForm.value.tax_rate_id)) || null;
@@ -1852,6 +1941,13 @@ const selectedLeadTime = (item) => {
     if (!option) return item.lead_time ?? null;
     if (option.availability === 'indent') return option.lead_time_days ?? item.lead_time ?? null;
     return option.lead_time_days ?? null;
+};
+const selectedLeadTimeUnit = (item) => {
+    const options = priceOptionsOf(item);
+    const option = options.find(o => o.is_selected) || options[0] || null;
+    if (!option) return item.lead_time_unit ?? 'hari';
+    if (option.availability === 'indent') return option.lead_time_unit ?? item.lead_time_unit ?? 'hari';
+    return option.lead_time_unit ?? 'hari';
 };
 
 const viewMode = ref('table');
@@ -2188,6 +2284,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 <div><div class="text-[#6b6a68]">Perusahaan (PT/CV)</div><div class="font-medium">{{ req.company?.name ?? '-' }}</div></div>
                                                 <div><div class="text-[#6b6a68]">Kapal</div><div class="font-medium">{{ req.vessel?.name ?? req.vessel_name_custom ?? '-' }}</div></div>
                                                 <div><div class="text-[#6b6a68]">PIC</div><div class="font-medium">{{ req.pic?.name ?? '-' }}</div></div>
+                                                <div v-if="MARKUP_STATUSES.includes(req.extraction_status)"><div class="text-[#6b6a68]">Markup Harga (%)</div><div class="font-medium">{{ effectiveMarkupPct(req) }}%</div></div>
                                                 <div class="col-span-2 lg:col-span-4">
                                                     <div class="text-[#6b6a68]">File PDF PR</div>
                                                     <a
@@ -2229,6 +2326,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 <div>
                                                     <InputLabel value="Tanggal Request" />
                                                     <TextInput v-model="editingRequest.request_date" type="date" class="mt-1 w-full" />
+                                                </div>
+                                                <div v-if="MARKUP_STATUSES.includes(req.extraction_status)">
+                                                    <InputLabel value="Custom Markup (%)" />
+                                                    <TextInput v-model="editingRequest.markup_pct" type="number" step="0.01" min="0" max="1000" placeholder="10" class="mt-1 w-full" />
+                                                    <p class="mt-1 text-xs text-[#6b6a68]">Kosongkan untuk default 10% (desimal, mis. 12.5).</p>
                                                 </div>
                                                 <div class="sm:col-span-2 lg:col-span-4">
                                                     <InputLabel value="Catatan" />
@@ -2320,12 +2422,20 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                 max="3650"
                                                                                 class="inline-item-editor w-16 px-2 py-1 border border-[#0F5C4D] rounded text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]/30"
                                                                                 @keydown="inlineItemKeydown($event, req, it)"
-                                                                                @blur="saveInlineItemEdit(req, it)"
+                                                                                @blur="handleInlineLeadTimeBlur($event, req, it)"
                                                                             />
-                                                                            <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit estimasi hari" @click.stop="startInlineItemEdit(req, it, 'lead_time')">
-                                                                                {{ selectedLeadTime(it) ? selectedLeadTime(it) + ' hari' : '-' }}
+                                                                            <select
+                                                                                v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'lead_time'"
+                                                                                v-model="inlineItemUnitDraft"
+                                                                                class="inline-item-editor w-24 px-1 py-1 border border-[#0F5C4D] rounded text-xs"
+                                                                                @keydown="inlineItemKeydown($event, req, it)"
+                                                                                @blur="handleInlineLeadTimeBlur($event, req, it)"
+                                                                            >
+                                                                                <option v-for="unit in leadTimeUnits" :key="unit.value" :value="unit.value">{{ unit.label }}</option>
+                                                                            </select>
+                                                                            <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit estimasi indent" @click.stop="startInlineItemEdit(req, it, 'lead_time')">
+                                                                                {{ selectedLeadTime(it) ? leadTimeLabel(selectedLeadTime(it), selectedLeadTimeUnit(it)) : '-' }}
                                                                             </button>
-                                                                            <span v-if="!inlineItemEdit || inlineItemEdit.itemId !== it.id || inlineItemEdit.field !== 'lead_time'" class="text-xs text-[#6b6a68]">hari</span>
                                                                         </template>
                                                                     </div>
                                                                 </td>
@@ -2347,7 +2457,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                     <template v-else-if="selectedPrice(it)">
                                                                         <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit harga" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(markedUpBreakdown(selectedPrice(it), req).total) }}</button>
-                                                                        <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}<span v-if="markedUpBreakdown(selectedPrice(it), req).marked_up" class="ml-1 text-[#0b4a3d] font-semibold">· markup 10%</span></div>
+                                                                        <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}<span v-if="markedUpBreakdown(selectedPrice(it), req).marked_up" class="ml-1 text-[#0b4a3d] font-semibold">· markup {{ markedUpBreakdown(selectedPrice(it), req).markup_pct }}%</span></div>
                                                                     </template>
                                                                     <button v-else type="button" class="text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk isi harga" @click.stop="startInlineItemEdit(req, it, 'price')">-</button>
                                                                 </td>
@@ -2392,7 +2502,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                 placeholder="30"
                                                                                 class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
                                                                             />
-                                                                            <span class="text-xs text-[#6b6a68]">hari</span>
+                                                                            <SelectInput v-model="editingItem.lead_time_unit" :options="leadTimeUnits.map(({ value, label }) => ({ value, label }))" class="w-24" />
                                                                         </template>
                                                                     </div>
                                                                 </td>
@@ -2563,7 +2673,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                                 placeholder="30"
                                                                                                                 class="w-16 px-2 py-1.5 border border-[#e5e4df] rounded text-xs bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
                                                                                                             />
-                                                                                                            <span class="text-[11px] text-[#6b6a68] shrink-0">hari</span>
+                                                                                                            <SelectInput v-model="editingPriceOptionForm.lead_time_unit" :options="leadTimeUnits.map(({ value, label }) => ({ value, label }))" class="w-24 shrink-0" />
                                                                                                         </template>
                                                                                                     </div>
                                                                                                 </div>
@@ -2625,7 +2735,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                 <span>{{ opt.kind === 'vendor' ? 'Vendor' : (opt.kind === 'stock' ? 'Stok Internal' : 'Lainnya') }}</span>
                                                                                                 <span v-if="opt.vendor?.name">· {{ opt.vendor.name }}</span>
                                                                                                 <span v-if="opt.availability" class="inline-flex px-1.5 py-0.5 text-[10px] font-medium rounded" :class="opt.availability === 'indent' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'">
-                                                                                                    {{ opt.availability === 'indent' ? `Indent${opt.lead_time_days ? ` ${opt.lead_time_days} hari` : ''}` : 'Ready' }}
+                                                                                                    {{ opt.availability === 'indent' ? `Indent${opt.lead_time_days ? ` ${leadTimeLabel(opt.lead_time_days, opt.lead_time_unit)}` : ''}` : 'Ready' }}
                                                                                                 </span>
                                                                                             </div>
                                                                                             <div v-if="opt.brand" class="mt-1 inline-flex items-center gap-1 rounded bg-[#f0faf6] px-2 py-0.5 text-xs text-[#0F5C4D]"><span class="font-semibold">Merek:</span> {{ opt.brand }}</div>
@@ -2690,7 +2800,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <SelectInput v-model="editingItem.availability" :options="[{ value: 'ready', label: 'Ready' }, { value: 'indent', label: 'Indent' }]" class="w-24" />
                                                                     <template v-if="String(editingItem.availability).toLowerCase() === 'indent'">
                                                                         <input type="number" v-model.number="editingItem.lead_time" min="0" max="3650" placeholder="30" class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
-                                                                        <span class="text-xs text-[#6b6a68]">hari</span>
+                                                                        <SelectInput v-model="editingItem.lead_time_unit" :options="leadTimeUnits.map(({ value, label }) => ({ value, label }))" class="w-24" />
                                                                     </template>
                                                                 </div>
                                                             </td>
@@ -2982,7 +3092,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 <div class="text-[11px] text-[#6b6a68] mt-0.5">
                                     <span class="font-mono font-semibold text-[#0F5C4D]">{{ formatCurrency(s.cost_price) }}</span>
                                     · {{ s.tax_rate_name || 'Tanpa pajak' }}
-                                    · {{ s.availability === 'indent' ? `Indent ${s.lead_time_days || '?'} hari` : 'Ready' }}
+                                    · {{ s.availability === 'indent' ? `Indent ${s.lead_time_days ? leadTimeLabel(s.lead_time_days, s.lead_time_unit) : '?'}` : 'Ready' }}
                                     <span v-if="s.request_number"> · {{ s.request_number }}</span>
                                     <span v-if="s.request_date"> ({{ s.request_date }})</span>
                                 </div>
@@ -3052,7 +3162,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                     placeholder="30"
                                     class="w-20"
                                 />
-                                <span class="text-xs text-[#6b6a68] shrink-0">hari</span>
+                                <SelectInput v-model="priceOptionForm.lead_time_unit" :options="leadTimeUnits.map(({ value, label }) => ({ value, label }))" class="w-24 shrink-0" />
                             </template>
                         </div>
                     </div>

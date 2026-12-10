@@ -34,6 +34,7 @@ const navigation = [
         key: 'procurement',
         children: [
             { name: 'Request', route: 'requests.index' },
+            { name: 'Daftar Harga Item', route: 'item-prices.index' },
             { name: 'Quotation', route: 'quotations.index' },
             { name: 'PO Customer', route: 'customer-pos.index' },
             { name: 'PR Vendor', route: 'vendor-prs.index' },
@@ -84,13 +85,14 @@ const navGate = {
     'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin','manajemen-purchasing'),
     // Procurement
     'requests.index': () => hasAnyRole(...STAFF_ROLES),
+    'item-prices.index': () => hasAnyRole(...STAFF_ROLES),
     'quotations.index': () => hasAnyRole('it-admin', 'admin-procurement'),
     'customer-pos.index': () => hasAnyRole('it-admin', 'admin-procurement'),
     'vendor-prs.index': () => hasAnyRole('it-admin', 'admin-procurement'),
     'vendor-quotations.index': () => hasAnyRole('it-admin', 'admin-procurement'),
     'vendor-pos.index': () => hasAnyRole('it-admin', 'admin-procurement', 'finance-admin'),
     'vendor-invoices.index': () => hasAnyRole('it-admin', 'finance-admin', 'finance'),
-    'tukar-fakturs.index': () => hasAnyRole('it-admin', 'finance-admin', 'finance'),
+    'tukar-fakturs.index': () => hasAnyRole('it-admin'),
     // Logistik
     'goods-receipts.index': () => hasAnyRole('it-admin','logistik'),
     'delivery-orders.index': () => hasAnyRole('it-admin','logistik'),

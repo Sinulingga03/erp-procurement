@@ -3,23 +3,20 @@
 namespace App\Services\Extraction;
 
 use App\Models\Attachment;
+use App\Models\Company;
 use App\Models\Customer;
 use App\Models\ExtractionRun;
-use App\Models\Item;
-use App\Models\ItemAlias;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
-use App\Models\RequestItemRemark;
-use App\Models\RequestRemarkColumn;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vessel;
-use App\Services\DocumentNumberService;
+use App\Services\Items\ItemMasterService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Throwable;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ExtractionService
 {
@@ -29,7 +26,8 @@ class ExtractionService
         private readonly ExcelTextExtractor $excelTextExtractor,
         private readonly ExcelRequestParser $excelParser,
         private readonly RequestNumberResolver $numberResolver,
-        private readonly SpreadsheetGuard $spreadsheetGuard
+        private readonly SpreadsheetGuard $spreadsheetGuard,
+        private readonly ItemMasterService $itemMaster,
     ) {}
 
     /**
@@ -53,17 +51,17 @@ class ExtractionService
 
         $attachment = Attachment::create([
             'attachable_type' => RequestModel::class,
-            'attachable_id'   => 0,
-            'file_name'       => basename($storedPath),
-            'file_path'       => $storedPath,
-            'file_type'       => $file->getClientOriginalExtension(),
-            'kind'            => 'source',
-            'original_name'   => $file->getClientOriginalName(),
-            'mime'            => $file->getClientMimeType(),
-            'size'            => $file->getSize(),
-            'sha256'          => $sha256,
-            'is_private'      => true,
-            'uploaded_by'     => $user->id,
+            'attachable_id' => 0,
+            'file_name' => basename($storedPath),
+            'file_path' => $storedPath,
+            'file_type' => $file->getClientOriginalExtension(),
+            'kind' => 'source',
+            'original_name' => $file->getClientOriginalName(),
+            'mime' => $file->getClientMimeType(),
+            'size' => $file->getSize(),
+            'sha256' => $sha256,
+            'is_private' => true,
+            'uploaded_by' => $user->id,
         ]);
 
         $fullPath = Storage::disk('local')->path($storedPath);
@@ -95,14 +93,14 @@ class ExtractionService
         );
 
         $headerCustomerId = $customerId ?? $this->resolveCustomer($parsed['header']['customer'] ?? null);
-        $headerVesselId   = $vesselId ?? $this->resolveVessel($parsed['header']['vessel'] ?? null);
+        $headerVesselId = $vesselId ?? $this->resolveVessel($parsed['header']['vessel'] ?? null);
 
         // Nomor PR selalu di-resolve agar sumber & skor tebakan tersimpan,
         // meskipun header sudah memberi customer/kapal.
         $numberResolution = $this->numberResolver->resolve($requestNumber);
 
         $resolvedCustomerId = $headerCustomerId ?? $numberResolution['customer_id'];
-        $resolvedVesselId   = $headerVesselId   ?? $numberResolution['vessel_id'];
+        $resolvedVesselId = $headerVesselId ?? $numberResolution['vessel_id'];
 
         // Blokir bila dokumen/nomor yang sama sudah dipegang PIC lain,
         // kecuali role manajemen-purchasing dan super-admin (tetap diberi peringatan).
@@ -118,7 +116,7 @@ class ExtractionService
 
         if ($duplicateOwner !== null) {
             $ownerWarning = "Nomor request {$duplicateOwner['request_number']} sudah dimiliki oleh PIC lain: {$duplicateOwner['pic_name']}.";
-            $conflictNote = trim(($conflictNote ? $conflictNote . ' ' : '') . $ownerWarning);
+            $conflictNote = trim(($conflictNote ? $conflictNote.' ' : '').$ownerWarning);
         }
 
         $numberNeedsConfirmation = $conflictNote !== null
@@ -133,7 +131,7 @@ class ExtractionService
                 $parsed['header']['vessel'] ?? null
             );
             $resolvedCustomerId = $resolvedCustomerId ?? $infCustomerId;
-            $resolvedVesselId   = $resolvedVesselId   ?? $infVesselId;
+            $resolvedVesselId = $resolvedVesselId ?? $infVesselId;
         }
 
         // Perusahaan tidak ditebak. Bila header & nomor PR tidak memberi kode yang pasti,
@@ -144,12 +142,12 @@ class ExtractionService
         $companyId = null;
         $companyCode = $numberResolution['company_code'] ?? null;
         if ($companyCode) {
-            $companyId = \App\Models\Company::where('code', $companyCode)
+            $companyId = Company::where('code', $companyCode)
                 ->where('is_active', true)->value('id');
         }
 
         if (! $resolvedCustomerId && $resolvedVesselId) {
-            $ownerId = \App\Models\Vessel::whereKey($resolvedVesselId)->value('customer_id');
+            $ownerId = Vessel::whereKey($resolvedVesselId)->value('customer_id');
             if ($ownerId) {
                 $resolvedCustomerId = (int) $ownerId;
             }
@@ -180,12 +178,12 @@ class ExtractionService
             if (! $samePic && ! $sameCustomer) {
                 break;
             }
-            $requestNumber = $originalBase . '-' . $dupCount;
+            $requestNumber = $originalBase.'-'.$dupCount;
             $dupCount++;
         }
 
         $orderedBy = $parsed['header']['ordered_by'] ?? null;
-        $notes = $parsed['header']['notes'] ?? ('Ekstraksi dari file: ' . $file->getClientOriginalName());
+        $notes = $parsed['header']['notes'] ?? ('Ekstraksi dari file: '.$file->getClientOriginalName());
 
         // 4. Create Request and items in DB transaction
         $request = DB::transaction(function () use (
@@ -195,70 +193,78 @@ class ExtractionService
             $numberNeedsConfirmation, $conflictNote, $duplicateOwner
         ) {
             $req = RequestModel::create([
-                'request_number'                 => $requestNumber,
-                'customer_id'                    => $resolvedCustomerId,
-                'company_id'                     => $companyId,
-                'vessel_id'                      => $resolvedVesselId,
-                'pic_id'                         => $user->id,
-                'ordered_by'                     => $orderedBy,
-                'request_date'                   => $requestDate,
-                'source_attachment_id'           => $attachment->id,
-                'status'                         => 'draft',
-                'extraction_status'              => 'needs_review',
-                'version'                        => 1,
-                'notes'                          => $notes,
-                'number_source'                  => $numberResolution['source'] ?? null,
-                'number_confidence'              => $numberResolution['confidence'] ?? null,
-                'number_needs_confirmation'      => $numberNeedsConfirmation,
-                'number_conflict_note'           => $conflictNote,
+                'request_number' => $requestNumber,
+                'customer_id' => $resolvedCustomerId,
+                'company_id' => $companyId,
+                'vessel_id' => $resolvedVesselId,
+                'pic_id' => $user->id,
+                'ordered_by' => $orderedBy,
+                'request_date' => $requestDate,
+                'source_attachment_id' => $attachment->id,
+                'status' => 'draft',
+                'extraction_status' => 'needs_review',
+                'version' => 1,
+                'notes' => $notes,
+                'number_source' => $numberResolution['source'] ?? null,
+                'number_confidence' => $numberResolution['confidence'] ?? null,
+                'number_needs_confirmation' => $numberNeedsConfirmation,
+                'number_conflict_note' => $conflictNote,
             ]);
 
             // Link polymorphic attachment
             $attachment->update([
                 'attachable_type' => RequestModel::class,
-                'attachable_id'   => $req->id,
+                'attachable_id' => $req->id,
             ]);
 
             // Create RequestItems
             $createdItems = [];
             foreach ($parsed['items'] as $itemData) {
-                $matchedItem = $this->resolveItem($itemData['name_raw']);
                 $unitId = $this->resolveUnit($itemData['unit']);
 
                 // Parser sudah merangkum maker/part/ROB/App/remark ke dalam `spec`;
                 // di sini hanya menambahkan kategori sebagai konteks.
                 $combinedSpec = $itemData['spec'] ?? null;
-                if (!empty($itemData['category'])) {
-                    $combinedSpec = trim("Cat: {$itemData['category']}" . ($combinedSpec ? " | {$combinedSpec}" : ''));
+                if (! empty($itemData['category'])) {
+                    $combinedSpec = trim("Cat: {$itemData['category']}".($combinedSpec ? " | {$combinedSpec}" : ''));
                 }
 
+                // Sinkron ke master Item: cocokkan per item, buat nomor item otomatis bila belum ada.
+                $resolution = $this->itemMaster->resolveOrCreate(
+                    (string) $itemData['name_raw'],
+                    $unitId,
+                    $itemData['category'] ?? null,
+                    $combinedSpec,
+                );
+                $matchedItem = $resolution['item'];
+
                 $item = RequestItem::create([
-                    'request_id'   => $req->id,
-                    'line_no'      => $itemData['line_no'],
-                    'name_raw'     => $itemData['name_raw'],
-                    'item_id'      => $matchedItem?->id,
-                    'quantity'     => $itemData['quantity'] ?? 1,
-                    'unit_id'      => $unitId ?? $matchedItem?->unit_id,
-                    'spec'         => $combinedSpec,
-                    'needs_review' => $matchedItem === null || ($itemData['confidence'] < 0.7),
-                    'version'      => 1,
+                    'request_id' => $req->id,
+                    'line_no' => $itemData['line_no'],
+                    'name_raw' => $itemData['name_raw'],
+                    'item_id' => $matchedItem->id,
+                    'quantity' => $itemData['quantity'] ?? 1,
+                    'unit_id' => $unitId ?? $matchedItem->unit_id,
+                    'spec' => $combinedSpec,
+                    'needs_review' => $resolution['created'] || ($itemData['confidence'] < 0.7),
+                    'version' => 1,
                 ]);
 
                 // Persist remark from parser (fallback to combinedSpec) into "Remark / Deskripsi" column
                 $remarkValue = $itemData['remark'] ?? $combinedSpec;
-                if (!empty($remarkValue)) {
+                if (! empty($remarkValue)) {
                     $createdItems[] = ['item' => $item, 'value' => $remarkValue];
                 }
             }
 
             // Sync remarks to "Remark / Deskripsi" column
-            if (!empty($createdItems)) {
+            if (! empty($createdItems)) {
                 $remarkColumn = $req->remarkColumns()->where('label', 'Remark / Deskripsi')->first();
-                if (!$remarkColumn) {
+                if (! $remarkColumn) {
                     $nextPos = (int) $req->remarkColumns()->max('position') + 1;
                     $remarkColumn = $req->remarkColumns()->create([
-                        'label'              => 'Remark / Deskripsi',
-                        'position'           => $nextPos,
+                        'label' => 'Remark / Deskripsi',
+                        'position' => $nextPos,
                         'print_on_quotation' => true,
                     ]);
                 }
@@ -272,33 +278,33 @@ class ExtractionService
 
             // Record ExtractionRun
             ExtractionRun::create([
-                'request_id'       => $req->id,
-                'attachment_id'    => $attachment->id,
-                'method'           => 'text',
-                'parser_version'   => 'v1.0.0',
-                'status'           => $parseStatus,
-                'raw_output'       => [
-                    'text_preview'        => mb_substr($rawText, 0, 500),
-                    'item_count'          => count($parsed['items'] ?? []),
-                    'header_keys'         => array_keys($parsed['header'] ?? []),
+                'request_id' => $req->id,
+                'attachment_id' => $attachment->id,
+                'method' => 'text',
+                'parser_version' => 'v1.0.0',
+                'status' => $parseStatus,
+                'raw_output' => [
+                    'text_preview' => mb_substr($rawText, 0, 500),
+                    'item_count' => count($parsed['items'] ?? []),
+                    'header_keys' => array_keys($parsed['header'] ?? []),
                     'request_number_resolution' => $numberResolution,
-                    'duplicate_owner'     => $duplicateOwner,
+                    'duplicate_owner' => $duplicateOwner,
                 ],
                 'field_confidence' => $parsed['field_confidence'] ?? [],
-                'duration_ms'      => $durationMs,
-                'error'            => $error,
+                'duration_ms' => $durationMs,
+                'error' => $error,
             ]);
 
             return $req;
         });
 
         return [
-            'request'        => $request->fresh(['items.item', 'items.unit', 'customer', 'vessel']),
-            'attachment'     => $attachment,
-            'status'         => $parseStatus,
-            'items_count'    => count($parsed['items']),
-            'confidence'     => $parsed['field_confidence'],
-            'duration_ms'    => $durationMs,
+            'request' => $request->fresh(['items.item', 'items.unit', 'customer', 'vessel']),
+            'attachment' => $attachment,
+            'status' => $parseStatus,
+            'items_count' => count($parsed['items']),
+            'confidence' => $parsed['field_confidence'],
+            'duration_ms' => $durationMs,
         ];
     }
 
@@ -346,11 +352,11 @@ class ExtractionService
 
         if ($user->hasAnyRole(['super-admin', 'manajemen-purchasing'])) {
             return [
-                'request_id'     => (int) $conflict->id,
+                'request_id' => (int) $conflict->id,
                 'request_number' => $ownerNumber,
-                'pic_id'         => (int) $conflict->pic_id,
-                'pic_name'       => $ownerName,
-                'matched_by'     => $duplicateNumber ? 'number' : 'file',
+                'pic_id' => (int) $conflict->pic_id,
+                'pic_name' => $ownerName,
+                'matched_by' => $duplicateNumber ? 'number' : 'file',
             ];
         }
 
@@ -363,7 +369,7 @@ class ExtractionService
             : "Dokumen ini sudah pernah diunggah pada request {$ownerNumber} milik {$ownerName}.";
 
         throw ValidationException::withMessages([
-            'file' => $reason . ' PIC lain tidak boleh memakai nomor/dokumen yang sama. Buka request lama atau minta admin memindahkan PIC.',
+            'file' => $reason.' PIC lain tidak boleh memakai nomor/dokumen yang sama. Buka request lama atau minta admin memindahkan PIC.',
         ]);
     }
 
@@ -442,17 +448,24 @@ class ExtractionService
 
     private function resolveCustomer(?string $name): ?int
     {
-        if (! $name) return null;
+        if (! $name) {
+            return null;
+        }
         $cust = Customer::where('name', 'like', "%{$name}%")->first();
+
         return $cust?->id;
     }
 
     private function resolveVessel(?string $name): ?int
     {
-        if (! $name) return null;
+        if (! $name) {
+            return null;
+        }
 
         $name = trim(preg_replace('/\s+/', ' ', $name));
-        if ($name === '') return null;
+        if ($name === '') {
+            return null;
+        }
 
         // Varian nama: apa adanya, angka→romawi, romawi→angka ("Megan Zouves 1" ↔ "Megan Zouves I")
         $variants = array_values(array_unique(array_filter([
@@ -488,7 +501,7 @@ class ExtractionService
                 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
             $n = (int) $m[1];
 
-            return isset($map[$n]) ? ' ' . $map[$n] : $m[0];
+            return isset($map[$n]) ? ' '.$map[$n] : $m[0];
         }, $name) ?? $name;
     }
 
@@ -499,97 +512,79 @@ class ExtractionService
             $map = ['I' => 1, 'II' => 2, 'III' => 3, 'IV' => 4, 'V' => 5, 'VI' => 6,
                 'VII' => 7, 'VIII' => 8, 'IX' => 9, 'X' => 10, 'XI' => 11, 'XII' => 12];
 
-            return ' ' . ($map[$m[1]] ?? $m[1]);
+            return ' '.($map[$m[1]] ?? $m[1]);
         }, $name) ?? $name;
     }
 
-    private function resolveItem(string $nameRaw): ?Item
-    {
-        $normalized = strtolower(trim(preg_replace('/[^a-z0-9]/i', '', $nameRaw)));
-        if ($normalized === '') return null;
-
-        // 1. Exact alias match
-        $alias = ItemAlias::where('alias_normalized', $normalized)->first();
-        if ($alias) {
-            return $alias->item;
-        }
-
-        // 2. Direct name match
-        $direct = Item::where('name', 'like', "%{$nameRaw}%")->first();
-        if ($direct) {
-            return $direct;
-        }
-
-        return null;
-    }
-
     private function resolveUnit(?string $unitName): ?int
-        {
-            if (! $unitName) return null;
-
-            $normalized = strtoupper(trim($unitName));
-
-            // 1. Exact match by code (master data)
-            $byCode = Unit::where('code', $normalized)->where('is_active', true)->first();
-            if ($byCode) {
-                return $byCode->id;
-            }
-
-            // 2. Exact match by name (master data)
-            $byName = Unit::where('name', $normalized)->where('is_active', true)->first();
-            if ($byName) {
-                return $byName->id;
-            }
-
-            // 3. Alias map fallback (legacy codes/aliases)
-            $map = [
-                'PCS'    => 'Piece / Buah',
-                'PC'     => 'Piece / Buah',
-                'BH'     => 'Buah',
-                'BUAH'   => 'Buah',
-                'ROLL'   => 'Roll',
-                'ROL'    => 'Roll',
-                'PAIL'   => 'Pail / Ember',
-                'M'      => 'Meter',
-                'MTR'    => 'Meter',
-                'KG'     => 'Kilogram',
-                'L'      => 'Liter',
-                'LTR'    => 'Liter',
-                'SET'    => 'Set',
-                'BOX'    => 'Box / Dus',
-                'DUS'    => 'Box / Dus',
-                'BAR'    => 'Batang / Lonjor',
-                'BTL'    => 'Botol / Bottle',
-                'CAN'    => 'Kaleng / Can',
-                'COIL'   => 'Coil / Kumparan',
-                'DRM'    => 'Drum',
-                'IBC'    => 'IBC Tank',
-                'LBR'    => 'Lembar / Sheet',
-                'LOT'    => 'Lot',
-                'LUMPSUM'=> 'Lumpsum',
-                'M2'     => 'Meter persegi',
-                'ORG'    => 'Orang',
-                'PAK'    => 'Pak / Kemasan',
-                'PRS'    => 'Pasang / Pair',
-                'RIM'    => 'Rim',
-                'STR'    => 'Strip',
-                'TRP'    => 'Trip',
-                'TUB'    => 'Tube',
-                'UNIT'   => 'Unit (sistem/aset)',
-                'DZN'    => 'Lusin / Dozen',
-                'GR'     => 'Gram',
-                'GRS'    => 'Gross',
-                'HARI'   => 'Hari',
-                'JAM'    => 'Jam',
-                'JASA'   => 'Jasa / Pekerjaan',
-                'TON'    => 'Ton',
-            ];
-
-            $target = $map[$normalized] ?? $unitName;
-            $unit = Unit::where('name', 'like', "%{$target}%")->where('is_active', true)->first();
-
-            return $unit?->id;
+    {
+        if (! $unitName) {
+            return null;
         }
+
+        $normalized = strtoupper(trim($unitName));
+
+        // 1. Exact match by code (master data)
+        $byCode = Unit::where('code', $normalized)->where('is_active', true)->first();
+        if ($byCode) {
+            return $byCode->id;
+        }
+
+        // 2. Exact match by name (master data)
+        $byName = Unit::where('name', $normalized)->where('is_active', true)->first();
+        if ($byName) {
+            return $byName->id;
+        }
+
+        // 3. Alias map fallback (legacy codes/aliases)
+        $map = [
+            'PCS' => 'Piece / Buah',
+            'PC' => 'Piece / Buah',
+            'BH' => 'Buah',
+            'BUAH' => 'Buah',
+            'ROLL' => 'Roll',
+            'ROL' => 'Roll',
+            'PAIL' => 'Pail / Ember',
+            'M' => 'Meter',
+            'MTR' => 'Meter',
+            'KG' => 'Kilogram',
+            'L' => 'Liter',
+            'LTR' => 'Liter',
+            'SET' => 'Set',
+            'BOX' => 'Box / Dus',
+            'DUS' => 'Box / Dus',
+            'BAR' => 'Batang / Lonjor',
+            'BTL' => 'Botol / Bottle',
+            'CAN' => 'Kaleng / Can',
+            'COIL' => 'Coil / Kumparan',
+            'DRM' => 'Drum',
+            'IBC' => 'IBC Tank',
+            'LBR' => 'Lembar / Sheet',
+            'LOT' => 'Lot',
+            'LUMPSUM' => 'Lumpsum',
+            'M2' => 'Meter persegi',
+            'ORG' => 'Orang',
+            'PAK' => 'Pak / Kemasan',
+            'PRS' => 'Pasang / Pair',
+            'RIM' => 'Rim',
+            'STR' => 'Strip',
+            'TRP' => 'Trip',
+            'TUB' => 'Tube',
+            'UNIT' => 'Unit (sistem/aset)',
+            'DZN' => 'Lusin / Dozen',
+            'GR' => 'Gram',
+            'GRS' => 'Gross',
+            'HARI' => 'Hari',
+            'JAM' => 'Jam',
+            'JASA' => 'Jasa / Pekerjaan',
+            'TON' => 'Ton',
+        ];
+
+        $target = $map[$normalized] ?? $unitName;
+        $unit = Unit::where('name', 'like', "%{$target}%")->where('is_active', true)->first();
+
+        return $unit?->id;
+    }
 
     /**
      * Infer customer & vessel from ordered_by string (e.g. "S Hermes" → vessel Hermes → customer).
@@ -597,7 +592,9 @@ class ExtractionService
      */
     private function resolveFromOrderedBy(?string $orderedBy, ?string $parsedCustomer = null, ?string $parsedVessel = null): array
     {
-        if (! $orderedBy) return [null, null];
+        if (! $orderedBy) {
+            return [null, null];
+        }
 
         $normalized = strtolower(trim($orderedBy));
         // Remove common prefixes like "S ", "MV ", "MT ", "KRI "

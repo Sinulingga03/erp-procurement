@@ -3,6 +3,19 @@
 <head>
     <meta charset="utf-8">
     <title>RFQ {{ $request->request_number }}</title>
+@php
+    // Durasi indent tersimpan dalam hari; tampilkan sesuai satuan pilihan (hari/minggu/bulan).
+    $leadText = function ($value, $unit = 'hari') {
+        if ($value === null || $value === '' || $value === '-') {
+            return '';
+        }
+        $unit = in_array($unit, ['hari', 'minggu', 'bulan'], true) ? $unit : 'hari';
+        $divisor = $unit === 'minggu' ? 7 : ($unit === 'bulan' ? 30 : 1);
+        $amount = round(((float) $value) / $divisor, 2);
+        $text = rtrim(rtrim(number_format($amount, 2, ',', '.'), '0'), ',');
+        return $text . ' ' . $unit;
+    };
+@endphp
     <style>
         @page { size: A4 landscape; margin: 12mm 12mm 14mm 12mm; }
         * { box-sizing: border-box; }
@@ -168,7 +181,7 @@
                         {{ ucfirst(strtolower($item['availability'])) }}
                     </span>
                     @if(strtolower($item['availability']) === 'indent' && !empty($item['lead_time']) && $item['lead_time'] !== '-')
-                        <div class="item-sub">{{ $item['lead_time'] }} hari</div>
+                        <div class="item-sub">{{ $leadText($item['lead_time'], $item['lead_time_unit'] ?? 'hari') }}</div>
                     @endif
                 </td>
             </tr>
@@ -198,7 +211,8 @@
                             <td>
                                 @php
                                     $av = $opt['availability'] === '-' ? '-' : ucfirst(strtolower($opt['availability']));
-                                    $lt = $opt['lead_time_days'] !== '-' && !empty($opt['lead_time_days']) ? ' - ' . $opt['lead_time_days'] . ' hr' : '';
+                                    $ltDays = $opt['lead_time_days'] ?? null;
+                                    $lt = (!empty($ltDays) && $ltDays !== '-') ? ' - ' . $leadText($ltDays, $opt['lead_time_unit'] ?? 'hari') : '';
                                 @endphp
                                 {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
                             </td>
@@ -294,8 +308,7 @@
             'qty'    => (float) $it['qty'],
             'unit'   => (string) ($it['unit'] ?: '-'),
             'status' => $it['availability'] === '-' ? '-' : ucfirst(strtolower((string) $it['availability'])),
-            'lead'   => ($it['lead_time'] === null || $it['lead_time'] === '' || $it['lead_time'] === '-')
-                            ? '' : $it['lead_time'] . ' hari',
+            'lead'   => $leadText($it['lead_time'] ?? null, $it['lead_time_unit'] ?? 'hari'),
         ];
 
         if (empty($it['options'])) {
@@ -313,7 +326,7 @@
                 'brand'      => (string) ($opt['brand'] ?: '-'),
                 'opt_status' => $opt['availability'] === '-' ? '-' : ucfirst(strtolower((string) $opt['availability']))
                                     . (strtolower((string) $opt['availability']) === 'indent' && !empty($opt['lead_time_days']) && $opt['lead_time_days'] !== '-'
-                                        ? ' ' . $opt['lead_time_days'] . ' hr' : ''),
+                                        ? ' ' . $leadText($opt['lead_time_days'], $opt['lead_time_unit'] ?? 'hari') : ''),
                 'price'      => (float) $opt['dpp'],
                 'tax'        => (float) $opt['tax_rate'] * 100,
                 'total'      => (float) $opt['total_price'],

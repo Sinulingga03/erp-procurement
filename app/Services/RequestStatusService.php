@@ -22,79 +22,79 @@ class RequestStatusService
     public const APPROVER_ROLES = ['super-admin', 'admin-procurement', 'manajemen-purchasing'];
 
     public const MATRIX = [
-                'price' => [
-                    'label' => 'Input harga',
-                    'from'  => ['needs_review', 'returned'],
-                    'to'    => 'in_pricing',
-                    'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
-                    'pic_owner_only' => true,
-                ],
-                'submit' => [
-                    'label' => 'Ajukan approval',
-                    'from'  => ['in_pricing'],
-                    'to'    => 'submitted',
-                    'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
-                    'pic_owner_only' => true,
-                ],
-                // Role yang boleh menyetujui HARUS sama dengan role yang boleh menolak (approve ↔ return).
-                // Definisi sekali di constant APPROVER_ROLES agar tidak bisa drift.
-                'approve' => [
-                    'label' => 'Setujui Harga',
-                    'from'  => ['submitted'],
-                    'to'    => 'approved',
-                    'roles' => self::APPROVER_ROLES,
-                    'no_self_approval' => true,
-                    'self_approval_exempt_roles' => ['super-admin', 'manajemen-purchasing'],
-                ],
-                'return' => [
-                    'label' => 'Tolak Harga',
-                    'from'  => ['submitted'],
-                    'to'    => 'returned',
-                    'roles' => self::APPROVER_ROLES,
-                    'require_reason' => true,
-                ],
-                'unapprove' => [
-                                                    'label' => 'Tolak Setuju (Kembali ke Input Harga)',
-                                                    'from'  => ['approved'],
-                                                    'to'    => 'in_pricing',
-                                                    'roles' => ['super-admin'],
-                                                    'require_reason' => true,
-                                                ],
-            'send' => [
-                'label' => 'Kirim',
-                'from'  => ['approved'],
-                'to'    => 'sent',
-                'roles' => ['super-admin', 'admin-procurement'],
-            ],
-            'complete' => [
-                'label' => 'Selesaikan',
-                'from'  => ['sent'],
-                'to'    => 'complete',
-                'roles' => ['super-admin', 'admin-procurement'],
-            ],
-            'cancel' => [
-                'label' => 'Batalkan',
-                'from'  => ['extracting', 'needs_review', 'in_pricing', 'returned', 'submitted', 'approved', 'sent'],
-                'to'    => 'cancelled',
-                'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
-                'pic_owner_only' => true,
-                'require_reason' => true,
-            ],
-        ];
+        'price' => [
+            'label' => 'Input harga',
+            'from' => ['needs_review', 'returned'],
+            'to' => 'in_pricing',
+            'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
+            'pic_owner_only' => true,
+        ],
+        'submit' => [
+            'label' => 'Ajukan approval',
+            'from' => ['in_pricing'],
+            'to' => 'submitted',
+            'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
+            'pic_owner_only' => true,
+        ],
+        // Role yang boleh menyetujui HARUS sama dengan role yang boleh menolak (approve ↔ return).
+        // Definisi sekali di constant APPROVER_ROLES agar tidak bisa drift.
+        'approve' => [
+            'label' => 'Setujui Harga',
+            'from' => ['submitted'],
+            'to' => 'approved',
+            'roles' => self::APPROVER_ROLES,
+            'no_self_approval' => true,
+            'self_approval_exempt_roles' => ['super-admin', 'manajemen-purchasing'],
+        ],
+        'return' => [
+            'label' => 'Tolak Harga',
+            'from' => ['submitted'],
+            'to' => 'returned',
+            'roles' => self::APPROVER_ROLES,
+            'require_reason' => true,
+        ],
+        'unapprove' => [
+            'label' => 'Tolak Setuju (Kembali ke Input Harga)',
+            'from' => ['approved'],
+            'to' => 'in_pricing',
+            'roles' => self::APPROVER_ROLES,
+            'require_reason' => true,
+        ],
+        'send' => [
+            'label' => 'Kirim',
+            'from' => ['approved'],
+            'to' => 'sent',
+            'roles' => ['super-admin', 'admin-procurement'],
+        ],
+        'complete' => [
+            'label' => 'Selesaikan',
+            'from' => ['sent'],
+            'to' => 'complete',
+            'roles' => ['super-admin', 'admin-procurement'],
+        ],
+        'cancel' => [
+            'label' => 'Batalkan',
+            'from' => ['extracting', 'needs_review', 'in_pricing', 'returned', 'submitted', 'approved', 'sent'],
+            'to' => 'cancelled',
+            'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
+            'pic_owner_only' => true,
+            'require_reason' => true,
+        ],
+    ];
 
     public const TERMINAL_STATUSES = ['complete', 'cancelled'];
 
     /** Matriks status-ke-status, diturunkan dari MATRIX. */
     public const ALLOWED_TRANSITIONS = [
-        'extracting'   => ['needs_review', 'cancelled'],
+        'extracting' => ['needs_review', 'cancelled'],
         'needs_review' => ['in_pricing', 'cancelled'],
-        'in_pricing'   => ['submitted', 'cancelled'],
-        'submitted'    => ['approved', 'returned', 'cancelled'],
-        'returned'     => ['in_pricing', 'cancelled'],
-        'approved'     => ['sent', 'in_pricing', 'cancelled'],
-        'sent'         => ['complete', 'cancelled'],
-        'complete'     => [],
-        'cancelled'    => [],
+        'in_pricing' => ['submitted', 'cancelled'],
+        'submitted' => ['approved', 'returned', 'cancelled'],
+        'returned' => ['in_pricing', 'cancelled'],
+        'approved' => ['sent', 'in_pricing', 'cancelled'],
+        'sent' => ['complete', 'cancelled'],
+        'complete' => [],
+        'cancelled' => [],
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}
@@ -127,8 +127,8 @@ class RequestStatusService
         if (! empty($rule['no_self_approval'])
                     && (int) $request->pic_id === (int) $user->id
                     && ! $user->hasAnyRole($rule['self_approval_exempt_roles'] ?? [])) {
-                    return false;
-                }
+            return false;
+        }
 
         return true;
     }
@@ -162,13 +162,18 @@ class RequestStatusService
         ));
     }
 
-    public function transition(Request $request, string $newStatus, User $user, ?string $reason = null): Request
+    public function transition(Request $request, string $newStatus, User $user, ?string $reason = null, ?string $action = null): Request
     {
         $currentStatus = $request->extraction_status ?? 'in_pricing';
-        $action = ($currentStatus === 'approved' && $newStatus === 'returned')
-            ? 'unapprove'
-            : $this->actionForStatus($newStatus);
-        $rule = $action ? self::MATRIX[$action] : null;
+
+        if ($action) {
+            $rule = self::MATRIX[$action] ?? null;
+        } else {
+            $action = ($currentStatus === 'approved' && $newStatus === 'returned')
+                ? 'unapprove'
+                : $this->actionForStatus($newStatus);
+            $rule = $action ? self::MATRIX[$action] : null;
+        }
 
         if (! $rule || $rule['to'] !== $newStatus) {
             throw ValidationException::withMessages([
@@ -220,11 +225,11 @@ class RequestStatusService
         $request->status = match ($newStatus) {
             'extracting', 'needs_review', 'in_pricing', 'returned' => 'draft',
             'submitted' => 'submitted',
-            'approved'  => 'approved',
-            'sent'      => 'sent',
-            'complete'  => 'complete',
+            'approved' => 'approved',
+            'sent' => 'sent',
+            'complete' => 'complete',
             'cancelled' => 'cancelled',
-            default     => 'draft',
+            default => 'draft',
         };
         // Status merupakan perubahan pada request yang sama; naikkan version agar
         // klien berikutnya mengirim token optimistik yang sesuai dengan DB.
@@ -232,12 +237,12 @@ class RequestStatusService
         $request->save();
 
         StatusHistory::create([
-            'model_type'  => Request::class,
-            'model_id'    => $request->id,
+            'model_type' => Request::class,
+            'model_id' => $request->id,
             'from_status' => $oldStatus,
-            'to_status'   => $newStatus,
-            'changed_by'  => $user->id,
-            'reason'      => $reason,
+            'to_status' => $newStatus,
+            'changed_by' => $user->id,
+            'reason' => $reason,
         ]);
 
         $this->audit->record(
@@ -258,8 +263,8 @@ class RequestStatusService
         return array_map(
             fn (string $action) => [
                 'action' => $action,
-                'label'  => self::MATRIX[$action]['label'],
-                'to'     => self::MATRIX[$action]['to'],
+                'label' => self::MATRIX[$action]['label'],
+                'to' => self::MATRIX[$action]['to'],
             ],
             self::allowedActions($request, $user)
         );

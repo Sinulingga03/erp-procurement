@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers\Procurement;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Attachment;
+use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
+use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vendor;
@@ -16,27 +19,28 @@ use App\Models\Vessel;
 use App\Services\AuditLogger;
 use App\Services\DocumentSequence;
 use App\Services\RequestStatusService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class RequestController extends Controller
 {
     use ClampsPerPage;
 
     public const WORKFLOW_STATUSES = [
-        'extracting'   => 'Ekstraksi PDF',
+        'extracting' => 'Ekstraksi PDF',
         'needs_review' => 'Perlu Review',
-        'in_pricing'   => 'Input Harga',
-        'submitted'    => 'Menunggu Approval',
-        'returned'     => 'Dikembalikan',
-        'approved'     => 'Disetujui',
-        'sent'         => 'Terkirim',
-        'complete'     => 'Selesai',
-        'cancelled'    => 'Dibatalkan',
+        'in_pricing' => 'Input Harga',
+        'submitted' => 'Menunggu Approval',
+        'returned' => 'Dikembalikan',
+        'approved' => 'Disetujui',
+        'sent' => 'Terkirim',
+        'complete' => 'Selesai',
+        'cancelled' => 'Dibatalkan',
     ];
 
     /**
@@ -45,21 +49,20 @@ class RequestController extends Controller
      */
     private const STATUS_SORT_PRIORITY = [
         'needs_review' => 1,
-        'extracting'   => 2,
-        'in_pricing'   => 3,
-        'submitted'    => 4,
-        'returned'     => 5,
-        'approved'     => 6,
-        'sent'         => 7,
-        'complete'     => 8,
-        'cancelled'    => 9,
+        'extracting' => 2,
+        'in_pricing' => 3,
+        'submitted' => 4,
+        'returned' => 5,
+        'approved' => 6,
+        'sent' => 7,
+        'complete' => 8,
+        'cancelled' => 9,
     ];
 
     public function __construct(
         private RequestStatusService $statusService,
         private AuditLogger $auditLogger
-    ) {
-    }
+    ) {}
 
     private function isAdmin(User $user): bool
     {
@@ -79,47 +82,47 @@ class RequestController extends Controller
         }
 
         $query = RequestModel::query()
-          ->select('requests.*')
+            ->select('requests.*')
           // Lampiran langsung (bukan dokumen sumber) — dipakai juga untuk sort lampiran.
-          ->selectSub(function ($sub) {
-              $sub->from('attachments as a')
-                  ->whereRaw('a.attachable_type = ?', [RequestModel::class])
-                  ->whereRaw('a.attachable_id = requests.id')
-                  ->whereNotIn('a.kind', ['pdf_source', 'excel_source', 'source'])
-                  ->selectRaw('1')->limit(1);
-          }, 'direct_attachment_exists')
+            ->selectSub(function ($sub) {
+                $sub->from('attachments as a')
+                    ->whereRaw('a.attachable_type = ?', [RequestModel::class])
+                    ->whereRaw('a.attachable_id = requests.id')
+                    ->whereNotIn('a.kind', ['pdf_source', 'excel_source', 'source'])
+                    ->selectRaw('1')->limit(1);
+            }, 'direct_attachment_exists')
           // Lampiran per opsi harga menempel ke PriceOption (morph), bukan ke Request.
-          ->selectSub(function ($sub) {
-              $sub->from('price_options as po')
-                  ->join('request_items as ri', 'ri.id', '=', 'po.request_item_id')
-                  ->join('attachments as a', function ($join) {
-                      $join->on('a.attachable_id', '=', 'po.id')
-                          ->where('a.attachable_type', '=', PriceOption::class);
-                  })
-                  ->whereRaw('ri.request_id = requests.id')
-                  ->where('a.kind', 'price_option_attachment')
-                  ->selectRaw('1')->limit(1);
-          }, 'price_option_attachment_exists')
-          ->with([
-              'customer:id,name,code',
-              'company:id,name,code',
-              'vessel:id,name,code',
-              'pic:id,name',
-              // Relasi morph "latest of many" memakai join beralias, jadi kolom harus
-              // dikualifikasi (attachments.*) — dan FK morph wajib ikut agar hasil
-              // eager-load bisa dicocokkan ke parent.
-              'sourceAttachment' => fn ($q) => $q->select([
-                  'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
-                  'attachments.file_name', 'attachments.original_name', 'attachments.mime',
-                  'attachments.size', 'attachments.is_private',
-              ]),
-              // Lampiran terbaru untuk tombol akses cepat di daftar.
-              'latestAttachment' => fn ($q) => $q->select([
-                  'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
-                  'attachments.file_name', 'attachments.original_name', 'attachments.mime',
-                  'attachments.size', 'attachments.created_at', 'attachments.updated_at',
-              ]),
-          ])->withCount('items');
+            ->selectSub(function ($sub) {
+                $sub->from('price_options as po')
+                    ->join('request_items as ri', 'ri.id', '=', 'po.request_item_id')
+                    ->join('attachments as a', function ($join) {
+                        $join->on('a.attachable_id', '=', 'po.id')
+                            ->where('a.attachable_type', '=', PriceOption::class);
+                    })
+                    ->whereRaw('ri.request_id = requests.id')
+                    ->where('a.kind', 'price_option_attachment')
+                    ->selectRaw('1')->limit(1);
+            }, 'price_option_attachment_exists')
+            ->with([
+                'customer:id,name,code',
+                'company:id,name,code',
+                'vessel:id,name,code',
+                'pic:id,name',
+                // Relasi morph "latest of many" memakai join beralias, jadi kolom harus
+                // dikualifikasi (attachments.*) — dan FK morph wajib ikut agar hasil
+                // eager-load bisa dicocokkan ke parent.
+                'sourceAttachment' => fn ($q) => $q->select([
+                    'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
+                    'attachments.file_name', 'attachments.original_name', 'attachments.mime',
+                    'attachments.size', 'attachments.is_private',
+                ]),
+                // Lampiran terbaru untuk tombol akses cepat di daftar.
+                'latestAttachment' => fn ($q) => $q->select([
+                    'attachments.id', 'attachments.attachable_id', 'attachments.attachable_type',
+                    'attachments.file_name', 'attachments.original_name', 'attachments.mime',
+                    'attachments.size', 'attachments.created_at', 'attachments.updated_at',
+                ]),
+            ])->withCount('items');
 
         if ($owner === 'mine') {
             $query->where('pic_id', $user->id);
@@ -165,12 +168,12 @@ class RequestController extends Controller
             $dir = $sort === 'latest_attachment' ? 'desc' : 'asc';
             // Gabungkan waktu lampiran langsung dan lampiran opsi harga. Derived table
             // tidak boleh mereferensikan kolom query luar, jadi pakai CASE + skalar.
-            $directMax = "(select max(a.updated_at) from attachments a
-                where a.attachable_type = ? and a.attachable_id = requests.id)";
-            $poMax = "(select max(a.updated_at) from attachments a
+            $directMax = '(select max(a.updated_at) from attachments a
+                where a.attachable_type = ? and a.attachable_id = requests.id)';
+            $poMax = '(select max(a.updated_at) from attachments a
                 join price_options po on po.id = a.attachable_id and a.attachable_type = ?
                 join request_items ri on ri.id = po.request_item_id
-                where ri.request_id = requests.id)";
+                where ri.request_id = requests.id)';
             $query->orderByRaw(
                 "case when coalesce($directMax, '1970-01-01') >= coalesce($poMax, '1970-01-01')
                       then coalesce($directMax, '1970-01-01')
@@ -192,8 +195,33 @@ class RequestController extends Controller
             ->paginate($perPage)
             ->withQueryString();
 
+        // Ambil lampiran opsi harga terbaru sekaligus untuk seluruh halaman,
+        // bukan menjalankan satu query per request.
+        $fallbackLatestByRequest = [];
+        $fallbackRequestIds = $paginator->getCollection()
+            ->filter(fn (RequestModel $req) => ! $req->latestAttachment && $req->price_option_attachment_exists)
+            ->modelKeys();
+        if ($fallbackRequestIds !== []) {
+            $fallbackRows = Attachment::query()
+                ->select('attachments.*', 'request_items.request_id as fallback_request_id')
+                ->join('price_options', function ($join) {
+                    $join->on('price_options.id', '=', 'attachments.attachable_id')
+                        ->where('attachments.attachable_type', '=', PriceOption::class);
+                })
+                ->join('request_items', 'request_items.id', '=', 'price_options.request_item_id')
+                ->whereIn('request_items.request_id', $fallbackRequestIds)
+                ->where('attachments.kind', 'price_option_attachment')
+                ->orderByDesc('attachments.updated_at')
+                ->orderByDesc('attachments.id')
+                ->get();
+            // Baris pertama per request = lampiran terbaru (updated_at desc).
+            foreach ($fallbackRows as $attachment) {
+                $fallbackLatestByRequest[$attachment->fallback_request_id] ??= $attachment;
+            }
+        }
+
         // Tambahkan aksi yang tersedia per baris untuk UI
-        $paginator->getCollection()->transform(function (RequestModel $req) use ($user) {
+        $paginator->getCollection()->transform(function (RequestModel $req) use ($user, $fallbackLatestByRequest) {
             $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
             // Penanda boolean: 1 = punya lampiran, 0 = tanpa lampiran.
             $req->setAttribute(
@@ -203,27 +231,18 @@ class RequestController extends Controller
             $latest = $req->latestAttachment;
             $latestUrlOptionId = null;
             if (! $latest && $req->price_option_attachment_exists) {
-                // Lampiran hanya ada di opsi harga: pakai yang paling baru agar tombol
-                // akses cepat tetap punya tujuan.
-                $latest = Attachment::query()
-                    ->where('attachable_type', PriceOption::class)
-                    ->where('kind', 'price_option_attachment')
-                    ->whereIn('attachable_id', PriceOption::query()
-                        ->select('price_options.id')
-                        ->join('request_items', 'request_items.id', '=', 'price_options.request_item_id')
-                        ->where('request_items.request_id', $req->id))
-                    ->orderByDesc('updated_at')
-                    ->first();
+                // Use pre-fetched batch
+                $latest = $fallbackLatestByRequest[$req->id] ?? null;
                 $latestUrlOptionId = $latest?->attachable_id;
             }
             $req->setAttribute('latest_attachment', $latest ? [
-                'id'         => $latest->id,
-                'name'       => $latest->original_name ?: $latest->file_name,
-                'mime'       => $latest->mime,
-                'size'       => $latest->size,
+                'id' => $latest->id,
+                'name' => $latest->original_name ?: $latest->file_name,
+                'mime' => $latest->mime,
+                'size' => $latest->size,
                 'created_at' => optional($latest->created_at)->toIso8601String(),
                 'updated_at' => optional($latest->updated_at)->toIso8601String(),
-                'url'        => $latestUrlOptionId
+                'url' => $latestUrlOptionId
                     ? route('requests.price-options.attachments.show', [$req->id, $latestUrlOptionId, $latest->id])
                     : route('requests.attachments.show', [$req->id, $latest->id]),
             ] : null);
@@ -234,48 +253,49 @@ class RequestController extends Controller
                 'change_number' => $user->hasRole('super-admin'),
                 'transition' => $user->can('transition', [$req, 'price']),
             ]);
+
             return $req;
         });
 
         return Inertia::render('Procurement/Requests/Index', [
-            'items'       => $paginator,
-            'taxRates'    => \App\Models\TaxRate::where('active', true)
+            'items' => $paginator,
+            'taxRates' => TaxRate::where('active', true)
                 ->orderBy('rate')->get(['id', 'name', 'rate']),
-            'filters'     => [
-                'search'   => $request->query('search', ''),
-                'status'   => $request->query('status', ''),
-                'owner'    => $owner,
+            'filters' => [
+                'search' => $request->query('search', ''),
+                'status' => $request->query('status', ''),
+                'owner' => $owner,
                 'per_page' => $perPage,
                 'vessel_id' => $request->query('vessel_id', ''),
                 'pic_id' => $request->query('pic_id', ''),
                 'has_attachment' => $request->query('has_attachment', ''),
                 'sort' => $request->query('sort', ''),
             ],
-            'statuses'    => collect(self::WORKFLOW_STATUSES)
+            'statuses' => collect(self::WORKFLOW_STATUSES)
                 ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
                 ->values(),
             // Filter di atas tabel butuh pics & vessels sejak paint pertama.
             // Kalau lazy, kolom filter muncul setelah reload -> layout shift besar.
             // Jadi kirim eager pada load awal, lazy pada reload parsial berikutnya.
-            'pics'        => $admin
+            'pics' => $admin
                 ? ($isPartial ? Inertia::lazy(fn () => User::orderBy('name')->get(['id', 'name']))
                               : User::orderBy('name')->get(['id', 'name']))
                 : [],
-            'can'         => [
-                'create'       => $user->can('create', RequestModel::class),
-                'see_all'      => true,
+            'can' => [
+                'create' => $user->can('create', RequestModel::class),
+                'see_all' => true,
                 'change_owner' => $admin,
             ],
-            'counts'      => $this->statusCounts($user, $owner),
+            'counts' => $this->statusCounts($user, $owner),
             // Master data dikirim lazy: tidak ikut pada setiap pencarian/pagination.
-            'customers'   => Inertia::lazy(fn () => Customer::where('is_active', true)->get(['id', 'name', 'code'])),
-            'companies'   => Inertia::lazy(fn () => \App\Models\Company::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code'])),
-            'vessels'     => $isPartial
+            'customers' => Inertia::lazy(fn () => Customer::where('is_active', true)->get(['id', 'name', 'code'])),
+            'companies' => Inertia::lazy(fn () => Company::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code'])),
+            'vessels' => $isPartial
                 ? Inertia::lazy(fn () => Vessel::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'customer_id']))
                 : Vessel::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code', 'customer_id']),
             'masterItems' => Inertia::lazy(fn () => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id'])),
-            'units'       => Inertia::lazy(fn () => Unit::orderBy('name')->get(['id', 'name', 'code'])),
-            'vendors'     => Inertia::lazy(fn () => Vendor::where('is_active', true)->get(['id', 'name'])),
+            'units' => Inertia::lazy(fn () => Unit::orderBy('name')->get(['id', 'name', 'code'])),
+            'vendors' => Inertia::lazy(fn () => Vendor::where('is_active', true)->get(['id', 'name'])),
         ]);
     }
 
@@ -284,104 +304,107 @@ class RequestController extends Controller
         $this->authorize('view', $request);
 
         $request->load([
-                    'customer', 'vessel', 'pic',
-                    'items' => fn ($q) => $q->orderBy('line_no')
-                        ->with(['item.unit', 'unit', 'priceOptions.vendor', 'priceOptions.taxRate', 'priceOptions.attachments', 'remarks.column']),
-                    'remarkColumns',
-                ]);
+            'customer', 'vessel', 'pic',
+            'items' => fn ($q) => $q->orderBy('line_no')
+                ->with(['item.unit', 'unit', 'priceOptions.vendor', 'priceOptions.taxRate', 'priceOptions.attachments', 'remarks.column']),
+            'remarkColumns',
+        ]);
 
         return response()->json([
-                    'request' => [
-                        'id'                => $request->id,
-                        'version'           => $request->version,
-                        'items'             => $request->items->map(function ($item) use ($request) {
+            'request' => [
+                'id' => $request->id,
+                'version' => $request->version,
+                'markup_pct' => $request->markup_pct,
+                'items' => $request->items->map(function ($item) use ($request) {
                     return [
-                        'id'                  => $item->id,
-                        'line_no'             => $item->line_no,
-                        'name_raw'            => $item->name_raw,
-                        'item'                => $item->item ? [
-                            'id'   => $item->item->id,
+                        'id' => $item->id,
+                        'line_no' => $item->line_no,
+                        'name_raw' => $item->name_raw,
+                        'item' => $item->item ? [
+                            'id' => $item->item->id,
                             'name' => $item->item->name,
                             'code' => $item->item->code,
                             'unit' => $item->item->unit ? [
-                                'id'   => $item->item->unit->id,
+                                'id' => $item->item->unit->id,
                                 'name' => $item->item->unit->name,
                                 'code' => $item->item->unit->code,
                             ] : null,
                         ] : null,
-                        'unit'                => $item->unit ? [
-                            'id'   => $item->unit->id,
+                        'unit' => $item->unit ? [
+                            'id' => $item->unit->id,
                             'name' => $item->unit->name,
                             'code' => $item->unit->code,
                         ] : null,
-                        'quantity'            => $item->quantity,
-                        'spec'                => $item->spec,
-                        'availability'        => $item->availability,
-                        'lead_time'           => $item->lead_time,
-                        'needs_review'        => $item->needs_review,
-                        'price_options'       => $item->priceOptions->map(function ($opt) use ($request) {
+                        'quantity' => $item->quantity,
+                        'spec' => $item->spec,
+                        'availability' => $item->availability,
+                        'lead_time' => $item->lead_time,
+                        'lead_time_unit' => $item->lead_time_unit ?: 'hari',
+                        'needs_review' => $item->needs_review,
+                        'price_options' => $item->priceOptions->map(function ($opt) use ($request) {
                             return [
-                                'id'              => $opt->id,
+                                'id' => $opt->id,
                                 'request_item_id' => $opt->request_item_id,
-                                'kind'            => $opt->kind,
-                                'label'           => $opt->label,
-                                'vendor_id'       => $opt->vendor_id,
-                                'vendor'          => $opt->vendor ? ['id' => $opt->vendor->id, 'name' => $opt->vendor->name] : null,
-                                'brand'           => $opt->brand,
-                                'availability'    => $opt->availability,
-                                'cost_price'      => $opt->cost_price,
+                                'kind' => $opt->kind,
+                                'label' => $opt->label,
+                                'vendor_id' => $opt->vendor_id,
+                                'vendor' => $opt->vendor ? ['id' => $opt->vendor->id, 'name' => $opt->vendor->name] : null,
+                                'brand' => $opt->brand,
+                                'availability' => $opt->availability,
+                                'cost_price' => $opt->cost_price,
                                 'price_includes_tax' => $opt->price_includes_tax,
-                                'tax_rate_id'     => $opt->tax_rate_id,
-                                'tax'             => $opt->taxRate ? [
-                                    'id'   => $opt->taxRate->id,
+                                'tax_rate_id' => $opt->tax_rate_id,
+                                'tax' => $opt->taxRate ? [
+                                    'id' => $opt->taxRate->id,
                                     'name' => $opt->taxRate->name,
                                     'rate' => (float) $opt->taxRate->rate,
                                 ] : null,
-                                'lead_time_days'  => $opt->lead_time_days,
-                                'valid_until'     => $opt->valid_until,
-                                'note'            => $opt->note,
-                                'is_selected'     => $opt->is_selected,
-                                'attachments'     => $opt->attachments->map(fn ($att) => [
-                                    'id'         => $att->id,
-                                    'name'       => $att->original_name ?: $att->file_name,
-                                    'extension'  => strtolower((string) ($att->file_type ?: pathinfo($att->file_path, PATHINFO_EXTENSION))),
-                                    'size'       => (int) $att->size,
-                                    'mime'       => $att->mime,
-                                    'is_image'   => in_array(strtolower((string) ($att->file_type ?: pathinfo($att->file_path, PATHINFO_EXTENSION))), ['jpg', 'jpeg'], true),
-                                    'url'        => route('requests.price-options.attachments.show', [$request->id, $opt->id, $att->id]),
+                                'lead_time_days' => $opt->lead_time_days,
+                                'lead_time_unit' => $opt->lead_time_unit ?: 'hari',
+                                'valid_until' => $opt->valid_until,
+                                'note' => $opt->note,
+                                'is_selected' => $opt->is_selected,
+                                'attachments' => $opt->attachments->map(fn ($att) => [
+                                    'id' => $att->id,
+                                    'name' => $att->original_name ?: $att->file_name,
+                                    'extension' => strtolower((string) ($att->file_type ?: pathinfo($att->file_path, PATHINFO_EXTENSION))),
+                                    'size' => (int) $att->size,
+                                    'mime' => $att->mime,
+                                    'is_image' => in_array(strtolower((string) ($att->file_type ?: pathinfo($att->file_path, PATHINFO_EXTENSION))), ['jpg', 'jpeg'], true),
+                                    'url' => route('requests.price-options.attachments.show', [$request->id, $opt->id, $att->id]),
                                     'delete_url' => route('requests.price-options.attachments.destroy', [$request->id, $opt->id, $att->id]),
                                 ])->values()->all(),
                             ];
                         }),
-                        'remarks'             => $item->remarks->map(function ($r) {
+                        'remarks' => $item->remarks->map(function ($r) {
                             return [
-                                'id'        => $r->id,
+                                'id' => $r->id,
                                 'column_id' => $r->column_id,
-                                'value'     => $r->value,
+                                'value' => $r->value,
                                 'print_on_quotation' => (bool) $r->print_on_quotation,
-                                'column'    => $r->column ? [
-                                    'id'              => $r->column->id,
-                                    'label'           => $r->column->label,
+                                'column' => $r->column ? [
+                                    'id' => $r->column->id,
+                                    'label' => $r->column->label,
                                     'print_on_quotation' => $r->column->print_on_quotation,
                                 ] : null,
                             ];
                         }),
                     ];
                 }),
-                'remark_columns'      => $request->remarkColumns->map(function ($c) {
+                'remark_columns' => $request->remarkColumns->map(function ($c) {
                     return ['id' => $c->id, 'label' => $c->label, 'print_on_quotation' => $c->print_on_quotation];
                 }),
-                'attachments'         => $request->attachments()
+                'attachments' => $request->attachments()
                     ->where('kind', 'user_attachment')
                     ->orderByDesc('id')
                     ->get(['id', 'file_name', 'file_type', 'original_name', 'mime', 'size', 'created_at'])
                     ->map(fn ($a) => [
-                        'id'        => $a->id,
-                        'name'      => $a->original_name ?: $a->file_name,
+                        'id' => $a->id,
+                        'name' => $a->original_name ?: $a->file_name,
                         'extension' => strtolower($a->file_type ?: pathinfo($a->file_path, PATHINFO_EXTENSION)),
-                        'mime'      => $a->mime,
-                        'size'      => $a->size,
-                        'url'       => route('requests.attachments.show', [$request->id, $a->id]),
+                        'mime' => $a->mime,
+                        'size' => $a->size,
+                        'url' => route('requests.attachments.show', [$request->id, $a->id]),
                         'uploaded_at' => optional($a->created_at)->toIso8601String(),
                     ])->values()->all(),
             ],
@@ -415,11 +438,11 @@ class RequestController extends Controller
 
         return Inertia::render('Procurement/Requests/Create', [
             'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
-            'vessels'   => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
-            'items'     => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
-            'vendors'   => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'pics'      => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
-            'isAdmin'   => $this->isAdmin($user),
+            'vessels' => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
+            'items' => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
+            'vendors' => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'pics' => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
+            'isAdmin' => $this->isAdmin($user),
         ]);
     }
 
@@ -429,12 +452,12 @@ class RequestController extends Controller
         $user = $httpRequest->user();
 
         return response()->json([
-            'customers'   => Customer::where('is_active', true)->get(['id', 'name', 'code']),
-            'vessels'     => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
+            'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
+            'vessels' => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
             'masterItems' => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
-            'units'       => Unit::orderBy('name')->get(['id', 'name', 'code']),
-            'vendors'     => Vendor::where('is_active', true)->get(['id', 'name']),
-            'pics'        => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
+            'units' => Unit::orderBy('name')->get(['id', 'name', 'code']),
+            'vendors' => Vendor::where('is_active', true)->get(['id', 'name']),
+            'pics' => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
         ]);
     }
 
@@ -510,7 +533,7 @@ class RequestController extends Controller
         usort($words, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
         $anchorWord = $words[0] ?? null;
 
-        $candidates = \App\Models\PriceOption::query()
+        $candidates = PriceOption::query()
             ->whereHas('requestItem', function ($q) use ($itemId, $normalizedName, $anchorWord, $excludeRequestId) {
                 $q->whereHas('request', function ($rq) use ($excludeRequestId) {
                     $rq->whereNull('deleted_at')
@@ -527,7 +550,7 @@ class RequestController extends Controller
                     if ($normalizedName !== '') {
                         $method = $itemId ? 'orWhereRaw' : 'whereRaw';
                         if ($anchorWord !== null) {
-                            $matchQ->{$method}('LOWER(name_raw) LIKE ?', ['%' . $anchorWord . '%']);
+                            $matchQ->{$method}('LOWER(name_raw) LIKE ?', ['%'.$anchorWord.'%']);
                         } else {
                             $matchQ->{$method}('LOWER(TRIM(name_raw)) = ?', [$normalizedName]);
                         }
@@ -601,6 +624,7 @@ class RequestController extends Controller
                 'tax_rate_name' => $opt->taxRate?->name,
                 'availability' => $opt->availability ?: 'ready',
                 'lead_time_days' => $opt->lead_time_days,
+                'lead_time_unit' => $opt->lead_time_unit ?: 'hari',
                 'is_approved' => $isApproved,
                 'is_other_pic' => $isOtherPic,
                 'pic_name' => $req->pic?->name,
@@ -639,18 +663,18 @@ class RequestController extends Controller
         $this->authorize('create', RequestModel::class);
 
         $v = $request->validate([
-            'customer_id'  => 'required|exists:customers,id',
-            'vessel_id'    => 'nullable|exists:vessels,id',
-            'pic_id'       => 'nullable|exists:users,id',
+            'customer_id' => 'required|exists:customers,id',
+            'vessel_id' => 'nullable|exists:vessels,id',
+            'pic_id' => 'nullable|exists:users,id',
             'request_date' => 'required|date',
-            'ordered_by'   => 'nullable|string|max:255',
-            'notes'        => 'nullable|string',
-            'items'             => 'required|array|min:1',
-            'items.*.item_id'   => 'required|exists:items,id',
-            'items.*.quantity'  => 'required|numeric|min:0.01',
-            'items.*.unit_id'   => 'nullable|exists:units,id',
-            'items.*.spec'      => 'nullable|string|max:500',
-            'items.*.notes'     => 'nullable|string',
+            'ordered_by' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+            'items' => 'required|array|min:1',
+            'items.*.item_id' => 'required|exists:items,id',
+            'items.*.quantity' => 'required|numeric|min:0.01',
+            'items.*.unit_id' => 'nullable|exists:units,id',
+            'items.*.spec' => 'nullable|string|max:500',
+            'items.*.notes' => 'nullable|string',
             'items.*.vendor_id' => 'nullable|exists:vendors,id',
             'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
@@ -667,28 +691,28 @@ class RequestController extends Controller
                 $no = sprintf('REQ-%s-%04d', $year, $seq);
 
                 $model = RequestModel::create([
-                    'request_number'    => $no,
-                    'customer_id'       => $v['customer_id'],
-                    'vessel_id'         => $v['vessel_id'] ?? null,
-                    'pic_id'            => $picId,
-                    'request_date'      => $v['request_date'],
-                    'status'            => 'draft',
+                    'request_number' => $no,
+                    'customer_id' => $v['customer_id'],
+                    'vessel_id' => $v['vessel_id'] ?? null,
+                    'pic_id' => $picId,
+                    'request_date' => $v['request_date'],
+                    'status' => 'draft',
                     'extraction_status' => 'in_pricing',
-                    'ordered_by'        => $v['ordered_by'] ?? null,
-                    'notes'             => $v['notes'] ?? null,
+                    'ordered_by' => $v['ordered_by'] ?? null,
+                    'notes' => $v['notes'] ?? null,
                 ]);
 
                 foreach (array_values($v['items']) as $i => $item) {
                     $created = $model->items()->create([
-                        'item_id'  => $item['item_id'],
-                        'unit_id'  => $item['unit_id'] ?? null,
-                        'line_no'  => $i + 1,
+                        'item_id' => $item['item_id'],
+                        'unit_id' => $item['unit_id'] ?? null,
+                        'line_no' => $i + 1,
                         'quantity' => $item['quantity'],
-                        'spec'     => $item['spec'] ?? null,
-                        'notes'    => $item['notes'] ?? null,
+                        'spec' => $item['spec'] ?? null,
+                        'notes' => $item['notes'] ?? null,
                     ]);
 
-                    $price    = (float) ($item['unit_price'] ?? 0);
+                    $price = (float) ($item['unit_price'] ?? 0);
                     $vendorId = $item['vendor_id'] ?? null;
 
                     if ($price > 0 || $vendorId) {
@@ -697,21 +721,21 @@ class RequestController extends Controller
                             : null;
 
                         $created->priceOptions()->create([
-                            'kind'               => 'vendor',
-                            'label'              => $vendorName ?: 'Harga manual',
-                            'vendor_id'          => $vendorId ?: null,
-                            'cost_price'         => $price,
+                            'kind' => 'vendor',
+                            'label' => $vendorName ?: 'Harga manual',
+                            'vendor_id' => $vendorId ?: null,
+                            'cost_price' => $price,
                             'price_includes_tax' => false,
-                            'source'             => 'manual',
-                            'is_selected'        => true,
-                            'created_by'         => auth()->id(),
+                            'source' => 'manual',
+                            'is_selected' => true,
+                            'created_by' => auth()->id(),
                         ]);
                     }
                 }
 
                 return $model;
             });
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             if ((int) $e->getCode() === 23000) {
                 throw ValidationException::withMessages([
                     'request_number' => 'Nomor request sudah dipakai untuk pelanggan ini. Coba lagi.',
@@ -733,22 +757,22 @@ class RequestController extends Controller
             'vessel:id,name,code',
             'pic:id,name',
             'items' => fn ($q) => $q->orderBy('line_no')
-                                    ->select('id','request_id','line_no','name_raw','item_id','unit_id','quantity','spec','needs_review','availability','lead_time')
-                                    ->with([
-                                        'item:id,name,code,unit_id',
-                                        'item.unit:id,name,code',
-                                        'unit:id,name,code',
-                                        'priceOptions' => fn ($p) => $p->select('id','request_item_id','kind','label','vendor_id','brand','availability','cost_price','price_includes_tax','tax_rate_id','lead_time_days','valid_until','note','is_selected')->with('taxRate:id,name,rate'),
-                                        'remarks',
-                                    ]),
-            'quotations' => fn ($q) => $q->select('id','request_id','quotation_number','status','current_revision')
+                ->select('id', 'request_id', 'line_no', 'name_raw', 'item_id', 'unit_id', 'quantity', 'spec', 'needs_review', 'availability', 'lead_time', 'lead_time_unit')
+                ->with([
+                    'item:id,name,code,unit_id',
+                    'item.unit:id,name,code',
+                    'unit:id,name,code',
+                    'priceOptions' => fn ($p) => $p->select('id', 'request_item_id', 'kind', 'label', 'vendor_id', 'brand', 'availability', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'lead_time_days', 'lead_time_unit', 'valid_until', 'note', 'is_selected')->with('taxRate:id,name,rate'),
+                    'remarks',
+                ]),
+            'quotations' => fn ($q) => $q->select('id', 'request_id', 'quotation_number', 'status', 'current_revision')
                 ->with('currentRevision:id,quotation_id,total'),
             'statusHistories:id,model_type,model_id,from_status,to_status,changed_by,reason,created_at',
             'statusHistories.changedBy:id,name',
         ]);
 
         $quotations = $request->quotations->map(fn ($q) => $q->only([
-            'id','request_id','quotation_number','status',
+            'id', 'request_id', 'quotation_number', 'status',
         ]) + [
             'total_amount' => $q->currentRevision->first()?->total ?? 0,
         ]);
@@ -756,7 +780,7 @@ class RequestController extends Controller
         $attachments = $request->attachments()
             ->where('kind', 'user_attachment')
             ->orderByDesc('id')
-            ->get(['id','file_path','file_name','file_type','original_name','mime','size','created_at'])
+            ->get(['id', 'file_path', 'file_name', 'file_type', 'original_name', 'mime', 'size', 'created_at'])
             ->map(fn ($a) => [
                 'id' => $a->id,
                 'name' => $a->original_name ?: $a->file_name,
@@ -768,15 +792,15 @@ class RequestController extends Controller
             ])->values()->all();
 
         return Inertia::render('Procurement/Requests/Show', [
-            'request'   => $request->only([
-                'id','request_number','customer_id','vessel_id','pic_id','request_date',
-                'ordered_by','notes','status','extraction_status','version','created_at','updated_at',
-                'number_source','number_confidence','number_needs_confirmation','number_conflict_note',
+            'request' => $request->only([
+                'id', 'request_number', 'customer_id', 'vessel_id', 'pic_id', 'request_date',
+                'ordered_by', 'notes', 'status', 'extraction_status', 'version', 'created_at', 'updated_at',
+                'number_source', 'number_confidence', 'number_needs_confirmation', 'number_conflict_note',
             ]) + [
                 'customer' => $request->customer,
-                'vessel'   => $request->vessel,
-                'pic'      => $request->pic,
-                'items'    => $request->items,
+                'vessel' => $request->vessel,
+                'pic' => $request->pic,
+                'items' => $request->items,
                 'quotations' => $quotations,
                 'status_histories' => $request->statusHistories,
                 'attachments' => $attachments,
@@ -784,7 +808,7 @@ class RequestController extends Controller
             'sourcePdf' => $request->sourceAttachment ? [
                 'name' => $request->sourceAttachment->original_name,
                 'size' => $request->sourceAttachment->size,
-                'url'  => route('requests.source-pdf', $request),
+                'url' => route('requests.source-pdf', $request),
             ] : null,
             'canManageAttachments' => $httpRequest->user()->can('update', $request),
             'canChangeNumber' => $httpRequest->user()->hasRole('super-admin'),
@@ -797,12 +821,12 @@ class RequestController extends Controller
         $request->load(['items.item', 'items.priceOptions' => fn ($q) => $q->where('is_selected', true)->with('vendor')]);
 
         return Inertia::render('Procurement/Requests/Edit', [
-            'request'   => $request,
+            'request' => $request,
             'customers' => Customer::where('is_active', true)->get(['id', 'name', 'code']),
-            'vessels'   => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
-            'items'     => Item::where('is_active', true)->with('unit')->get(['id', 'name', 'code', 'unit_id']),
-            'vendors'   => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'pics'      => User::all(['id', 'name']),
+            'vessels' => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
+            'items' => Item::where('is_active', true)->with('unit')->get(['id', 'name', 'code', 'unit_id']),
+            'vendors' => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'pics' => User::all(['id', 'name']),
         ]);
     }
 
@@ -813,18 +837,18 @@ class RequestController extends Controller
 
         // pic_id sengaja tidak divalidasi: pengalihan PIC hanya lewat changeOwner (admin).
         $v = $httpRequest->validate([
-            'customer_id'  => 'required|exists:customers,id',
-            'vessel_id'    => 'nullable|exists:vessels,id',
+            'customer_id' => 'required|exists:customers,id',
+            'vessel_id' => 'nullable|exists:vessels,id',
             'request_date' => 'required|date',
-            'ordered_by'   => 'nullable|string|max:255',
-            'notes'        => 'nullable|string',
-            'version'      => 'required|integer',
-            'items'              => 'sometimes|array',
-            'items.*.id'         => 'nullable|integer',
-            'items.*.item_id'    => 'nullable|exists:items,id',
-            'items.*.quantity'   => 'nullable|numeric|min:0.0001',
-            'items.*.notes'      => 'nullable|string',
-            'items.*.vendor_id'  => 'nullable|exists:vendors,id',
+            'ordered_by' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+            'version' => 'required|integer',
+            'items' => 'sometimes|array',
+            'items.*.id' => 'nullable|integer',
+            'items.*.item_id' => 'nullable|exists:items,id',
+            'items.*.quantity' => 'nullable|numeric|min:0.0001',
+            'items.*.notes' => 'nullable|string',
+            'items.*.vendor_id' => 'nullable|exists:vendors,id',
             'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
 
@@ -833,10 +857,10 @@ class RequestController extends Controller
         $itemRows = $v['items'] ?? null;
         unset($v['items']);
         if (isset($v['request_date'])) {
-            $v['request_date'] = \Illuminate\Support\Carbon::parse($v['request_date'])->toDateString();
+            $v['request_date'] = Carbon::parse($v['request_date'])->toDateString();
         }
 
-        $old = $request->only(['customer_id','vessel_id','request_date','ordered_by','notes']);
+        $old = $request->only(['customer_id', 'vessel_id', 'request_date', 'ordered_by', 'notes']);
         $this->atomicUpdate($request, $version, $v);
 
         if (is_array($itemRows)) {
@@ -860,7 +884,7 @@ class RequestController extends Controller
                     $item->save();
 
                     $vendorId = $row['vendor_id'] ?? null;
-                    $price    = isset($row['unit_price']) ? (float) $row['unit_price'] : null;
+                    $price = isset($row['unit_price']) ? (float) $row['unit_price'] : null;
 
                     if (! $vendorId && ($price === null || $price <= 0)) {
                         continue;
@@ -880,14 +904,14 @@ class RequestController extends Controller
                         $option->save();
                     } else {
                         $item->priceOptions()->create([
-                            'kind'               => 'vendor',
-                            'label'              => $vendorName ?: 'Harga manual',
-                            'vendor_id'          => $vendorId ?: null,
-                            'cost_price'         => $price ?? 0,
+                            'kind' => 'vendor',
+                            'label' => $vendorName ?: 'Harga manual',
+                            'vendor_id' => $vendorId ?: null,
+                            'cost_price' => $price ?? 0,
                             'price_includes_tax' => false,
-                            'source'             => 'manual',
-                            'is_selected'        => true,
-                            'created_by'         => auth()->id(),
+                            'source' => 'manual',
+                            'is_selected' => true,
+                            'created_by' => auth()->id(),
                         ]);
                     }
                 }
@@ -899,7 +923,7 @@ class RequestController extends Controller
             $request,
             $request,
             $old,
-            $request->fresh()->only(['customer_id','vessel_id','request_date','ordered_by','notes']),
+            $request->fresh()->only(['customer_id', 'vessel_id', 'request_date', 'ordered_by', 'notes']),
             null
         );
 
@@ -959,7 +983,7 @@ class RequestController extends Controller
         $saved = [];
         try {
             foreach ($validated['files'] as $file) {
-                $path = $file->store('request-attachments/' . $request->id, 'local');
+                $path = $file->store('request-attachments/'.$request->id, 'local');
                 $extension = strtolower($file->getClientOriginalExtension());
                 $attachment = $request->attachments()->create([
                     'file_name' => basename($path),
@@ -983,7 +1007,7 @@ class RequestController extends Controller
             throw $e;
         }
 
-        return back()->with('success', count($saved) . ' lampiran berhasil diunggah.');
+        return back()->with('success', count($saved).' lampiran berhasil diunggah.');
     }
 
     public function showAttachment(RequestModel $request, Attachment $attachment)
@@ -1000,6 +1024,7 @@ class RequestController extends Controller
         abort_unless($path && is_file($path), 404, 'File tidak ditemukan.');
 
         $safeName = preg_replace('/[^\\pL\\pN\\-_. ]+/u', '_', (string) $attachment->original_name) ?: 'lampiran';
+
         return response()->download($path, substr($safeName, 0, 150), [
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
@@ -1032,21 +1057,25 @@ class RequestController extends Controller
         $this->assertEditable($request);
 
         $v = $httpRequest->validate([
-            'customer_id'        => 'sometimes|required|exists:customers,id',
-            'company_id'         => 'sometimes|nullable|exists:companies,id',
-            'vessel_id'          => 'nullable|exists:vessels,id',
+            'customer_id' => 'sometimes|required|exists:customers,id',
+            'company_id' => 'sometimes|nullable|exists:companies,id',
+            'vessel_id' => 'nullable|exists:vessels,id',
             'vessel_name_custom' => 'nullable|string|max:255',
-            'request_date'       => 'sometimes|required|date',
-            'ordered_by'         => 'nullable|string|max:255',
-            'notes'              => 'nullable|string',
-            'version'            => 'required|integer',
+            'request_date' => 'sometimes|required|date',
+            'ordered_by' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+            'markup_pct' => 'nullable|numeric|min:0|max:1000',
+            'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
-        $old = $request->only(['customer_id','company_id','vessel_id','vessel_name_custom','request_date','ordered_by','notes']);
+        $old = $request->only(['customer_id', 'company_id', 'vessel_id', 'vessel_name_custom', 'request_date', 'ordered_by', 'notes', 'markup_pct']);
         unset($v['version']);
+        if (! in_array($request->extraction_status, ['approved', 'sent', 'complete'], true)) {
+            unset($v['markup_pct']);
+        }
         if (isset($v['request_date'])) {
-            $v['request_date'] = \Illuminate\Support\Carbon::parse($v['request_date'])->toDateString();
+            $v['request_date'] = Carbon::parse($v['request_date'])->toDateString();
         }
 
         // Kapal harus milik pelanggan yang dipakai. Inline edit pelanggan tidak
@@ -1055,7 +1084,7 @@ class RequestController extends Controller
         $customerId = (int) ($v['customer_id'] ?? $request->customer_id);
         $vesselId = array_key_exists('vessel_id', $v) ? $v['vessel_id'] : null;
         if (array_key_exists('vessel_id', $v) && $vesselId) {
-            $belongs = \App\Models\Vessel::whereKey($vesselId)->where('customer_id', $customerId)->exists();
+            $belongs = Vessel::whereKey($vesselId)->where('customer_id', $customerId)->exists();
             if (! $belongs) {
                 throw ValidationException::withMessages([
                     'vessel_id' => 'Kapal tidak terdaftar pada pelanggan yang dipilih.',
@@ -1064,7 +1093,7 @@ class RequestController extends Controller
             $v['vessel_name_custom'] = null;
         } elseif (! array_key_exists('vessel_id', $v) && isset($v['customer_id'])) {
             $currentVessel = $request->vessel_id
-                ? \App\Models\Vessel::find($request->vessel_id)
+                ? Vessel::find($request->vessel_id)
                 : null;
             if ($currentVessel && (int) $currentVessel->customer_id !== (int) $v['customer_id']) {
                 $v['vessel_id'] = null;
@@ -1078,7 +1107,7 @@ class RequestController extends Controller
             $request,
             $request,
             $old,
-            $request->fresh()->only(['customer_id','company_id','vessel_id','vessel_name_custom','request_date','ordered_by','notes']),
+            $request->fresh()->only(['customer_id', 'company_id', 'vessel_id', 'vessel_name_custom', 'request_date', 'ordered_by', 'notes', 'markup_pct']),
             null
         );
 
@@ -1095,7 +1124,7 @@ class RequestController extends Controller
 
         $v = $httpRequest->validate([
             'request_number' => 'required|string|max:100',
-            'reason'         => 'nullable|string|max:500',
+            'reason' => 'nullable|string|max:500',
         ]);
 
         $newNumber = trim($v['request_number']);
@@ -1142,15 +1171,16 @@ class RequestController extends Controller
         $this->assertEditable($request);
 
         $v = $httpRequest->validate([
-            'item_id'      => 'nullable|exists:items,id',
-            'name_raw'     => 'nullable|string|max:500|required_without:item_id',
-            'spec'         => 'nullable|string|max:500',
-            'unit_id'      => 'nullable|exists:units,id',
-            'quantity'     => 'required|numeric|min:0.0001',
-            'notes'        => 'nullable|string',
+            'item_id' => 'nullable|exists:items,id',
+            'name_raw' => 'nullable|string|max:500|required_without:item_id',
+            'spec' => 'nullable|string|max:500',
+            'unit_id' => 'nullable|exists:units,id',
+            'quantity' => 'required|numeric|min:0.0001',
+            'notes' => 'nullable|string',
             'availability' => 'nullable|string|in:ready,indent',
-            'lead_time'    => 'nullable|integer|min:0|max:3650',
-            'version'      => 'required|integer',
+            'lead_time' => 'nullable|integer|min:0|max:3650',
+            'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
+            'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
@@ -1167,15 +1197,16 @@ class RequestController extends Controller
             $lineNo = (int) $locked->items()->max('line_no') + 1;
 
             $created = $locked->items()->create([
-                'item_id'      => $v['item_id'] ?? null,
-                'name_raw'     => $v['name_raw'] ?? null,
-                'spec'         => $v['spec'] ?? null,
-                'unit_id'      => $v['unit_id'] ?? null,
-                'quantity'     => $v['quantity'],
-                'notes'        => $v['notes'] ?? null,
+                'item_id' => $v['item_id'] ?? null,
+                'name_raw' => $v['name_raw'] ?? null,
+                'spec' => $v['spec'] ?? null,
+                'unit_id' => $v['unit_id'] ?? null,
+                'quantity' => $v['quantity'],
+                'notes' => $v['notes'] ?? null,
                 'availability' => $v['availability'] ?? null,
-                'lead_time'    => $v['lead_time'] ?? null,
-                'line_no'      => $lineNo,
+                'lead_time' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time'] ?? null) : null,
+                'lead_time_unit' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_unit'] ?? 'hari') : 'hari',
+                'line_no' => $lineNo,
                 'needs_review' => empty($v['item_id']),
             ]);
 
@@ -1191,7 +1222,7 @@ class RequestController extends Controller
             $request,
             $item,
             [],
-            $item->only(['item_id','name_raw','spec','unit_id','quantity','line_no']),
+            $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'line_no']),
             null
         );
 
@@ -1205,22 +1236,31 @@ class RequestController extends Controller
         abort_unless($item->request_id === $request->id, 404);
 
         $v = $httpRequest->validate([
-            'item_id'  => 'nullable|exists:items,id',
+            'item_id' => 'nullable|exists:items,id',
             'name_raw' => 'nullable|string|max:500',
-            'spec'     => 'nullable|string|max:500',
-            'unit_id'  => 'nullable|exists:units,id',
+            'spec' => 'nullable|string|max:500',
+            'unit_id' => 'nullable|exists:units,id',
             'quantity' => 'sometimes|required|numeric|min:0.0001',
-            'notes'    => 'nullable|string',
+            'notes' => 'nullable|string',
             'availability' => 'nullable|string|in:ready,indent',
-            'lead_time'    => 'nullable|string|max:100',
-            'version'  => 'required|integer',
+            'lead_time' => 'nullable|string|max:100',
+            'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
+            'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
-        $old = $item->only(['item_id','name_raw','spec','unit_id','quantity','notes','availability','lead_time']);
+        $old = $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit']);
         unset($v['version']);
         if (array_key_exists('item_id', $v) && $v['item_id']) {
             $v['needs_review'] = false;
+        }
+
+        $effectiveAvailability = $v['availability'] ?? $item->availability;
+        if ($effectiveAvailability !== 'indent') {
+            $v['lead_time'] = null;
+            $v['lead_time_unit'] = 'hari';
+        } elseif (! array_key_exists('lead_time_unit', $v)) {
+            $v['lead_time_unit'] = $item->lead_time_unit ?: 'hari';
         }
 
         DB::transaction(function () use ($request, $item, $v, $version) {
@@ -1243,13 +1283,13 @@ class RequestController extends Controller
             $request,
             $item,
             $old,
-            $item->fresh()->only(['item_id','name_raw','spec','unit_id','quantity','notes','availability','lead_time']),
+            $item->fresh()->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit']),
             null
         );
 
         if ($httpRequest->wantsJson()) {
             return response()->json([
-                'ok'      => true,
+                'ok' => true,
                 'version' => (int) $request->version,
                 'message' => 'Item diperbarui.',
             ]);
@@ -1266,11 +1306,11 @@ class RequestController extends Controller
 
         $v = $httpRequest->validate([
             'version' => 'required|integer',
-            'reason'  => 'required|string|max:500',
+            'reason' => 'required|string|max:500',
         ]);
 
         $version = (int) $v['version'];
-        $old = $item->only(['item_id','name_raw','spec','unit_id','quantity']);
+        $old = $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity']);
 
         DB::transaction(function () use ($request, $item, $v, $version, $httpRequest) {
             $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
@@ -1281,7 +1321,7 @@ class RequestController extends Controller
             }
 
             $item->deleted_reason = $v['reason'];
-            $item->deleted_by     = $httpRequest->user()->id;
+            $item->deleted_by = $httpRequest->user()->id;
             $item->save();
             $item->delete(); // soft delete
 
@@ -1303,36 +1343,36 @@ class RequestController extends Controller
     }
 
     public function transition(Request $httpRequest, RequestModel $request)
-        {
-            $v = $httpRequest->validate([
-                'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove',
-                'reason' => 'nullable|string|max:500',
-                'version' => 'nullable|integer',
-            ]);
+    {
+        $v = $httpRequest->validate([
+            'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove',
+            'reason' => 'nullable|string|max:500',
+            'version' => 'nullable|integer',
+        ]);
 
-            abort_unless($httpRequest->user()->can('transition', [$request, $v['action']]), 403);
+        abort_unless($httpRequest->user()->can('transition', [$request, $v['action']]), 403);
 
-            $target = \App\Services\RequestStatusService::MATRIX[$v['action']]['to'] ?? null;
-            $clientVersion = isset($v['version']) ? (int) $v['version'] : null;
+        $target = RequestStatusService::MATRIX[$v['action']]['to'] ?? null;
+        $clientVersion = isset($v['version']) ? (int) $v['version'] : null;
 
-            DB::transaction(function () use ($request, $v, $target, $clientVersion, $httpRequest) {
-                $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+        DB::transaction(function () use ($request, $v, $target, $clientVersion, $httpRequest) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
 
-                if ($clientVersion !== null && (int) $locked->version !== $clientVersion) {
-                    throw ValidationException::withMessages([
-                        'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
-                    ]);
-                }
+            if ($clientVersion !== null && (int) $locked->version !== $clientVersion) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
 
-                $this->statusService->transition($locked, $target, $httpRequest->user(), $v['reason'] ?? null);
+            $this->statusService->transition($locked, $target, $httpRequest->user(), $v['reason'] ?? null, $v['action']);
 
-                $request->setRawAttributes($locked->getAttributes(), true);
-            });
+            $request->setRawAttributes($locked->getAttributes(), true);
+        });
 
-            $request->refresh();
+        $request->refresh();
 
-            return back()->with('success', 'Status request diperbarui menjadi '.self::WORKFLOW_STATUSES[$request->extraction_status].'.');
-        }
+        return back()->with('success', 'Status request diperbarui menjadi '.self::WORKFLOW_STATUSES[$request->extraction_status].'.');
+    }
 
     public function changeOwner(Request $httpRequest, RequestModel $request)
     {
@@ -1365,7 +1405,7 @@ class RequestController extends Controller
             return;
         }
         $isManagement = $user && $user->hasAnyRole(['admin-procurement', 'manajemen-purchasing']);
-        if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
+        if (! $isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Request pada status ini tidak dapat diubah.',
             ]);

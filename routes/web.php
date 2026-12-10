@@ -1,34 +1,21 @@
 <?php
 
-use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Api\SilloController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\InertiaPageBootController;
 use App\Http\Controllers\MasterData\CompanyController;
-use App\Http\Controllers\MasterData\CustomerController;
-use App\Http\Controllers\MasterData\VesselController;
-use App\Http\Controllers\MasterData\VendorController;
-use App\Http\Controllers\MasterData\ItemController;
 use App\Http\Controllers\MasterData\UnitController;
 use App\Http\Controllers\MasterData\UserController;
+use App\Http\Controllers\PrintController;
+use App\Http\Controllers\Procurement\ItemPriceController;
+use App\Http\Controllers\Procurement\PriceOptionController;
 use App\Http\Controllers\Procurement\RequestController;
 use App\Http\Controllers\Procurement\RequestExtractionController;
 use App\Http\Controllers\Procurement\RequestRemarkColumnController;
-use App\Http\Controllers\Procurement\PriceOptionController;
-use App\Http\Controllers\Procurement\QuotationController;
-use App\Http\Controllers\Procurement\CustomerPoController;
-use App\Http\Controllers\Procurement\VendorPrController;
-use App\Http\Controllers\Procurement\VendorQuotationController;
-use App\Http\Controllers\Procurement\VendorPoController;
-use App\Http\Controllers\Procurement\VendorInvoiceController;
-use App\Http\Controllers\Procurement\TukarFakturController;
-use App\Http\Controllers\Procurement\GoodsReceiptController;
-use App\Http\Controllers\Procurement\DeliveryOrderController;
-use App\Http\Controllers\Procurement\DeliveryController;
-use App\Http\Controllers\Procurement\CustomerInvoiceController;
-use App\Http\Controllers\PrintController;
-use App\Http\Controllers\Api\SilloController;
-use App\Http\Controllers\InertiaPageBootController;
-use Illuminate\Foundation\Application;
+use App\Http\Controllers\ProfileController;
+use App\Models\User;
+use App\Support\StaffRoles;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -36,6 +23,7 @@ Route::get('/', function () {
     if (auth()->check()) {
         return redirect()->route('dashboard');
     }
+
     return redirect()->route('login');
 });
 
@@ -48,13 +36,13 @@ Route::get('/inertia/page/{token}', InertiaPageBootController::class)
 // Login pintas untuk pengujian lokal. Wajib menyertakan ?token=... yang cocok
 // dengan DEV_LOGIN_TOKEN di .env, karena host ini juga diakses lewat LAN.
 if (app()->isLocal() && config('app.dev_login_token')) {
-    Route::get('/dev-login', function (\Illuminate\Http\Request $request) {
+    Route::get('/dev-login', function (Request $request) {
         abort_unless(
             hash_equals((string) config('app.dev_login_token'), (string) $request->query('token')),
             404
         );
 
-        $u = \App\Models\User::where('email', 'doski@sillo.group')->first() ?? \App\Models\User::first();
+        $u = User::where('email', 'doski@sillo.group')->first() ?? User::first();
         if ($u) {
             auth()->login($u);
         }
@@ -64,12 +52,12 @@ if (app()->isLocal() && config('app.dev_login_token')) {
 }
 
 Route::get('/dashboard', [DashboardController::class, '__invoke'])
-    ->middleware(['auth', 'verified', \App\Support\StaffRoles::middleware()])
+    ->middleware(['auth', 'verified', StaffRoles::middleware()])
     ->name('dashboard');
 
 Route::middleware('auth')->group(function () {
     // Role internal yang boleh melihat modul dokumen/print (bukan user tanpa role).
-    $staff = \App\Support\StaffRoles::middleware();
+    $staff = StaffRoles::middleware();
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -77,21 +65,21 @@ Route::middleware('auth')->group(function () {
 
     // Master Data
     // Baca (index/show) untuk semua role internal; tulis hanya admin master data.
-    $masterRead  = \App\Support\StaffRoles::middleware();
+    $masterRead = StaffRoles::middleware();
     $masterWrite = 'role:super-admin|it-admin|admin-procurement|manajemen-purchasing';
     Route::resource('companies', CompanyController::class)->middleware('role:super-admin|it-admin|finance-admin');
     Route::patch('companies/{company}/toggle-active', [CompanyController::class, 'toggleActive'])->name('companies.toggle-active')->middleware('role:super-admin|it-admin|finance-admin');
     foreach (['customers', 'vessels', 'vendors', 'items'] as $master) {
         // Tulis didaftarkan lebih dulu supaya /create tidak tertelan rute /{id}.
-        Route::resource($master, 'App\\Http\\Controllers\\MasterData\\' . ucfirst($master === 'items' ? 'item' : rtrim($master, 's')) . 'Controller')
+        Route::resource($master, 'App\\Http\\Controllers\\MasterData\\'.ucfirst($master === 'items' ? 'item' : rtrim($master, 's')).'Controller')
             ->except(['index', 'show'])->middleware($masterWrite);
-        Route::resource($master, 'App\\Http\\Controllers\\MasterData\\' . ucfirst($master === 'items' ? 'item' : rtrim($master, 's')) . 'Controller')
+        Route::resource($master, 'App\\Http\\Controllers\\MasterData\\'.ucfirst($master === 'items' ? 'item' : rtrim($master, 's')).'Controller')
             ->only(['index', 'show'])->middleware($masterRead);
     }
     Route::resource('units', UnitController::class)->middleware('role:super-admin|it-admin|finance-admin');
 
     // Kelola user: hanya super-admin dan it-admin.
-        Route::middleware('role:super-admin|it-admin')->group(function () {
+    Route::middleware('role:super-admin|it-admin')->group(function () {
         Route::patch('users/{user}/verify', [UserController::class, 'verify'])->name('users.verify');
         Route::resource('users', UserController::class)->except(['show', 'create', 'edit']);
     });
@@ -107,6 +95,8 @@ Route::middleware('auth')->group(function () {
     Route::get('requests/search-items', [RequestController::class, 'searchItems'])->name('requests.search-items')->middleware($staff);
     Route::get('requests/search-vendors', [RequestController::class, 'searchVendors'])->name('requests.search-vendors')->middleware($staff);
     Route::get('requests/price-suggestions', [RequestController::class, 'priceSuggestions'])->name('requests.price-suggestions')->middleware($staff);
+    Route::get('item-prices', [ItemPriceController::class, 'index'])->name('item-prices.index')->middleware($staff);
+    Route::get('item-prices/options', [ItemPriceController::class, 'options'])->name('item-prices.options')->middleware($staff);
     Route::resource('requests', RequestController::class);
     Route::get('requests/{request}/detail', [RequestController::class, 'detail'])->name('requests.detail');
     Route::patch('requests/{request}/header', [RequestController::class, 'updateHeader'])->name('requests.header.update');
@@ -115,46 +105,51 @@ Route::middleware('auth')->group(function () {
     Route::patch('requests/{request}/items/{item}', [RequestController::class, 'updateItem'])->name('requests.items.update');
     Route::delete('requests/{request}/items/{item}', [RequestController::class, 'destroyItem'])->name('requests.items.destroy');
     Route::post('requests/{request}/transition', [RequestController::class, 'transition'])->name('requests.transition');
-        Route::patch('requests/{request}/owner', [RequestController::class, 'changeOwner'])->name('requests.owner.update');
+    Route::patch('requests/{request}/owner', [RequestController::class, 'changeOwner'])->name('requests.owner.update');
 
-        // Request Attachments
-        Route::post('requests/{request}/attachments', [RequestController::class, 'storeAttachment'])->name('requests.attachments.store');
-        Route::delete('requests/{request}/attachments/{attachment}', [RequestController::class, 'destroyAttachment'])->name('requests.attachments.destroy');
-        Route::get('requests/{request}/attachments/{attachment}', [RequestController::class, 'showAttachment'])->name('requests.attachments.show');
+    // Request Attachments
+    Route::post('requests/{request}/attachments', [RequestController::class, 'storeAttachment'])->name('requests.attachments.store');
+    Route::delete('requests/{request}/attachments/{attachment}', [RequestController::class, 'destroyAttachment'])->name('requests.attachments.destroy');
+    Route::get('requests/{request}/attachments/{attachment}', [RequestController::class, 'showAttachment'])->name('requests.attachments.show');
 
-        Route::post('requests/{procurementRequest}/remark-columns', [RequestRemarkColumnController::class, 'store'])->name('requests.remark-columns.store');
+    Route::post('requests/{procurementRequest}/remark-columns', [RequestRemarkColumnController::class, 'store'])->name('requests.remark-columns.store');
     Route::patch('requests/{procurementRequest}/remark-columns/{column}', [RequestRemarkColumnController::class, 'update'])->name('requests.remark-columns.update');
     Route::delete('requests/{procurementRequest}/remark-columns/{column}', [RequestRemarkColumnController::class, 'destroy'])->name('requests.remark-columns.destroy');
     Route::post('requests/{procurementRequest}/items/{item}/remarks', [RequestRemarkColumnController::class, 'updateItemRemark'])->name('requests.items.remarks.update');
 
     Route::post('requests/{procurementRequest}/items/{item}/price-options', [PriceOptionController::class, 'store'])->name('requests.items.price-options.store');
-        Route::patch('requests/{procurementRequest}/price-options/{option}/select', [PriceOptionController::class, 'select'])->name('requests.price-options.select');
-        Route::patch('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'update'])->name('requests.price-options.update');
-        Route::delete('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'destroy'])->name('requests.price-options.destroy');
-        Route::post('requests/{procurementRequest}/price-options/{option}/attachments', [PriceOptionController::class, 'storeAttachment'])->name('requests.price-options.attachments.store');
-        Route::delete('requests/{procurementRequest}/price-options/{option}/attachments/{attachment}', [PriceOptionController::class, 'destroyAttachment'])->name('requests.price-options.attachments.destroy');
-        Route::get('requests/{procurementRequest}/price-options/{option}/attachments/{attachment}', [PriceOptionController::class, 'showAttachment'])->name('requests.price-options.attachments.show');
+    Route::patch('requests/{procurementRequest}/price-options/{option}/select', [PriceOptionController::class, 'select'])->name('requests.price-options.select');
+    Route::patch('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'update'])->name('requests.price-options.update');
+    Route::delete('requests/{procurementRequest}/price-options/{option}', [PriceOptionController::class, 'destroy'])->name('requests.price-options.destroy');
+    Route::post('requests/{procurementRequest}/price-options/{option}/attachments', [PriceOptionController::class, 'storeAttachment'])->name('requests.price-options.attachments.store');
+    Route::delete('requests/{procurementRequest}/price-options/{option}/attachments/{attachment}', [PriceOptionController::class, 'destroyAttachment'])->name('requests.price-options.attachments.destroy');
+    Route::get('requests/{procurementRequest}/price-options/{option}/attachments/{attachment}', [PriceOptionController::class, 'showAttachment'])->name('requests.price-options.attachments.show');
 
     // Modul dokumen: baca untuk semua role internal, tulis sesuai tanggung jawab modul.
     $docWrite = [
-        'quotations'         => ['QuotationController', 'super-admin|admin-procurement|pic-purchasing'],
-        'customer-pos'       => ['CustomerPoController', 'super-admin|admin-procurement'],
-        'vendor-prs'         => ['VendorPrController', 'super-admin|admin-procurement'],
-        'vendor-quotations'  => ['VendorQuotationController', 'super-admin|admin-procurement'],
-        'vendor-pos'         => ['VendorPoController', 'super-admin|admin-procurement|finance-admin'],
-        'vendor-invoices'    => ['VendorInvoiceController', 'super-admin|finance-admin|finance'],
-        'tukar-fakturs'      => ['TukarFakturController', 'super-admin|finance-admin|finance'],
-        'goods-receipts'     => ['GoodsReceiptController', 'super-admin|logistik'],
-        'delivery-orders'    => ['DeliveryOrderController', 'super-admin|logistik'],
-        'deliveries'         => ['DeliveryController', 'super-admin|logistik'],
-        'customer-invoices'  => ['CustomerInvoiceController', 'super-admin|finance-admin|finance'],
+        'quotations' => ['QuotationController', 'super-admin|admin-procurement|pic-purchasing'],
+        'customer-pos' => ['CustomerPoController', 'super-admin|admin-procurement'],
+        'vendor-prs' => ['VendorPrController', 'super-admin|admin-procurement'],
+        'vendor-quotations' => ['VendorQuotationController', 'super-admin|admin-procurement'],
+        'vendor-pos' => ['VendorPoController', 'super-admin|admin-procurement|finance-admin'],
+        'vendor-invoices' => ['VendorInvoiceController', 'super-admin|finance-admin|finance'],
+        'goods-receipts' => ['GoodsReceiptController', 'super-admin|logistik'],
+        'delivery-orders' => ['DeliveryOrderController', 'super-admin|logistik'],
+        'deliveries' => ['DeliveryController', 'super-admin|logistik'],
+        'customer-invoices' => ['CustomerInvoiceController', 'super-admin|finance-admin|finance'],
     ];
     foreach ($docWrite as $slug => [$controller, $writeRoles]) {
-        Route::resource($slug, 'App\\Http\\Controllers\\Procurement\\' . $controller)
-            ->except(['index', 'show'])->middleware('role:' . $writeRoles);
-        Route::resource($slug, 'App\\Http\\Controllers\\Procurement\\' . $controller)
+        Route::resource($slug, 'App\\Http\\Controllers\\Procurement\\'.$controller)
+            ->except(['index', 'show'])->middleware('role:'.$writeRoles);
+        Route::resource($slug, 'App\\Http\\Controllers\\Procurement\\'.$controller)
             ->only(['index', 'show'])->middleware($staff);
     }
+
+    // Tukar Faktur: modul sementara disembunyikan, hanya it-admin (dan super-admin).
+    Route::middleware('role:super-admin|it-admin')->group(function () {
+        Route::resource('tukar-fakturs', 'App\\Http\\Controllers\\Procurement\\TukarFakturController');
+        Route::get('print/tukar-faktur/{tukarFaktur}', [PrintController::class, 'tukarFaktur'])->name('print.tukar-faktur');
+    });
 
     // Print routes
     Route::middleware($staff)->group(function () {
@@ -168,7 +163,6 @@ Route::middleware('auth')->group(function () {
         Route::get('print/vendor-po/{vendorPo}', [PrintController::class, 'vendorPo'])->name('print.vendor-po');
         Route::get('print/goods-receipt/{goodsReceipt}', [PrintController::class, 'goodsReceipt'])->name('print.goods-receipt');
         Route::get('print/vendor-invoice/{vendorInvoice}', [PrintController::class, 'vendorInvoice'])->name('print.vendor-invoice');
-        Route::get('print/tukar-faktur/{tukarFaktur}', [PrintController::class, 'tukarFaktur'])->name('print.tukar-faktur');
         Route::get('print/delivery-order/{deliveryOrder}', [PrintController::class, 'deliveryOrder'])->name('print.delivery-order');
         Route::get('print/customer-invoice/{customerInvoice}', [PrintController::class, 'customerInvoice'])->name('print.customer-invoice');
     });

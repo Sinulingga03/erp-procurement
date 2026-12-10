@@ -3,19 +3,22 @@
 namespace App\Http\Controllers\Procurement;
 
 use App\Http\Controllers\Controller;
+use App\Models\Attachment;
 use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
 use App\Models\Vendor;
+use App\Services\AuditLogger;
 use App\Services\VendorAutoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class PriceOptionController extends Controller
 {
     public function __construct(
-        private readonly \App\Services\AuditLogger $auditLogger,
+        private readonly AuditLogger $auditLogger,
         private readonly VendorAutoService $vendorAutoService
     ) {}
 
@@ -26,18 +29,19 @@ class PriceOptionController extends Controller
         abort_unless($item->request_id === $procurementRequest->id, 404);
 
         $v = $request->validate([
-            'kind'                => 'nullable|in:vendor,stock,other',
-            'label'               => 'nullable|string|max:128',
-            'vendor_id'           => 'nullable|exists:vendors,id',
-            'brand'               => 'nullable|string|max:128',
-            'availability'        => 'nullable|string|in:ready,indent',
-            'lead_time_days'      => 'nullable|integer|min:0|max:3650',
-            'cost_price'          => 'required|numeric|min:0',
-            'price_includes_tax'  => 'boolean',
-            'tax_rate_id'         => 'nullable|exists:tax_rates,id',
-            'is_selected'         => 'boolean',
-            'note'                => 'nullable|string|max:500',
-            'version'             => 'required|integer',
+            'kind' => 'nullable|in:vendor,stock,other',
+            'label' => 'nullable|string|max:128',
+            'vendor_id' => 'nullable|exists:vendors,id',
+            'brand' => 'nullable|string|max:128',
+            'availability' => 'nullable|string|in:ready,indent',
+            'lead_time_days' => 'nullable|integer|min:0|max:3650',
+            'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
+            'cost_price' => 'required|numeric|min:0',
+            'price_includes_tax' => 'boolean',
+            'tax_rate_id' => 'nullable|exists:tax_rates,id',
+            'is_selected' => 'boolean',
+            'note' => 'nullable|string|max:500',
+            'version' => 'required|integer',
         ]);
 
         $oldSelected = null;
@@ -74,18 +78,19 @@ class PriceOptionController extends Controller
             }
 
             $createdOption = $item->priceOptions()->create([
-                'kind'               => $kind,
-                'label'              => $label !== '' ? $label : 'Harga manual',
-                'vendor_id'          => $vendorId,
-                'brand'              => $v['brand'] ?? null,
-                'availability'       => $v['availability'] ?? null,
-                'lead_time_days'     => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_days'] ?? null) : null,
-                'cost_price'         => $v['cost_price'],
+                'kind' => $kind,
+                'label' => $label !== '' ? $label : 'Harga manual',
+                'vendor_id' => $vendorId,
+                'brand' => $v['brand'] ?? null,
+                'availability' => $v['availability'] ?? null,
+                'lead_time_days' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_days'] ?? null) : null,
+                'lead_time_unit' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_unit'] ?? 'hari') : 'hari',
+                'cost_price' => $v['cost_price'],
                 'price_includes_tax' => (bool) ($v['price_includes_tax'] ?? false),
-                'tax_rate_id'        => $v['tax_rate_id'] ?? null,
-                'is_selected'        => $isSelected,
-                'note'              => $v['note'] ?? null,
-                'source'             => 'manual',
+                'tax_rate_id' => $v['tax_rate_id'] ?? null,
+                'is_selected' => $isSelected,
+                'note' => $v['note'] ?? null,
+                'source' => 'manual',
             ]);
 
             $locked->version = $locked->version + 1;
@@ -96,12 +101,13 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.created', $procurementRequest, $createdOption,
             ['previous_selected_id' => $oldSelected?->id],
-            $createdOption?->only(['request_item_id','kind','label','vendor_id','cost_price','is_selected']), null
+            $createdOption?->only(['request_item_id', 'kind', 'label', 'vendor_id', 'cost_price', 'is_selected']), null
         );
 
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'version' => (int) $procurementRequest->version, 'option' => $createdOption?->load('vendor:id,name')]);
         }
+
         return back()->with('success', 'Opsi harga ditambahkan.');
     }
 
@@ -138,6 +144,7 @@ class PriceOptionController extends Controller
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'version' => (int) $procurementRequest->version]);
         }
+
         return back()->with('success', 'Opsi harga dipilih.');
     }
 
@@ -150,22 +157,23 @@ class PriceOptionController extends Controller
         abort_unless($item && $item->request_id === $procurementRequest->id, 404);
 
         $v = $request->validate([
-            'kind'                => 'sometimes|in:vendor,stock,other',
-            'label'               => 'sometimes|nullable|string|max:128',
-            'vendor_id'           => 'sometimes|nullable|exists:vendors,id',
-            'brand'               => 'sometimes|nullable|string|max:128',
-            'availability'        => 'sometimes|nullable|string|in:ready,indent',
-            'lead_time_days'      => 'sometimes|nullable|integer|min:0|max:3650',
-            'cost_price'          => 'sometimes|required|numeric|min:0',
-            'price_includes_tax'  => 'sometimes|boolean',
-            'tax_rate_id'         => 'sometimes|nullable|exists:tax_rates,id',
-            'note'                => 'sometimes|nullable|string|max:500',
-            'version'             => 'required|integer',
+            'kind' => 'sometimes|in:vendor,stock,other',
+            'label' => 'sometimes|nullable|string|max:128',
+            'vendor_id' => 'sometimes|nullable|exists:vendors,id',
+            'brand' => 'sometimes|nullable|string|max:128',
+            'availability' => 'sometimes|nullable|string|in:ready,indent',
+            'lead_time_days' => 'sometimes|nullable|integer|min:0|max:3650',
+            'lead_time_unit' => 'sometimes|nullable|string|in:hari,minggu,bulan',
+            'cost_price' => 'sometimes|required|numeric|min:0',
+            'price_includes_tax' => 'sometimes|boolean',
+            'tax_rate_id' => 'sometimes|nullable|exists:tax_rates,id',
+            'note' => 'sometimes|nullable|string|max:500',
+            'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
         unset($v['version']);
-        $old = $option->only(['kind','label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']);
+        $old = $option->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'note']);
 
         DB::transaction(function () use ($procurementRequest, $option, &$v, $version) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
@@ -193,6 +201,7 @@ class PriceOptionController extends Controller
             $effectiveAvailability = $v['availability'] ?? $option->availability;
             if ($effectiveAvailability !== 'indent') {
                 $v['lead_time_days'] = null;
+                $v['lead_time_unit'] = 'hari';
             }
 
             $option->update($v);
@@ -205,7 +214,7 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.updated', $procurementRequest, $option,
             $old,
-            $option->fresh()->only(['kind','label','vendor_id','brand','availability','lead_time_days','cost_price','price_includes_tax','tax_rate_id','note']),
+            $option->fresh()->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'note']),
             null
         );
 
@@ -230,7 +239,7 @@ class PriceOptionController extends Controller
 
         $v = $request->validate(['version' => 'required|integer']);
 
-        $deletedValues = $option->only(['request_item_id','kind','label','vendor_id','cost_price','is_selected']);
+        $deletedValues = $option->only(['request_item_id', 'kind', 'label', 'vendor_id', 'cost_price', 'is_selected']);
         $wasSelected = false;
         DB::transaction(function () use ($procurementRequest, $item, $option, $v, &$wasSelected) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
@@ -260,6 +269,7 @@ class PriceOptionController extends Controller
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'version' => (int) $procurementRequest->version]);
         }
+
         return back()->with('success', 'Opsi harga dihapus.');
     }
 
@@ -275,27 +285,27 @@ class PriceOptionController extends Controller
 
         $file = $validated['file'];
         $disk = 'local';
-        $dir = 'price-option-attachments/' . $procurementRequest->id . '/' . $option->id;
+        $dir = 'price-option-attachments/'.$procurementRequest->id.'/'.$option->id;
 
         // Satu opsi harga = satu lampiran: hapus lampiran lama beserta berkasnya.
         foreach ($option->attachments()->get() as $old) {
-            \Illuminate\Support\Facades\Storage::disk($old->resolvedDisk() ?: $disk)->delete($old->file_path);
+            Storage::disk($old->resolvedDisk() ?: $disk)->delete($old->file_path);
             $old->delete();
         }
 
         $path = $file->store($dir, $disk);
 
         $attachment = $option->attachments()->create([
-            'file_name'     => basename($path),
-            'file_path'     => $path,
-            'file_type'     => strtolower($file->getClientOriginalExtension()),
-            'kind'          => 'price_option_attachment',
+            'file_name' => basename($path),
+            'file_path' => $path,
+            'file_type' => strtolower($file->getClientOriginalExtension()),
+            'kind' => 'price_option_attachment',
             'original_name' => $file->getClientOriginalName(),
-            'mime'          => $file->getMimeType(),
-            'size'          => $file->getSize(),
-            'sha256'        => hash_file('sha256', $file->getRealPath()),
-            'is_private'    => true,
-            'uploaded_by'   => $request->user()->id,
+            'mime' => $file->getMimeType(),
+            'size' => $file->getSize(),
+            'sha256' => hash_file('sha256', $file->getRealPath()),
+            'is_private' => true,
+            'uploaded_by' => $request->user()->id,
         ]);
 
         $this->auditLogger->record(
@@ -305,7 +315,7 @@ class PriceOptionController extends Controller
 
         if ($request->expectsJson()) {
             return response()->json([
-                'ok'         => true,
+                'ok' => true,
                 'attachment' => $this->attachmentPayload($procurementRequest, $option, $attachment),
             ]);
         }
@@ -313,14 +323,14 @@ class PriceOptionController extends Controller
         return back()->with('success', 'Lampiran opsi harga diunggah.');
     }
 
-    public function destroyAttachment(Request $request, RequestModel $procurementRequest, PriceOption $option, \App\Models\Attachment $attachment)
+    public function destroyAttachment(Request $request, RequestModel $procurementRequest, PriceOption $option, Attachment $attachment)
     {
         $this->authorize('update', $procurementRequest);
         $this->assertEditable($procurementRequest);
         $this->assertOptionBelongsToRequest($procurementRequest, $option);
         $this->assertAttachmentBelongsToOption($option, $attachment);
 
-        \Illuminate\Support\Facades\Storage::disk($attachment->resolvedDisk() ?: 'local')->delete($attachment->file_path);
+        Storage::disk($attachment->resolvedDisk() ?: 'local')->delete($attachment->file_path);
         $attachment->delete();
 
         $this->auditLogger->record(
@@ -335,7 +345,7 @@ class PriceOptionController extends Controller
         return back()->with('success', 'Lampiran opsi harga dihapus.');
     }
 
-    public function showAttachment(RequestModel $procurementRequest, PriceOption $option, \App\Models\Attachment $attachment)
+    public function showAttachment(RequestModel $procurementRequest, PriceOption $option, Attachment $attachment)
     {
         $this->authorize('view', $procurementRequest);
         $this->assertOptionBelongsToRequest($procurementRequest, $option);
@@ -358,24 +368,24 @@ class PriceOptionController extends Controller
     }
 
     /** Payload ringkas untuk dikirim ke Vue / dipakai preview & cetak. */
-    public function attachmentPayload(RequestModel $procurementRequest, PriceOption $option, \App\Models\Attachment $attachment): array
+    public function attachmentPayload(RequestModel $procurementRequest, PriceOption $option, Attachment $attachment): array
     {
         return [
-            'id'         => $attachment->id,
-            'name'       => $attachment->original_name,
-            'extension'  => strtolower((string) $attachment->file_type),
-            'size'       => (int) $attachment->size,
-            'mime'       => $attachment->mime,
-            'is_image'   => in_array(strtolower((string) $attachment->file_type), ['jpg', 'jpeg'], true),
-            'url'        => route('requests.price-options.attachments.show', [
+            'id' => $attachment->id,
+            'name' => $attachment->original_name,
+            'extension' => strtolower((string) $attachment->file_type),
+            'size' => (int) $attachment->size,
+            'mime' => $attachment->mime,
+            'is_image' => in_array(strtolower((string) $attachment->file_type), ['jpg', 'jpeg'], true),
+            'url' => route('requests.price-options.attachments.show', [
                 'procurementRequest' => $procurementRequest->id,
-                'option'             => $option->id,
-                'attachment'         => $attachment->id,
+                'option' => $option->id,
+                'attachment' => $attachment->id,
             ]),
             'delete_url' => route('requests.price-options.attachments.destroy', [
                 'procurementRequest' => $procurementRequest->id,
-                'option'             => $option->id,
-                'attachment'         => $attachment->id,
+                'option' => $option->id,
+                'attachment' => $attachment->id,
             ]),
         ];
     }
@@ -386,7 +396,7 @@ class PriceOptionController extends Controller
         abort_unless($item && (int) $item->request_id === (int) $request->id, 404);
     }
 
-    private function assertAttachmentBelongsToOption(PriceOption $option, \App\Models\Attachment $attachment): void
+    private function assertAttachmentBelongsToOption(PriceOption $option, Attachment $attachment): void
     {
         abort_unless(
             $attachment->attachable_type === PriceOption::class
@@ -404,7 +414,7 @@ class PriceOptionController extends Controller
             return;
         }
         $isManagement = $user && $user->hasAnyRole(['admin-procurement', 'manajemen-purchasing']);
-        if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
+        if (! $isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Request pada status ini tidak dapat diubah.',
             ]);

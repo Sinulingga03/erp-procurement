@@ -2,16 +2,26 @@
 
 namespace App\Models;
 
+use App\Services\Items\ItemMasterService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
+use Spatie\Activitylog\Traits\LogsActivity;
 
 class Item extends Model
 {
-    use SoftDeletes, LogsActivity;
+    use LogsActivity, SoftDeletes;
+
+    protected static function booted(): void
+    {
+        // Nama ternormalisasi selalu ikut nama, dipakai untuk pencocokan anti-duplikat.
+        static::saving(function (Item $item): void {
+            $normalized = ItemMasterService::normalizeName($item->name);
+            $item->normalized_name = $normalized !== '' ? $normalized : null;
+        });
+    }
 
     protected $fillable = [
         'code',

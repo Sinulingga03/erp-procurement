@@ -7,6 +7,7 @@ const props = defineProps({
     stats: { type: Object, default: () => ({}) },
     activities: { type: Array, default: () => [] },
     dueInvoices: { type: Array, default: () => [] },
+    showTukarFaktur: { type: Boolean, default: false },
 });
 
 const search = ref('');
@@ -34,7 +35,8 @@ const LABELS = {
     needs_review: ['Perlu Review', 'wait'],
     in_pricing: ['Input Harga', 'go'],
     submitted: ['Diajukan', 'wait'],
-    returned: ['Dikembalikan', 'late'],
+    returned: ['Dikembalikan (Revisi)', 'late'],
+    unapprove: ['Tolak Setuju (Kembali ke Input Harga)', 'late'],
     approved: ['Disetujui', 'ok'],
     sent: ['Dikirim', 'go'],
     revision: ['Revisi', 'go'],
@@ -66,26 +68,29 @@ const filteredActivities = computed(() => {
     const q = search.value.trim().toLowerCase();
     if (!q) return props.activities;
     return props.activities.filter((row) =>
-        [row.document_number, row.vessel_name, row.company_code, row.actor_name, statusText(row.status)]
+        [row.document_number, row.vessel_name, row.company_code, row.pic_name, row.actor_name, row.reason, statusText(row.status)]
             .filter(Boolean)
             .some((cell) => String(cell).toLowerCase().includes(q))
     );
 });
 
-const cards = computed(() => [
-    { label: 'Request aktif', value: props.stats.activeRequests ?? 0 },
-    { label: 'Menunggu penerimaan barang', value: props.stats.pendingReceipts ?? 0 },
-    { label: 'Tukar Faktur jatuh tempo ≤ 7 hari', value: props.stats.dueInvoicesCount ?? 0, warn: true },
-    { label: 'DO belum ditandatangani', value: props.stats.unsignedDOs ?? 0 },
-]);
+const cards = computed(() => {
+    const list = [{ label: 'Request aktif', value: props.stats.activeRequests ?? 0 }];
+    if (props.showTukarFaktur) {
+        list.push({ label: 'Menunggu penerimaan barang', value: props.stats.pendingReceipts ?? 0 });
+        list.push({ label: 'Tukar Faktur jatuh tempo ≤ 7 hari', value: props.stats.dueInvoicesCount ?? 0, warn: true });
+        list.push({ label: 'DO belum ditandatangani', value: props.stats.unsignedDOs ?? 0 });
+    }
+    return list;
+});
 
 const dueChip = (days) => (days <= 2 ? chips.late : chips.wait);
 
 const exportActivities = () => {
-    const columns = ['Waktu', 'Dokumen', 'Kapal', 'PT/CV', 'Status', 'Oleh'];
+    const columns = ['Waktu', 'Dokumen', 'Kapal', 'PT/CV', 'PIC', 'Status', 'Oleh', 'Catatan'];
     const rows = filteredActivities.value.map((row) => [
-        clock(row.created_at), row.document_number, row.vessel_name, row.company_code,
-        statusText(row.status), row.actor_name,
+        clock(row.created_at), row.document_number, row.vessel_name, row.company_code, row.pic_name,
+        statusText(row.status), row.actor_name, row.reason,
     ]);
     const csv = [columns, ...rows]
         .map((row) => row.map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`).join(','))
@@ -110,7 +115,10 @@ const exportActivities = () => {
                 <span class="text-[13.5px] text-[#55645D]">{{ todayLabel }} · semua PT/CV</span>
             </div>
 
-            <div class="mt-5 grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+            <div
+                class="mt-5 grid gap-3.5 sm:grid-cols-2"
+                :class="showTukarFaktur ? 'xl:grid-cols-4' : 'xl:grid-cols-1'"
+            >
                 <div
                     v-for="card in cards"
                     :key="card.label"
@@ -126,7 +134,10 @@ const exportActivities = () => {
                 </div>
             </div>
 
-            <div class="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div
+                class="mt-4 grid items-start gap-4"
+                :class="showTukarFaktur ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : 'lg:grid-cols-1'"
+            >
                 <section class="overflow-hidden rounded-xl border border-[#DDE4DF] bg-white">
                     <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
                         <h2 class="text-base font-bold text-[#14201C]">Perubahan status</h2>
@@ -147,15 +158,17 @@ const exportActivities = () => {
                         </div>
                     </div>
                     <div class="overflow-x-auto">
-                        <table class="w-full min-w-[720px] border-collapse">
+                        <table class="w-full min-w-[760px] border-collapse">
                             <thead>
                                 <tr class="bg-[#F8FAF8] text-left text-xs text-[#55645D]">
                                     <th class="px-4 py-3 font-semibold">Waktu</th>
                                     <th class="px-4 py-3 font-semibold">Dokumen</th>
                                     <th class="px-4 py-3 font-semibold">Kapal</th>
                                     <th class="px-4 py-3 font-semibold">PT/CV</th>
+                                    <th class="px-4 py-3 font-semibold">PIC</th>
                                     <th class="px-4 py-3 font-semibold">Status</th>
                                     <th class="px-4 py-3 font-semibold">Oleh</th>
+                                    <th class="px-4 py-3 font-semibold">Catatan</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -168,15 +181,17 @@ const exportActivities = () => {
                                     <td class="px-4 py-3 font-medium tabular-nums">{{ row.document_number }}</td>
                                     <td class="px-4 py-3">{{ row.vessel_name }}</td>
                                     <td class="px-4 py-3">{{ row.company_code }}</td>
+                                    <td class="px-4 py-3">{{ row.pic_name }}</td>
                                     <td class="px-4 py-3">
                                         <span :class="['inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', statusChip(row.status)]">
                                             {{ statusText(row.status) }}
                                         </span>
                                     </td>
                                     <td class="px-4 py-3">{{ row.actor_name }}</td>
+                                    <td class="px-4 py-3 text-[12.5px] text-[#55645D]">{{ row.reason ?? '—' }}</td>
                                 </tr>
                                 <tr v-if="filteredActivities.length === 0">
-                                    <td colspan="6" class="px-4 py-10 text-center text-[13.5px] text-[#55645D]">
+                                    <td colspan="8" class="px-4 py-10 text-center text-[13.5px] text-[#55645D]">
                                         Belum ada aktivitas tercatat.
                                     </td>
                                 </tr>
@@ -185,7 +200,7 @@ const exportActivities = () => {
                     </div>
                 </section>
 
-                <section class="rounded-xl border border-[#DDE4DF] bg-white p-4">
+                <section v-if="showTukarFaktur" class="rounded-xl border border-[#DDE4DF] bg-white p-4">
                     <h2 class="mb-2 text-base font-bold text-[#14201C]">Jatuh tempo Tukar Faktur</h2>
                     <div
                         v-for="inv in dueInvoices"

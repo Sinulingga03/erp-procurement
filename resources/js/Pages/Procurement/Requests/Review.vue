@@ -121,7 +121,7 @@ const vesselOpts = computed(() => filteredVessels.value.map(v => ({ value: v.id,
 const unitOpts = props.units.map(u => ({ value: u.id, label: u.name }));
 const masterItemOpts = [
     { value: '', label: '-- Pilih Master Item (Opsional) --' },
-    ...props.items.map(i => ({ value: i.id, label: i.name })),
+    ...props.items.map(i => ({ value: i.id, label: i.code ? `${i.code} — ${i.name}` : i.name })),
 ];
 
 watch(() => headerForm.value.customer_id, (newCustId, oldCustId) => {

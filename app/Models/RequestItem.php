@@ -3,13 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class RequestItem extends Model
 {
     use SoftDeletes;
+
     protected $fillable = [
         'request_id',
         'line_no',
@@ -21,6 +22,7 @@ class RequestItem extends Model
         'notes',
         'availability',
         'lead_time',
+        'lead_time_unit',
         'needs_review',
         'version',
         'return_marked',

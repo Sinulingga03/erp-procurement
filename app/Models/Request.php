@@ -4,16 +4,16 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\MorphOne;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
+use Spatie\Activitylog\Traits\LogsActivity;
 
 class Request extends Model
 {
-    use SoftDeletes, LogsActivity;
+    use LogsActivity, SoftDeletes;
 
     protected $fillable = [
         'request_number',
@@ -25,6 +25,7 @@ class Request extends Model
         'request_date',
         'status',
         'notes',
+        'markup_pct',
         'ordered_by',
         'source_attachment_id',
         'extraction_status',
@@ -43,7 +44,7 @@ class Request extends Model
     {
         static::saving(function (Request $request) {
             $request->unique_request_key = $request->customer_id && $request->request_number
-                ? $request->customer_id . ':' . $request->request_number
+                ? $request->customer_id.':'.$request->request_number
                 : null;
         });
     }
@@ -51,6 +52,7 @@ class Request extends Model
     protected $casts = [
         'request_date' => 'date',
         'extraction_status' => 'string',
+        'markup_pct' => 'decimal:2',
         'version' => 'integer',
         'number_confidence' => 'float',
         'number_needs_confirmation' => 'boolean',
@@ -93,19 +95,19 @@ class Request extends Model
     }
 
     /** Lampiran tambahan yang diunggah pengguna (bukan dokumen sumber). */
-        public function attachments(): MorphMany
-        {
-            return $this->morphMany(Attachment::class, 'attachable')
-                ->whereNotIn('kind', ['pdf_source', 'excel_source', 'source']);
-        }
+    public function attachments(): MorphMany
+    {
+        return $this->morphMany(Attachment::class, 'attachable')
+            ->whereNotIn('kind', ['pdf_source', 'excel_source', 'source']);
+    }
 
-        /** Lampiran terbaru (berdasarkan created_at) untuk ditampilkan di daftar. */
-        public function latestAttachment(): MorphOne
-        {
-            return $this->morphOne(Attachment::class, 'attachable')
-                ->whereNotIn('kind', ['pdf_source', 'excel_source', 'source'])
-                ->ofMany('created_at', 'max');
-        }
+    /** Lampiran terbaru (berdasarkan created_at) untuk ditampilkan di daftar. */
+    public function latestAttachment(): MorphOne
+    {
+        return $this->morphOne(Attachment::class, 'attachable')
+            ->whereNotIn('kind', ['pdf_source', 'excel_source', 'source'])
+            ->ofMany('created_at', 'max');
+    }
 
     public function items(): HasMany
     {
