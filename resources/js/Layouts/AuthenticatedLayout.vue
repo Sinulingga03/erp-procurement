@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue';
-import { Link, usePage, router } from '@inertiajs/vue3';
+import { Link, usePage, useForm, router } from '@inertiajs/vue3';
 import ApplicationLogo from '@/Components/ApplicationLogo.vue';
 
 const page = usePage();
@@ -113,6 +113,28 @@ const visibleNavigation = computed(() =>
 
 const flash = computed(() => page.props.flash ?? {});
 const flashDismissed = ref(false);
+const mustChangePassword = computed(() => Boolean(page.props.auth?.mustChangePassword));
+const passwordForm = useForm({
+    current_password: '',
+    password: '',
+    password_confirmation: '',
+});
+const submitDefaultPasswordChange = () => {
+    passwordForm.put(route('password.update'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            passwordForm.reset();
+        },
+        onError: () => {
+            if (passwordForm.errors.password) {
+                passwordForm.reset('password', 'password_confirmation');
+            }
+            if (passwordForm.errors.current_password) {
+                passwordForm.reset('current_password');
+            }
+        },
+    });
+};
 const logout = () => {
     router.post(route('logout'));
 };
@@ -277,6 +299,99 @@ const logout = () => {
                 </div>
                 <slot />
             </main>
+        </div>
+
+        <!-- Alert / Modal wajib ganti password default saat pertama kali login -->
+        <div
+            v-if="mustChangePassword"
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="force-password-title"
+        >
+            <div class="w-full max-w-md rounded-xl border border-[#e5e4df] bg-white p-6 shadow-xl">
+                <div class="mb-4 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+                    <svg class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z" />
+                    </svg>
+                    <div>
+                        <h2 id="force-password-title" class="text-sm font-bold">Ganti Password Default</h2>
+                        <p class="mt-0.5 text-xs text-amber-800">
+                            Anda masih menggunakan password default. Silakan isi password baru sebelum melanjutkan.
+                        </p>
+                    </div>
+                </div>
+
+                <form @submit.prevent="submitDefaultPasswordChange" class="space-y-4">
+                    <div>
+                        <label for="force_current_password" class="block text-xs font-semibold text-[#1f1e1d]">
+                            Password Saat Ini (Default)
+                        </label>
+                        <input
+                            id="force_current_password"
+                            v-model="passwordForm.current_password"
+                            type="password"
+                            required
+                            autocomplete="current-password"
+                            class="mt-1 block w-full rounded-lg border border-[#d6d4cd] px-3 py-2 text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                        />
+                        <p v-if="passwordForm.errors.current_password" class="mt-1 text-xs text-[#d9383a]">
+                            {{ passwordForm.errors.current_password }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <label for="force_new_password" class="block text-xs font-semibold text-[#1f1e1d]">
+                            Password Baru
+                        </label>
+                        <input
+                            id="force_new_password"
+                            v-model="passwordForm.password"
+                            type="password"
+                            required
+                            autocomplete="new-password"
+                            class="mt-1 block w-full rounded-lg border border-[#d6d4cd] px-3 py-2 text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                        />
+                        <p v-if="passwordForm.errors.password" class="mt-1 text-xs text-[#d9383a]">
+                            {{ passwordForm.errors.password }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <label for="force_password_confirmation" class="block text-xs font-semibold text-[#1f1e1d]">
+                            Konfirmasi Password Baru
+                        </label>
+                        <input
+                            id="force_password_confirmation"
+                            v-model="passwordForm.password_confirmation"
+                            type="password"
+                            required
+                            autocomplete="new-password"
+                            class="mt-1 block w-full rounded-lg border border-[#d6d4cd] px-3 py-2 text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                        />
+                        <p v-if="passwordForm.errors.password_confirmation" class="mt-1 text-xs text-[#d9383a]">
+                            {{ passwordForm.errors.password_confirmation }}
+                        </p>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2">
+                        <button
+                            type="button"
+                            @click="logout"
+                            class="text-xs font-medium text-[#6b6a68] hover:text-[#d9383a]"
+                        >
+                            Keluar
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="passwordForm.processing"
+                            class="rounded-lg bg-[#0F5C4D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0c4a3e] disabled:opacity-50"
+                        >
+                            {{ passwordForm.processing ? 'Menyimpan...' : 'Simpan Password Baru' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </template>

@@ -8,7 +8,6 @@ use App\Models\Item;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vendor;
-use App\Models\Vessel;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
@@ -26,7 +25,7 @@ class DatabaseSeeder extends Seeder
             'admin-procurement',
             'manajemen-purchasing',
             'logistik',
-            'finance'
+            'finance',
         ];
 
         foreach ($roles as $role) {
@@ -143,7 +142,7 @@ class DatabaseSeeder extends Seeder
                 'phone' => '021-5551234',
                 'email' => 'procurement@ptk.test',
                 'contacts' => json_encode([
-                    ['name' => 'Ir. Hendra', 'role' => 'Procurement Manager', 'phone' => '021-5551234', 'email' => 'procurement@ptk.test']
+                    ['name' => 'Ir. Hendra', 'role' => 'Procurement Manager', 'phone' => '021-5551234', 'email' => 'procurement@ptk.test'],
                 ]),
             ]
         );
@@ -202,6 +201,10 @@ class DatabaseSeeder extends Seeder
         }
 
         // 8. Tax Rates (Smart Request-to-Quotation)
-        $this->call(TaxRateSeeder::class);
+        $this->call([
+            CustomerVesselSeeder::class,
+            UnitSeeder::class,
+            PurchasingUserSeeder::class,
+        ]);
     }
 }

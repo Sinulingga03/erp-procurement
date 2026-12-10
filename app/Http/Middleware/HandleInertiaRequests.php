@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\StaffRoles;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -32,20 +33,21 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'auth' => [
-                'user'        => $request->user(),
-                'roles'       => $request->user()?->getRoleNames() ?? [],
+                'user' => $request->user(),
+                'roles' => $request->user()?->getRoleNames() ?? [],
                 'permissions' => $request->user()?->getAllPermissions()->pluck('name') ?? [],
+                'mustChangePassword' => (bool) ($request->user()?->must_change_password ?? false),
             ],
             // Dipakai UI untuk menyembunyikan tombol yang pasti 403 di server.
             'can' => [
                 'manage_master_data' => $request->user()?->hasAnyRole(['super-admin', 'it-admin', 'admin-procurement']) ?? false,
                 'edit_master_data' => $request->user()?->hasAnyRole(['super-admin', 'it-admin', 'admin-procurement', 'manajemen-purchasing']) ?? false,
-                'view_documents'     => $request->user()?->hasAnyRole(\App\Support\StaffRoles::ALL) ?? false,
+                'view_documents' => $request->user()?->hasAnyRole(StaffRoles::ALL) ?? false,
             ],
             'canRegister' => (bool) config('app.allow_registration'),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
-                'error'   => fn () => $request->session()->get('error'),
+                'error' => fn () => $request->session()->get('error'),
             ],
         ];
     }
