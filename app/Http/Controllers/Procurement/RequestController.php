@@ -69,6 +69,17 @@ class RequestController extends Controller
         return $user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing']);
     }
 
+    /**
+     * Kandidat PIC: hanya user dengan role manajemen-purchasing atau pic-purchasing.
+     * Dipakai filter PIC di index request.
+     */
+    private function picUsers()
+    {
+        return User::whereHas('roles', fn ($q) => $q->whereIn('name', ['manajemen-purchasing', 'pic-purchasing']))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+    }
+
     public function index(Request $request)
     {
         $this->authorize('viewAny', RequestModel::class);
@@ -278,8 +289,8 @@ class RequestController extends Controller
             // Kalau lazy, kolom filter muncul setelah reload -> layout shift besar.
             // Jadi kirim eager pada load awal, lazy pada reload parsial berikutnya.
             'pics' => $admin
-                ? ($isPartial ? Inertia::lazy(fn () => User::orderBy('name')->get(['id', 'name']))
-                              : User::orderBy('name')->get(['id', 'name']))
+                ? ($isPartial ? Inertia::lazy(fn () => $this->picUsers())
+                              : $this->picUsers())
                 : [],
             'can' => [
                 'create' => $user->can('create', RequestModel::class),
@@ -441,7 +452,7 @@ class RequestController extends Controller
             'vessels' => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
             'items' => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
             'vendors' => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'pics' => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
+            'pics' => $this->isAdmin($user) ? $this->picUsers() : [],
             'isAdmin' => $this->isAdmin($user),
         ]);
     }
@@ -457,7 +468,7 @@ class RequestController extends Controller
             'masterItems' => Item::where('is_active', true)->get(['id', 'name', 'code', 'unit_id']),
             'units' => Unit::orderBy('name')->get(['id', 'name', 'code']),
             'vendors' => Vendor::where('is_active', true)->get(['id', 'name']),
-            'pics' => $this->isAdmin($user) ? User::orderBy('name')->get(['id', 'name']) : [],
+            'pics' => $this->isAdmin($user) ? $this->picUsers() : [],
         ]);
     }
 
@@ -826,7 +837,7 @@ class RequestController extends Controller
             'vessels' => Vessel::where('is_active', true)->get(['id', 'name', 'code', 'customer_id']),
             'items' => Item::where('is_active', true)->with('unit')->get(['id', 'name', 'code', 'unit_id']),
             'vendors' => Vendor::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'pics' => User::all(['id', 'name']),
+            'pics' => $this->picUsers(),
         ]);
     }
 
