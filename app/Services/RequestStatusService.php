@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
  *  - extracting / needs_review / in_pricing / returned / submitted / approved / sent dapat dibatalkan;
  *    complete dan cancelled bersifat final.
  *  - PIC hanya boleh pada request miliknya dan tidak boleh approve/send/complete/return.
- *  - PIC tidak boleh menyetujui request miliknya sendiri (berlaku juga bagi admin yang tercatat PIC).
+ *  - PIC tidak boleh menyetujui request miliknya sendiri, kecuali role manajemen-purchasing.
  */
 class RequestStatusService
 {
@@ -36,15 +36,13 @@ class RequestStatusService
             'roles' => ['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing'],
             'pic_owner_only' => true,
         ],
-        // Role yang boleh menyetujui HARUS sama dengan role yang boleh menolak (approve ↔ return).
-        // Definisi sekali di constant APPROVER_ROLES agar tidak bisa drift.
         'approve' => [
             'label' => 'Setujui Harga',
             'from' => ['submitted'],
             'to' => 'approved',
             'roles' => self::APPROVER_ROLES,
             'no_self_approval' => true,
-            'self_approval_exempt_roles' => ['super-admin', 'manajemen-purchasing'],
+            'self_approval_exempt_roles' => ['manajemen-purchasing'],
         ],
         'return' => [
             'label' => 'Tolak Harga',

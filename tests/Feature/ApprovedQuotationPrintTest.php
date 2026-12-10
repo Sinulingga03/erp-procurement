@@ -26,35 +26,36 @@ class ApprovedQuotationPrintTest extends TestCase
     private function makeRequest(User $pic, string $status): RequestModel
     {
         return RequestModel::create([
-            'request_number'    => 'PR/QUO/' . random_int(10000, 99999),
-            'customer_id'       => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'vessel_id'         => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
-            'pic_id'            => $pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => $status,
+            'request_number' => 'PR/QUO/'.random_int(10000, 99999),
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'pic_id' => $pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => $status,
             'extraction_status' => $status,
-            'version'           => 1,
+            'markup_pct' => 0,
+            'version' => 1,
         ]);
     }
 
     private function addItemWithPrice(RequestModel $request, float $qty, float $cost, bool $includesTax, int $taxId): void
     {
         $item = $request->items()->create([
-            'line_no'  => $request->items()->count() + 1,
+            'line_no' => $request->items()->count() + 1,
             'name_raw' => 'Item Quotation',
-            'item_id'  => Item::where('code', 'ITEM-SEED-01')->firstOrFail()->id,
-            'unit_id'  => Unit::where('code', 'PCS')->firstOrFail()->id,
+            'item_id' => Item::where('code', 'ITEM-SEED-01')->firstOrFail()->id,
+            'unit_id' => Unit::where('code', 'PCS')->firstOrFail()->id,
             'quantity' => $qty,
         ]);
 
         $item->priceOptions()->create([
-            'kind'               => 'vendor',
-            'label'              => 'Vendor Quotation',
-            'cost_price'         => $cost,
+            'kind' => 'vendor',
+            'label' => 'Vendor Quotation',
+            'cost_price' => $cost,
             'price_includes_tax' => $includesTax,
-            'tax_rate_id'        => $taxId,
-            'is_selected'        => true,
-            'source'             => 'manual',
+            'tax_rate_id' => $taxId,
+            'is_selected' => true,
+            'source' => 'manual',
         ]);
     }
 

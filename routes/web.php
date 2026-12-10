@@ -66,7 +66,7 @@ Route::middleware('auth')->group(function () {
     // Master Data
     // Baca (index/show) untuk semua role internal; tulis hanya admin master data.
     $masterRead = StaffRoles::middleware();
-    $masterWrite = 'role:super-admin|it-admin|admin-procurement|manajemen-purchasing';
+    $masterWrite = 'role:super-admin|it-admin|admin-procurement';
     Route::resource('companies', CompanyController::class)->middleware('role:super-admin|it-admin|finance-admin');
     Route::patch('companies/{company}/toggle-active', [CompanyController::class, 'toggleActive'])->name('companies.toggle-active')->middleware('role:super-admin|it-admin|finance-admin');
     foreach (['customers', 'vessels', 'vendors', 'items'] as $master) {

@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
+use App\Models\Item;
 use App\Models\Request as RequestModel;
+use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vessel;
 use PHPUnit\Framework\Attributes\Test;
@@ -17,7 +19,7 @@ class PurchaseApprovalRoleTest extends TestCase
 {
     private function userWithRole(string $role, string $email): User
     {
-        $user = User::firstOrCreate(['email' => $email], ['name' => 'Uji ' . $role, 'password' => bcrypt('password')]);
+        $user = User::firstOrCreate(['email' => $email], ['name' => 'Uji '.$role, 'password' => bcrypt('password')]);
         $user->syncRoles([$role]);
 
         return $user;
@@ -26,14 +28,14 @@ class PurchaseApprovalRoleTest extends TestCase
     private function submittedRequest(User $pic): RequestModel
     {
         return RequestModel::create([
-            'request_number'    => 'PR/APP/' . random_int(10000, 99999),
-            'customer_id'       => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'vessel_id'         => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
-            'pic_id'            => $pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'submitted',
+            'request_number' => 'PR/APP/'.random_int(10000, 99999),
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'pic_id' => $pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'submitted',
             'extraction_status' => 'submitted',
-            'version'           => 1,
+            'version' => 1,
         ]);
     }
 
@@ -82,8 +84,8 @@ class PurchaseApprovalRoleTest extends TestCase
         $this->actingAs($approver)
             ->patch("/requests/{$request->id}/header", [
                 'request_date' => now()->toDateString(),
-                'customer_id'  => $request->customer_id,
-                'version'      => $request->version,
+                'customer_id' => $request->customer_id,
+                'version' => $request->version,
             ])
             ->assertForbidden();
 
@@ -118,16 +120,16 @@ class PurchaseApprovalRoleTest extends TestCase
     public function approver_can_create_own_request(): void
     {
         $approver = $this->userWithRole('manajemen-purchasing', 'app.manager7@sillo.test');
-        $item = \App\Models\Item::where('code', 'ITEM-SEED-01')->firstOrFail();
-        $unit = \App\Models\Unit::where('code', 'PCS')->firstOrFail();
+        $item = Item::where('code', 'ITEM-SEED-01')->firstOrFail();
+        $unit = Unit::where('code', 'PCS')->firstOrFail();
 
         $this->actingAs($approver)->get('/requests/create')->assertOk();
 
         $this->actingAs($approver)->post('/requests', [
-            'customer_id'  => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'vessel_id'    => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
             'request_date' => now()->toDateString(),
-            'items'        => [
+            'items' => [
                 ['item_id' => $item->id, 'quantity' => 2, 'unit_id' => $unit->id],
             ],
         ])->assertRedirect();
@@ -145,8 +147,8 @@ class PurchaseApprovalRoleTest extends TestCase
         $this->actingAs($approver)
             ->patch("/requests/{$request->id}/header", [
                 'request_date' => now()->toDateString(),
-                'customer_id'  => $request->customer_id,
-                'version'      => $request->version,
+                'customer_id' => $request->customer_id,
+                'version' => $request->version,
             ])
             ->assertForbidden();
 
@@ -165,30 +167,32 @@ class PurchaseApprovalRoleTest extends TestCase
         $approver = $this->userWithRole('manajemen-purchasing', 'app.manager9@sillo.test');
 
         $own = RequestModel::create([
-            'request_number'    => 'PR/APP/OWN-' . random_int(10000, 99999),
-            'customer_id'       => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'vessel_id'         => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
-            'pic_id'            => $approver->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'needs_review',
+            'request_number' => 'PR/APP/OWN-'.random_int(10000, 99999),
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'pic_id' => $approver->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'needs_review',
             'extraction_status' => 'needs_review',
-            'version'           => 1,
+            'version' => 1,
         ]);
 
         $this->actingAs($approver)
             ->patch("/requests/{$own->id}/header", [
                 'request_date' => now()->toDateString(),
-                'customer_id'  => $own->customer_id,
-                'vessel_id'    => $own->vessel_id,
-                'version'      => $own->version,
+                'customer_id' => $own->customer_id,
+                'vessel_id' => $own->vessel_id,
+                'version' => $own->version,
             ])
             ->assertRedirect();
 
-        // Tetap tidak boleh menyetujui request miliknya sendiri.
+        // Manajemen-purchasing boleh menyetujui request miliknya sendiri.
         $own->update(['status' => 'submitted', 'extraction_status' => 'submitted']);
         $this->actingAs($approver)
             ->post("/requests/{$own->id}/transition", ['action' => 'approve'])
-            ->assertForbidden();
+            ->assertRedirect();
+
+        $this->assertSame('approved', $own->fresh()->extraction_status);
     }
 
     #[Test]

@@ -81,8 +81,8 @@ const hasAnyRole = (...names) => names.some((n) => roles.value.includes(n));
 const STAFF_ROLES = ['super-admin', 'it-admin', 'admin-procurement', 'manajemen-purchasing', 'finance-admin', 'finance', 'pic-purchasing', 'logistik'];
 const navGate = {
     // Master data
-    'companies.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin','manajemen-purchasing'),
-    'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin','manajemen-purchasing'),
+    'companies.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
+    'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
     // Procurement
     'requests.index': () => hasAnyRole(...STAFF_ROLES),
     'item-prices.index': () => hasAnyRole(...STAFF_ROLES),

@@ -41,7 +41,7 @@ class HandleInertiaRequests extends Middleware
             // Dipakai UI untuk menyembunyikan tombol yang pasti 403 di server.
             'can' => [
                 'manage_master_data' => $request->user()?->hasAnyRole(['super-admin', 'it-admin', 'admin-procurement']) ?? false,
-                'edit_master_data' => $request->user()?->hasAnyRole(['super-admin', 'it-admin', 'admin-procurement', 'manajemen-purchasing']) ?? false,
+                'edit_master_data' => $request->user()?->hasAnyRole(['super-admin', 'it-admin', 'admin-procurement']) ?? false,
                 'view_documents' => $request->user()?->hasAnyRole(StaffRoles::ALL) ?? false,
             ],
             'canRegister' => (bool) config('app.allow_registration'),

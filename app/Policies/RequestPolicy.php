@@ -4,13 +4,14 @@ namespace App\Policies;
 
 use App\Models\Request;
 use App\Models\User;
-use Illuminate\Auth\Access\Response;
+use App\Services\RequestStatusService;
+use App\Support\StaffRoles;
 
 class RequestPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasAnyRole(\App\Support\StaffRoles::ALL);
+        return $user->hasAnyRole(StaffRoles::ALL);
     }
 
     /**
@@ -26,17 +27,19 @@ class RequestPolicy
         return $request->pic_id === $user->id;
     }
 
-    public function create(User $user): bool 
+    public function create(User $user): bool
     {
-        return $user->hasAnyRole(['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing','it-admin']);
+        return $user->hasAnyRole(['super-admin', 'admin-procurement', 'pic-purchasing', 'manajemen-purchasing', 'it-admin']);
     }
 
     public function update(User $user, Request $request): bool
     {
-        // Owner (PIC) or Admin can update
-        if ($user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing','it-admin'])) {
+        // Pemilik request (PIC) dapat mengubah miliknya; admin dapat mengubah semua.
+        // Manajemen purchasing hanya boleh mengubah request yang menjadi PIC-nya.
+        if ($user->hasAnyRole(['super-admin', 'admin-procurement', 'it-admin'])) {
             return true;
         }
+
         return $request->pic_id === $user->id;
     }
 
@@ -48,12 +51,12 @@ class RequestPolicy
      */
     public function delete(User $user, Request $request): bool
     {
-        if ($user->hasRole('super-admin','it-admin')) {
+        if ($user->hasRole('super-admin', 'it-admin')) {
             return true;
         }
 
         if ($request->extraction_status === 'cancelled') {
-            return \App\Services\RequestStatusService::roleAllows($request, $user, 'cancel');
+            return RequestStatusService::roleAllows($request, $user, 'cancel');
         }
 
         return false;
@@ -61,11 +64,11 @@ class RequestPolicy
 
     public function changeOwner(User $user, Request $request): bool
     {
-        return $user->hasAnyRole(['super-admin', 'admin-procurement','manajemen-purchasing','it-admin']);
+        return $user->hasAnyRole(['super-admin', 'admin-procurement', 'manajemen-purchasing', 'it-admin']);
     }
 
     public function transition(User $user, Request $request, string $action): bool
     {
-        return \App\Services\RequestStatusService::canPerform($request, $user, $action);
+        return RequestStatusService::canPerform($request, $user, $action);
     }
 }

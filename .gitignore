@@ -25,3 +25,7 @@ Thumbs.db
 loadtest-auth/
 /.cursor
 /AGENTS.md
+n1_probe.php
+/.tests
+AGENTS.md
+/.cursor
