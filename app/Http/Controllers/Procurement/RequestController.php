@@ -1409,8 +1409,23 @@ class RequestController extends Controller
         $version = (int) $v['version'];
         $old = $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit', 'line_no', 'sub_line']);
         unset($v['version']);
+        
+        $itemIdBefore = $item->item_id;
+        
         if (array_key_exists('item_id', $v) && $v['item_id']) {
             $v['needs_review'] = false;
+        }
+
+        // Jika item sudah tertaut ke master (item_id ada) dan name_raw diubah,
+        // nama master ikut diperbarui agar inline edit persist ke master data.
+        // Diterapkan di dalam transaksi setelah cek versi supaya tidak ada
+        // perubahan master saat simpan gagal karena konflik versi.
+        $masterRename = null;
+        if (array_key_exists('name_raw', $v) && ($v['name_raw'] ?? '') !== '' && $itemIdBefore) {
+            $newName = trim((string) $v['name_raw']);
+            if ($newName !== '' && $newName !== (string) Item::whereKey($itemIdBefore)->value('name')) {
+                $masterRename = ['id' => $itemIdBefore, 'name' => $newName];
+            }
         }
 
         // Auto-create master item when user types a new item name and requests it
@@ -1443,12 +1458,20 @@ class RequestController extends Controller
             $v['lead_time'] = (string) $v['lead_time'];
         }
 
-        DB::transaction(function () use ($request, $item, $v, $version) {
+        DB::transaction(function () use ($request, $item, $v, $version, $masterRename) {
             $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
             if ((int) $locked->version !== $version) {
                 throw ValidationException::withMessages([
                     'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
                 ]);
+            }
+
+            if ($masterRename) {
+                $master = Item::whereKey($masterRename['id'])->lockForUpdate()->first();
+                if ($master) {
+                    $master->name = $masterRename['name'];
+                    $master->save();
+                }
             }
 
             $item->update($v);
