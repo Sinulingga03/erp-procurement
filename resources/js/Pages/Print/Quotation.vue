@@ -13,7 +13,7 @@ const currentRev = props.quotation?.currentRevision?.[0]
 const company = currentRev?.company || props.quotation?.company || props.quotation?.request?.company
 
 const items = (currentRev?.items || []).map((qi, i) => ({
-    no: i + 1,
+    no: qi.line_no ? qi.line_no + (qi.sub_line ? '.' + qi.sub_line : '') : i + 1,
     description: qi.item?.name || qi.item?.code || '-',
     unit: qi.item?.unit?.code || '-',
     qty: qi.quantity ?? 0,

@@ -148,6 +148,13 @@ const uniquePicsInRequest = (request) => {
         .filter(Boolean);
 };
 
+const itemNo = (it, fallbackIdx) => {
+    if (it.line_no) {
+        return it.line_no + (it.sub_line ? '.' + it.sub_line : '');
+    }
+    return fallbackIdx + 1;
+};
+
 const hasAnyDelegation = (request) => {
     const detail = detailFor(request);
     return detail.items?.some((it) => it.pic_id && Number(it.pic_id) !== Number(request.pic_id)) ?? false;
@@ -1100,7 +1107,12 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
             payload.name_raw = name;
             // cari master item yang nama-nya sama (case-insensitive, trim)
             const match = masterItems.value.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
-            payload.item_id = match ? match.id : null;
+            if (match) {
+                payload.item_id = match.id;
+            } else {
+                // Tidak ada di master: create_item=true agar backend auto-create via ItemMasterService
+                payload.create_item = true;
+            }
         } else if (field === 'quantity') {
             const qty = Number(value);
             if (!Number.isFinite(qty) || qty <= 0) { cancelInlineItemEdit(); return; }
@@ -1124,9 +1136,17 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
             );
             if (Object.hasOwn(payload, 'name_raw')) {
                 item.name_raw = payload.name_raw;
-                item.item = payload.item_id
-                    ? (masterItems.value.find(m => Number(m.id) === Number(payload.item_id)) || item.item)
-                    : null;
+                if (result.created_item) {
+                    // Backend auto-created master item → tambahkan ke cache dan tautkan
+                    const newItem = result.created_item;
+                    masterItems.value.push(newItem);
+                    item.item = newItem;
+                    item.item_id = newItem.id;
+                } else {
+                    item.item = payload.item_id
+                        ? (masterItems.value.find(m => Number(m.id) === Number(payload.item_id)) || item.item)
+                        : null;
+                }
             }
             if (Object.hasOwn(payload, 'quantity')) item.quantity = payload.quantity;
             if (Object.hasOwn(payload, 'unit_id')) {
@@ -1217,6 +1237,8 @@ const openItemEdit = (request, item) => {
         name_raw: item.name_raw || item.name || '',
         spec: item.spec || '',
         quantity: item.quantity ?? 1,
+        sub_line: item.sub_line || '',
+        line_no: item.line_no || '',
         unit_id: item.unit_id || item.item?.unit_id || '',
         availability: item.availability || 'ready',
         lead_time: leadTimeAmount(item.lead_time ?? null, item.lead_time_unit || 'hari'),
@@ -1245,6 +1267,15 @@ const saveItem = () => {
         payload.lead_time = amount === null || amount === '' || amount === undefined ? null : leadTimeToDays(amount, payload.lead_time_unit);
         payload.lead_time_unit = ['hari', 'minggu', 'bulan'].includes(payload.lead_time_unit) ? payload.lead_time_unit : 'hari';
     }
+    // Auto-create master item bila nama diisi manual dan belum tertaut item master
+    if (!payload.item_id && payload.name_raw) {
+        const match = masterItems.value.find(m => m.name.trim().toLowerCase() === String(payload.name_raw).toLowerCase());
+        if (match) {
+            payload.item_id = match.id;
+        } else {
+            payload.create_item = true;
+        }
+    }
     const opts = {
         preserveScroll: true,
         onSuccess: () => { editingItem.value = null; refreshRow(requestId); },
@@ -1257,6 +1288,24 @@ const saveItem = () => {
         router.patch(route('requests.items.update', [requestId, id]), payload, opts);
     } else {
         router.post(route('requests.items.store', requestId), payload, opts);
+    }
+};
+
+const splittingItemId = ref(null);
+const splitItem = async (request, item) => {
+    if (splittingItemId.value) return;
+    splittingItemId.value = item.id;
+    try {
+        const res = await jsonRequest('POST', route('requests.items.split', [request.id, item.id]), {
+            version: versionOf(request),
+        });
+        applyVersion(request, res.version);
+        await refreshRow(request.id);
+    } catch (error) {
+        versionErrors.value.item = error.message || 'Gagal memecah sub-item.';
+        if (error.isVersionConflict) refreshRow(request.id);
+    } finally {
+        splittingItemId.value = null;
     }
 };
 
@@ -2558,7 +2607,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         >
                                                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                                                                         </svg>
-                                                                        <span>{{ idx + 1 }}</span>
+                                                                        <span>{{ itemNo(it, idx) }}</span>
                                                                     </div>
                                                                 </td>
                                                                 <td class="px-3 py-2 font-medium text-[#1f1e1d]" @click.stop>
@@ -2669,6 +2718,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 </td>
                                                                 <td class="px-3 py-2">
                                                                     <div v-if="req.can?.update" class="flex items-center justify-end gap-3">
+                                                                        <button @click.stop="splitItem(req, it)" :disabled="splittingItemId === it.id" class="text-xs text-[#3457b2] hover:underline disabled:opacity-50" title="Pecah jadi sub-item (16.A, 16.B, ...)">+ Sub</button>
                                                                         <button @click.stop="openItemEdit(req, it)" class="text-xs text-[#0F5C4D] hover:underline">Edit</button>
                                                                         <button @click.stop="confirmDeleteItem(req, it)" class="text-xs text-red-600 hover:underline">Hapus</button>
                                                                     </div>
@@ -2676,7 +2726,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 </td>
                                                             </tr>
                                                             <tr v-else class="bg-[#f0faf6]">
-                                                                <td class="px-3 py-2">{{ it.id ? idx + 1 : '+' }}</td>
+                                                                <td class="px-3 py-2">{{ itemNo(it, idx) }}</td>
                                                                 <td class="px-3 py-2 space-y-1">
                                                                                                                                 <input type="text" v-model="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                                 <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />

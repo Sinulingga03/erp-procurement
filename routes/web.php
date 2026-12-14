@@ -102,6 +102,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('requests/{request}/header', [RequestController::class, 'updateHeader'])->name('requests.header.update');
     Route::patch('requests/{request}/request-number', [RequestController::class, 'updateRequestNumber'])->name('requests.number.update');
     Route::post('requests/{request}/items', [RequestController::class, 'storeItem'])->name('requests.items.store');
+    Route::post('requests/{request}/items/{item}/split', [RequestController::class, 'splitItem'])->name('requests.items.split');
     Route::patch('requests/{request}/items/{item}', [RequestController::class, 'updateItem'])->name('requests.items.update');
     Route::delete('requests/{request}/items/{item}', [RequestController::class, 'destroyItem'])->name('requests.items.destroy');
     Route::post('requests/{request}/transition', [RequestController::class, 'transition'])->name('requests.transition');

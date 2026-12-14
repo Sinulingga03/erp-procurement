@@ -9,7 +9,7 @@ const props = defineProps({
 const formatDate = (date) => date ? new Date(date).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }) : '-'
 
 const items = (props.request?.items || []).map((ri, i) => ({
-    no: i + 1,
+    no: ri.line_no ? ri.line_no + (ri.sub_line ? '.' + ri.sub_line : '') : i + 1,
     description: ri.item?.name || ri.item?.code || '-',
     unit: ri.item?.unit?.code || '-',
     qty: ri.quantity ?? 0,

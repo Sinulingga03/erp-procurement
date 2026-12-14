@@ -338,7 +338,7 @@ class RequestController extends Controller
 
         $request->load([
             'customer', 'vessel', 'pic',
-            'items' => fn ($q) => $q->orderBy('line_no')
+            'items' => fn ($q) => $q->orderBy('line_no')->orderByRaw('COALESCE(sub_line, "")')
                 ->with(['item.unit', 'unit', 'pic:id,name', 'priceOptions.vendor', 'priceOptions.taxRate', 'priceOptions.attachments', 'remarks.column']),
             'remarkColumns',
         ]);
@@ -354,6 +354,7 @@ class RequestController extends Controller
                     return [
                         'id' => $item->id,
                         'line_no' => $item->line_no,
+                        'sub_line' => $item->sub_line,
                         'name_raw' => $item->name_raw,
                         'item_id' => $item->item_id,
                         'pic_id' => $item->pic_id,
@@ -797,8 +798,8 @@ class RequestController extends Controller
             'customer:id,name,code',
             'vessel:id,name,code',
             'pic:id,name',
-            'items' => fn ($q) => $q->orderBy('line_no')
-                ->select('id', 'request_id', 'line_no', 'name_raw', 'item_id', 'unit_id', 'quantity', 'spec', 'pic_id', 'needs_review', 'availability', 'lead_time', 'lead_time_unit')
+            'items' => fn ($q) => $q->orderBy('line_no')->orderByRaw('COALESCE(sub_line, "")')
+                ->select('id', 'request_id', 'line_no', 'sub_line', 'name_raw', 'item_id', 'unit_id', 'quantity', 'spec', 'pic_id', 'needs_review', 'availability', 'lead_time', 'lead_time_unit')
                 ->with([
                     'item:id,name,code,unit_id',
                     'item.unit:id,name,code',
@@ -1228,11 +1229,28 @@ class RequestController extends Controller
             'availability' => 'nullable|string|in:ready,indent',
             'lead_time' => 'nullable|integer|min:0|max:3650',
             'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
+            'create_item' => 'nullable|boolean',
+            'line_no' => 'nullable|integer|min:1',
+            'sub_line' => 'nullable|string|max:10',
             'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
-        unset($v['version']);
+        $createItem = (bool) ($v['create_item'] ?? false);
+        unset($v['version'], $v['create_item']);
+
+        // Purchasing boleh mengisi nama item baru sendiri (pola sama dengan tambah vendor):
+        // bila create_item=true dan item belum tertaut master, item master dibuat otomatis.
+        if ($createItem && empty($v['item_id']) && trim((string) ($v['name_raw'] ?? '')) !== '') {
+            $master = app(\App\Services\Items\ItemMasterService::class)->resolveOrCreate(
+                (string) $v['name_raw'],
+                $v['unit_id'] ?? null,
+            );
+            $v['item_id'] = $master['item']->id;
+            if (empty($v['unit_id']) && $master['item']->unit_id) {
+                $v['unit_id'] = $master['item']->unit_id;
+            }
+        }
 
         $item = DB::transaction(function () use ($request, $v, $version) {
             $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
@@ -1242,7 +1260,11 @@ class RequestController extends Controller
                 ]);
             }
 
-            $lineNo = (int) $locked->items()->max('line_no') + 1;
+            // Nomor baris: pakai kiriman (untuk sub-item 16.A/16.B) atau lanjut dari nomor terakhir.
+            $lineNo = ! empty($v['line_no'])
+                ? (int) $v['line_no']
+                : (int) $locked->items()->max('line_no') + 1;
+            $subLine = isset($v['sub_line']) && $v['sub_line'] !== '' ? strtoupper((string) $v['sub_line']) : null;
 
             $created = $locked->items()->create([
                 'item_id' => $v['item_id'] ?? null,
@@ -1255,6 +1277,8 @@ class RequestController extends Controller
                 'lead_time' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time'] ?? null) : null,
                 'lead_time_unit' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_unit'] ?? 'hari') : 'hari',
                 'line_no' => $lineNo,
+                'sub_line' => $subLine,
+                'pic_id' => $v['pic_id'] ?? null,
                 'needs_review' => empty($v['item_id']),
             ]);
 
@@ -1277,6 +1301,88 @@ class RequestController extends Controller
         return back()->with('success', 'Item ditambahkan.');
     }
 
+    /**
+     * Pecah satu baris item menjadi sub-item (16 → 16.A, 16.B, ...).
+     * Baris asli otomatis diberi sub_line "A" bila belum punya, lalu dibuat salinan
+     * dengan sub_line berikutnya agar bisa diberi harga sendiri.
+     */
+    public function splitItem(Request $httpRequest, RequestModel $request, RequestItem $item)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+        abort_unless($item->request_id === $request->id, 404);
+
+        $v = $httpRequest->validate(['version' => 'required|integer']);
+        $version = (int) $v['version'];
+
+        $created = DB::transaction(function () use ($request, $item, $version) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== $version) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
+
+            $siblings = $locked->items()
+                ->where('line_no', $item->line_no)
+                ->orderByRaw('COALESCE(sub_line, "")')
+                ->get();
+
+            // Baris asli jadi "A" bila belum punya sub_line.
+            if ($siblings->count() === 1 && blank($item->sub_line)) {
+                $item->update(['sub_line' => 'A']);
+            }
+
+            $letters = $siblings
+                ->pluck('sub_line')
+                ->filter()
+                ->map(fn ($s) => strtoupper((string) $s))
+                ->filter(fn ($s) => preg_match('/^[A-Z]$/', $s) === 1)
+                ->map(fn ($s) => ord($s) - 64)
+                ->all();
+
+            $next = $letters ? max($letters) + 1 : 1;
+
+            $copy = $locked->items()->create([
+                'item_id' => $item->item_id,
+                'name_raw' => $item->name_raw,
+                'spec' => $item->spec,
+                'unit_id' => $item->unit_id,
+                'quantity' => $item->quantity,
+                'notes' => $item->notes,
+                'availability' => $item->availability,
+                'lead_time' => $item->lead_time,
+                'lead_time_unit' => $item->lead_time_unit ?: 'hari',
+                'pic_id' => $item->pic_id,
+                'line_no' => $item->line_no,
+                'sub_line' => chr(64 + $next),
+                'needs_review' => $item->needs_review,
+            ]);
+
+            $locked->version = $locked->version + 1;
+            $locked->save();
+            $request->setRawAttributes($locked->getAttributes(), true);
+
+            return $copy;
+        });
+
+        $this->auditLogger->record(
+            'request.item.split',
+            $request,
+            $created,
+            [],
+            $created->only(['item_id', 'name_raw', 'line_no', 'sub_line', 'quantity']),
+            null
+        );
+
+        return response()->json([
+            'ok' => true,
+            'version' => (int) $request->version,
+            'item' => $created->only(['id', 'line_no', 'sub_line', 'name_raw', 'item_id', 'quantity', 'unit_id', 'spec', 'availability', 'lead_time', 'lead_time_unit', 'pic_id']),
+            'message' => 'Sub-item ' . $created->line_no . '.' . $created->sub_line . ' ditambahkan.',
+        ]);
+    }
+
     public function updateItem(Request $httpRequest, RequestModel $request, RequestItem $item)
     {
         $this->authorize('update', $request);
@@ -1294,14 +1400,35 @@ class RequestController extends Controller
             'availability' => 'nullable|string|in:ready,indent',
             'lead_time' => 'nullable|max:100',
             'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
+            'create_item' => 'nullable|boolean',
+            'line_no' => 'nullable|integer|min:1',
+            'sub_line' => 'nullable|string|max:10',
             'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
-        $old = $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit']);
+        $old = $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit', 'line_no', 'sub_line']);
         unset($v['version']);
         if (array_key_exists('item_id', $v) && $v['item_id']) {
             $v['needs_review'] = false;
+        }
+
+        // Auto-create master item when user types a new item name and requests it
+        $createdMasterItem = null;
+        if (array_key_exists('name_raw', $v)
+            && ($v['name_raw'] ?? '') !== ''
+            && ! array_key_exists('item_id', $v)
+            && (bool) ($v['create_item'] ?? false)
+        ) {
+            $masterService = app(\App\Services\Items\ItemMasterService::class);
+            $result = $masterService->resolveOrCreate(
+                $v['name_raw'],
+                $v['unit_id'] ?? $item->unit_id,
+                null,
+                $v['spec'] ?? $item->spec
+            );
+            $v['item_id'] = $result['item']->id;
+            $createdMasterItem = $result['item'];
         }
 
         $effectiveAvailability = $v['availability'] ?? $item->availability;
@@ -1331,21 +1458,33 @@ class RequestController extends Controller
             $request->setRawAttributes($locked->getAttributes(), true);
         });
 
+        $freshItem = $item->fresh();
+
         $this->auditLogger->record(
             'request.item.updated',
             $request,
             $item,
             $old,
-            $item->fresh()->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit']),
+            $freshItem->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit']),
             null
         );
 
         if ($httpRequest->wantsJson()) {
-            return response()->json([
+            $resp = [
                 'ok' => true,
                 'version' => (int) $request->version,
                 'message' => 'Item diperbarui.',
-            ]);
+            ];
+            if ($createdMasterItem) {
+                $resp['created_item'] = [
+                    'id' => $createdMasterItem->id,
+                    'code' => $createdMasterItem->code,
+                    'name' => $createdMasterItem->name,
+                    'unit_id' => $createdMasterItem->unit_id,
+                    'unit' => $createdMasterItem->unit ? ['id' => $createdMasterItem->unit->id, 'name' => $createdMasterItem->unit->name, 'code' => $createdMasterItem->unit->code] : null,
+                ];
+            }
+            return response()->json($resp);
         }
 
         return back()->with('success', 'Item diperbarui.');

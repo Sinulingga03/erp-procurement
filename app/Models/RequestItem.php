@@ -17,6 +17,7 @@ class RequestItem extends Model
         'line_no',
         'name_raw',
         'item_id',
+        'sub_line',
         'quantity',
         'unit_id',
         'spec',

@@ -123,6 +123,8 @@ class PrintController extends Controller
                 ->implode(' | ');
 
             $items[] = [
+                'line_no' => $item->line_no,
+                'sub_line' => $item->sub_line,
                 'quantity' => $qty,
                 'unit_price' => round($dpp, 2),
                 'total_price' => round($dpp * $qty, 2),
@@ -341,6 +343,7 @@ class PrintController extends Controller
             'company',
             'vessel',
             'pic',
+            'items' => fn ($q) => $q->orderBy('line_no')->orderByRaw('COALESCE(sub_line, "")'),
             'items.item.unit',
             'items.unit',
             'items.pic:id,name',
@@ -373,6 +376,7 @@ class PrintController extends Controller
         $markupRate = $isApproved ? 1 + (float) ($req->markup_pct ?? 10) / 100 : 1.00;
 
         foreach ($itemsCollection->values() as $index => $item) {
+            $displayNo = $item->line_no . ($item->sub_line ? '.' . $item->sub_line : '');
             $options = $item->priceOptions->sortBy([['is_selected', 'desc'], ['vendor_id', 'asc']])->values();
 
             $remarkText = collect($item->remarks)
@@ -392,7 +396,7 @@ class PrintController extends Controller
                 : ($item->lead_time_unit ?? 'hari');
 
             $items[] = [
-                'index' => $index + 1,
+                'index' => $displayNo,
                 'item_name' => $item->item?->name ?? $item->name_raw,
                 'item_code' => $item->item?->code ?? '-',
                 'spec' => $item->spec ?? '-',
