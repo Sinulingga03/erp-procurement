@@ -194,9 +194,9 @@
                         <th style="width: 20%;">Vendor</th>
                         <th style="width: 12%;">Merek</th>
                         <th style="width: 14%;">Status</th>
-                        <th style="width: 11%;" class="num">Harga Satuan</th>
-                        <th style="width: 8%;" class="num">Pajak</th>
-                        <th style="width: 12%;" class="num">Total (Qty)</th>
+                        <th style="width: 11%;" class="center">Harga Satuan</th>
+                        <th style="width: 8%;" class="center">Pajak</th>
+                        <th style="width: 12%;" class="center">Total (Qty)</th>
                         <th>Catatan</th>
                     </tr>
                 </thead>
@@ -216,15 +216,15 @@
                                 @endphp
                                 {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
                             </td>
-                            <td class="num">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
-                            <td class="num">
+                            <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
+                            <td class="center">
                                 @if((float) $opt['tax_rate'] > 0)
                                     {{ rtrim(rtrim(number_format((float) $opt['tax_rate'] * 100, 2, ',', '.'), '0'), ',') }}%
                                 @else
                                     -
                                 @endif
                             </td>
-                            <td class="num">{{ number_format((float) $opt['total_price'], 0, ',', '.') }}</td>
+                            <td class="center">{{ number_format((float) $opt['total_price'], 0, ',', '.') }}</td>
                             <td>
                                 {{ $opt['note'] }}
                                 @if(!empty($opt['attachment']))
