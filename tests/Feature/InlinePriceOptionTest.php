@@ -168,4 +168,62 @@ class InlinePriceOptionTest extends TestCase
         $this->assertTrue($option->price_includes_tax);
         $this->assertSame('Siap kirim', $option->note);
     }
+
+    #[Test]
+    public function store_price_option_is_rejected_for_unmapped_item(): void
+    {
+        $user = $this->user();
+        [$request, $item] = $this->requestWithItem($user);
+        $item->update(['item_id' => null]);
+
+        $this->actingAs($user)
+            ->withHeaders([
+                'Accept' => 'application/json',
+                'X-Requested-With' => 'XMLHttpRequest',
+            ])
+            ->post("/requests/{$request->id}/items/{$item->id}/price-options", [
+                'kind'               => 'vendor',
+                'label'              => 'Manual Price',
+                'cost_price'         => 1000,
+                'price_includes_tax' => false,
+                'is_selected'        => true,
+                'version'            => $request->version,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('item_id');
+
+        $this->assertSame(0, PriceOption::where('request_item_id', $item->id)->count());
+    }
+
+    #[Test]
+    public function update_price_option_is_rejected_for_unmapped_item(): void
+    {
+        $user = $this->user();
+        [$request, $item] = $this->requestWithItem($user);
+
+        $option = $item->priceOptions()->create([
+            'kind'               => 'vendor',
+            'label'              => 'Manual Price',
+            'cost_price'         => 1000,
+            'price_includes_tax' => false,
+            'is_selected'        => true,
+            'version'            => $request->version,
+        ]);
+
+        $item->update(['item_id' => null]);
+
+        $this->actingAs($user)
+            ->withHeaders([
+                'Accept' => 'application/json',
+                'X-Requested-With' => 'XMLHttpRequest',
+            ])
+            ->patch("/requests/{$request->id}/price-options/{$option->id}", [
+                'cost_price' => 9999,
+                'version'    => $request->version,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('item_id');
+
+        $this->assertSame('1000.00', (string) $option->fresh()->cost_price);
+    }
 }

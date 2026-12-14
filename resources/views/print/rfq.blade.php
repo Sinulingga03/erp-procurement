@@ -151,7 +151,7 @@
         <td class="meta-label">Kapal / Vessel</td><td class="meta-sep">:</td>
         <td>{{ $request->vessel->name ?? $request->vessel_name_custom ?? '-' }}</td>
         <td class="meta-label">PIC</td><td class="meta-sep">:</td>
-        <td>{{ $request->pic->name ?? '-' }}</td>
+        <td>{{ $rfqPic->name ?? $request->pic->name ?? '-' }}</td>
         <td class="meta-label">Tgl Request</td><td class="meta-sep">:</td>
         <td>{{ $request->request_date ? \Carbon\Carbon::parse($request->request_date)->isoFormat('D MMM Y') : '-' }}</td>
     </tr>

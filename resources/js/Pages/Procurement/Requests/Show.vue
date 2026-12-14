@@ -8,6 +8,8 @@ const props = defineProps({
     sourcePdf: { type: Object, default: null },
     canManageAttachments: { type: Boolean, default: false },
     canChangeNumber: { type: Boolean, default: false },
+    pics: { type: Array, default: () => [] },
+    canDelegate: { type: Boolean, default: false },
 });
 
 const showChangeNumberModal = ref(false);

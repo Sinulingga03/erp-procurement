@@ -13,6 +13,7 @@ class RequestItem extends Model
 
     protected $fillable = [
         'request_id',
+        'pic_id',
         'line_no',
         'name_raw',
         'item_id',
@@ -42,6 +43,11 @@ class RequestItem extends Model
     public function request(): BelongsTo
     {
         return $this->belongsTo(Request::class);
+    }
+
+    public function pic(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_id');
     }
 
     public function item(): BelongsTo

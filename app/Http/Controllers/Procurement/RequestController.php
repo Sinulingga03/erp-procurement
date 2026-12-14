@@ -232,7 +232,29 @@ class RequestController extends Controller
         }
 
         // Tambahkan aksi yang tersedia per baris untuk UI
-        $paginator->getCollection()->transform(function (RequestModel $req) use ($user, $fallbackLatestByRequest) {
+        // PIC penerima delegasi item (pic_id item berbeda dari PIC request) — satu query per halaman.
+        $delegatedPicsByRequest = [];
+        $pageRequestIds = $paginator->getCollection()->modelKeys();
+        if ($pageRequestIds !== []) {
+            $delegatedRows = DB::table('request_items')
+                ->join('requests', 'requests.id', '=', 'request_items.request_id')
+                ->join('users', 'users.id', '=', 'request_items.pic_id')
+                ->whereIn('request_items.request_id', $pageRequestIds)
+                ->whereColumn('request_items.pic_id', '!=', 'requests.pic_id')
+                ->select('request_items.request_id', 'users.id as pic_id', 'users.name as pic_name')
+                ->distinct()
+                ->orderBy('users.name')
+                ->get();
+            foreach ($delegatedRows as $row) {
+                $delegatedPicsByRequest[$row->request_id][] = [
+                    'id' => (int) $row->pic_id,
+                    'name' => $row->pic_name,
+                ];
+            }
+        }
+
+        $paginator->getCollection()->transform(function (RequestModel $req) use ($user, $fallbackLatestByRequest, $delegatedPicsByRequest) {
+            $req->setAttribute('delegated_pics', $delegatedPicsByRequest[$req->id] ?? []);
             $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
             // Penanda boolean: 1 = punya lampiran, 0 = tanpa lampiran.
             $req->setAttribute(
@@ -317,7 +339,7 @@ class RequestController extends Controller
         $request->load([
             'customer', 'vessel', 'pic',
             'items' => fn ($q) => $q->orderBy('line_no')
-                ->with(['item.unit', 'unit', 'priceOptions.vendor', 'priceOptions.taxRate', 'priceOptions.attachments', 'remarks.column']),
+                ->with(['item.unit', 'unit', 'pic:id,name', 'priceOptions.vendor', 'priceOptions.taxRate', 'priceOptions.attachments', 'remarks.column']),
             'remarkColumns',
         ]);
 
@@ -326,11 +348,19 @@ class RequestController extends Controller
                 'id' => $request->id,
                 'version' => $request->version,
                 'markup_pct' => $request->markup_pct,
+                'pics' => $this->picUsers(),
+                'can_delegate' => auth()->user()->can('changeOwner', $request),
                 'items' => $request->items->map(function ($item) use ($request) {
                     return [
                         'id' => $item->id,
                         'line_no' => $item->line_no,
                         'name_raw' => $item->name_raw,
+                        'item_id' => $item->item_id,
+                        'pic_id' => $item->pic_id,
+                        'pic' => $item->pic ? [
+                            'id' => $item->pic->id,
+                            'name' => $item->pic->name,
+                        ] : null,
                         'item' => $item->item ? [
                             'id' => $item->item->id,
                             'name' => $item->item->name,
@@ -768,11 +798,12 @@ class RequestController extends Controller
             'vessel:id,name,code',
             'pic:id,name',
             'items' => fn ($q) => $q->orderBy('line_no')
-                ->select('id', 'request_id', 'line_no', 'name_raw', 'item_id', 'unit_id', 'quantity', 'spec', 'needs_review', 'availability', 'lead_time', 'lead_time_unit')
+                ->select('id', 'request_id', 'line_no', 'name_raw', 'item_id', 'unit_id', 'quantity', 'spec', 'pic_id', 'needs_review', 'availability', 'lead_time', 'lead_time_unit')
                 ->with([
                     'item:id,name,code,unit_id',
                     'item.unit:id,name,code',
                     'unit:id,name,code',
+                    'pic:id,name',
                     'priceOptions' => fn ($p) => $p->select('id', 'request_item_id', 'kind', 'label', 'vendor_id', 'brand', 'availability', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'lead_time_days', 'lead_time_unit', 'valid_until', 'note', 'is_selected')->with('taxRate:id,name,rate'),
                     'remarks',
                 ]),
@@ -899,6 +930,12 @@ class RequestController extends Controller
 
                     if (! $vendorId && ($price === null || $price <= 0)) {
                         continue;
+                    }
+
+                    if ($item->item_id === null) {
+                        throw ValidationException::withMessages([
+                            'items.*.unit_price' => 'Item #' . $item->line_no . ' belum di-map ke master. Link item terlebih dahulu sebelum input harga.',
+                        ]);
                     }
 
                     $vendorName = $vendorId ? optional(Vendor::find($vendorId))->name : null;
@@ -1248,13 +1285,14 @@ class RequestController extends Controller
 
         $v = $httpRequest->validate([
             'item_id' => 'nullable|exists:items,id',
+            'pic_id' => 'nullable|exists:users,id',
             'name_raw' => 'nullable|string|max:500',
             'spec' => 'nullable|string|max:500',
             'unit_id' => 'nullable|exists:units,id',
             'quantity' => 'sometimes|required|numeric|min:0.0001',
             'notes' => 'nullable|string',
             'availability' => 'nullable|string|in:ready,indent',
-            'lead_time' => 'nullable|string|max:100',
+            'lead_time' => 'nullable|max:100',
             'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
             'version' => 'required|integer',
         ]);
@@ -1272,6 +1310,10 @@ class RequestController extends Controller
             $v['lead_time_unit'] = 'hari';
         } elseif (! array_key_exists('lead_time_unit', $v)) {
             $v['lead_time_unit'] = $item->lead_time_unit ?: 'hari';
+        }
+
+        if (array_key_exists('lead_time', $v) && $v['lead_time'] !== null) {
+            $v['lead_time'] = (string) $v['lead_time'];
         }
 
         DB::transaction(function () use ($request, $item, $v, $version) {
@@ -1406,6 +1448,66 @@ class RequestController extends Controller
         );
 
         return back()->with('success', 'PIC request diperbarui.');
+    }
+
+    public function bulkAssignItemPic(Request $httpRequest, RequestModel $request)
+    {
+        $this->authorize('changeOwner', $request);
+        $this->assertEditable($request);
+
+        $v = $httpRequest->validate([
+            'pic_id' => 'required|exists:users,id',
+            'line_from' => 'required|integer|min:1',
+            'line_to' => 'required|integer|min:1',
+            'version' => 'required|integer',
+        ]);
+
+        abort_if($v['line_from'] > $v['line_to'], 422, 'Line awal tidak boleh lebih besar dari line akhir.');
+
+        $version = (int) $v['version'];
+        $picId = (int) $v['pic_id'];
+        $lineFrom = (int) $v['line_from'];
+        $lineTo = (int) $v['line_to'];
+
+        $affected = 0;
+
+        DB::transaction(function () use ($request, $version, $picId, $lineFrom, $lineTo, &$affected) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== $version) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
+
+            $affected = RequestItem::where('request_id', $request->id)
+                ->whereBetween('line_no', [$lineFrom, $lineTo])
+                ->update(['pic_id' => $picId]);
+
+            $locked->version = $locked->version + 1;
+            $locked->save();
+            $request->setRawAttributes($locked->getAttributes(), true);
+        });
+
+        $pic = User::find($picId);
+
+        $this->auditLogger->record(
+            'request.items.pic_assigned',
+            $request,
+            $request,
+            ['line_from' => $lineFrom, 'line_to' => $lineTo],
+            ['pic_id' => $picId, 'pic_name' => $pic?->name],
+            "PIC {$pic?->name} ditugaskan untuk baris {$lineFrom}–{$lineTo}."
+        );
+
+        if ($httpRequest->wantsJson()) {
+            return response()->json([
+                'ok' => true,
+                'version' => (int) $request->version,
+                'message' => "PIC ditugaskan ke {$affected} item (baris {$lineFrom}–{$lineTo}).",
+            ]);
+        }
+
+        return back()->with('success', "PIC ditugaskan ke {$affected} item.");
     }
 
     private function assertEditable(RequestModel $request): void

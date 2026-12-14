@@ -11,6 +11,7 @@ use App\Models\GoodsReceipt;
 use App\Models\Quotation;
 use App\Models\Request as RequestModel;
 use App\Models\TukarFaktur;
+use App\Models\User;
 use App\Models\VendorInvoice;
 use App\Models\VendorPo;
 use App\Models\VendorPr;
@@ -342,6 +343,7 @@ class PrintController extends Controller
             'pic',
             'items.item.unit',
             'items.unit',
+            'items.pic:id,name',
             'items.priceOptions.vendor',
             'items.priceOptions.taxRate',
             'items.priceOptions.attachments',
@@ -355,11 +357,22 @@ class PrintController extends Controller
         $printRemarkColumns = $req->remarkColumns->where('print_on_quotation', true);
         $printRemarkColumnIds = $printRemarkColumns->pluck('id')->map(fn ($id) => (int) $id)->all();
 
+        // Filter per PIC jika disediakan
+        $picId = $httpRequest->query('pic_id');
+        $filterPicId = $picId !== null && $picId !== '' ? (int) $picId : null;
+        $itemsCollection = $req->items;
+        if ($filterPicId !== null) {
+            $itemsCollection = $itemsCollection->filter(function ($item) use ($filterPicId, $req) {
+                $effectivePic = $item->pic_id ?? $req->pic_id;
+                return (int) $effectivePic === $filterPicId;
+            })->values();
+        }
+
         $items = [];
         $isApproved = in_array($req->extraction_status, ['approved', 'sent', 'complete'], true);
         $markupRate = $isApproved ? 1 + (float) ($req->markup_pct ?? 10) / 100 : 1.00;
 
-        foreach ($req->items->values() as $index => $item) {
+        foreach ($itemsCollection->values() as $index => $item) {
             $options = $item->priceOptions->sortBy([['is_selected', 'desc'], ['vendor_id', 'asc']])->values();
 
             $remarkText = collect($item->remarks)
@@ -426,12 +439,20 @@ class PrintController extends Controller
         $company = $req->company ?? Company::where('is_active', true)->orderBy('id')->first();
         $today = now()->toDateString();
 
+        $rfqPic = $filterPicId !== null
+            ? User::find($filterPicId)
+            : $req->pic;
+
         $data = [
             'request' => $req,
+            'rfqPic' => $rfqPic,
             'company' => $company,
             'items' => $items,
             'today' => $today,
         ];
+        if ($filterPicId !== null) {
+            abort_if($items === [], 404, 'Tidak ada item yang ditugaskan ke PIC ini.');
+        }
 
         if ($httpRequest->query('format') === 'pdf') {
             $pdf = Pdf::loadView('print.rfq', $data)

@@ -28,6 +28,12 @@ class PriceOptionController extends Controller
         $this->assertEditable($procurementRequest);
         abort_unless($item->request_id === $procurementRequest->id, 404);
 
+        if ($item->item_id === null) {
+            throw ValidationException::withMessages([
+                'item_id' => 'Item belum di-map ke master. Silakan link item terlebih dahulu sebelum input harga.',
+            ]);
+        }
+
         $v = $request->validate([
             'kind' => 'nullable|in:vendor,stock,other',
             'label' => 'nullable|string|max:128',
@@ -155,6 +161,11 @@ class PriceOptionController extends Controller
 
         $item = $option->requestItem;
         abort_unless($item && $item->request_id === $procurementRequest->id, 404);
+        if ($item->item_id === null) {
+            throw ValidationException::withMessages([
+                'item_id' => 'Item belum di-map ke master. Silakan link item terlebih dahulu sebelum mengubah harga.',
+            ]);
+        }
 
         $v = $request->validate([
             'kind' => 'sometimes|in:vendor,stock,other',

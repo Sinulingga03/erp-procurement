@@ -21,7 +21,7 @@ use Tests\TestCase;
  */
 class RequestItemInlineEditTest extends TestCase
 {
-    private function admin(): User
+    protected function admin(): User
     {
         $user = User::firstOrCreate(
             ['email' => 'inline-admin@sillo.test'],
@@ -32,7 +32,7 @@ class RequestItemInlineEditTest extends TestCase
         return $user;
     }
 
-    private function createRequestWithItem(): array
+    protected function createRequestWithItem(): array
     {
         $customer = Customer::where('code', 'CUST-SEED-01')->firstOrFail();
         $item = Item::where('code', 'ITEM-SEED-01')->firstOrFail();

@@ -106,6 +106,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('requests/{request}/items/{item}', [RequestController::class, 'destroyItem'])->name('requests.items.destroy');
     Route::post('requests/{request}/transition', [RequestController::class, 'transition'])->name('requests.transition');
     Route::patch('requests/{request}/owner', [RequestController::class, 'changeOwner'])->name('requests.owner.update');
+    Route::post('requests/{request}/items/assign-pic', [RequestController::class, 'bulkAssignItemPic'])->name('requests.items.assign-pic');
 
     // Request Attachments
     Route::post('requests/{request}/attachments', [RequestController::class, 'storeAttachment'])->name('requests.attachments.store');

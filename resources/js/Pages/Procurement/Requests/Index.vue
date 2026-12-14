@@ -81,6 +81,128 @@ onMounted(() => {
 });
 const expandedId = ref(null);
 const expandedItemId = ref(null);
+const bulkAssignDialog = ref(false);
+const bulkAssignForm = ref({ lineFrom: 1, lineTo: 1, picId: null });
+const bulkAssignSaving = ref(false);
+
+const openBulkAssign = (request) => {
+    const detail = detailFor(request);
+    const itemCount = detail.items?.length || 1;
+    bulkAssignForm.value = {
+        lineFrom: 1,
+        lineTo: itemCount,
+        picId: request.pic_id || null,
+    };
+    bulkAssignDialog.value = request.id;
+};
+
+const closeBulkAssign = () => {
+    bulkAssignDialog.value = false;
+    bulkAssignForm.value = { lineFrom: 1, lineTo: 1, picId: null };
+};
+
+const saveBulkAssign = (request) => {
+    if (!bulkAssignForm.value.picId) return;
+    bulkAssignSaving.value = true;
+    router.post(
+        route('requests.items.assign-pic', request.id),
+        {
+            pic_id: bulkAssignForm.value.picId,
+            line_from: bulkAssignForm.value.lineFrom,
+            line_to: bulkAssignForm.value.lineTo,
+            version: versionOf(request),
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                closeBulkAssign();
+                refreshDetail(request.id);
+            },
+            onError: (e) => {
+                const flat = Object.values(e || {}).flat().filter(Boolean);
+                alert(flat.join('\n') || 'Gagal menyimpan delegasi PIC.');
+            },
+            onFinish: () => {
+                bulkAssignSaving.value = false;
+            },
+        }
+    );
+};
+
+const printRfqFor = (request, picId = null) => {
+    return picId
+        ? route('print.request-rfq', { request: request.id, pic_id: picId })
+        : route('print.request-rfq', request.id);
+};
+
+const uniquePicsInRequest = (request) => {
+    const detail = detailFor(request);
+    if (!detail.items?.length) return [];
+    const picIds = new Set();
+    detail.items.forEach((it) => {
+        const effectivePic = it.pic_id ?? request.pic_id;
+        if (effectivePic) picIds.add(effectivePic);
+    });
+    return Array.from(picIds)
+        .map((id) => detail.pics?.find((p) => p.id === id))
+        .filter(Boolean);
+};
+
+const hasAnyDelegation = (request) => {
+    const detail = detailFor(request);
+    return detail.items?.some((it) => it.pic_id && Number(it.pic_id) !== Number(request.pic_id)) ?? false;
+};
+
+// PIC yang menerima delegasi item. Index mengirim `delegated_pics` (tanpa perlu expand);
+// fallback ke detail item bila baris sudah dibuka.
+const delegatedPics = (request) => {
+    if (Array.isArray(request.delegated_pics) && request.delegated_pics.length) {
+        return request.delegated_pics;
+    }
+    const detail = detailFor(request);
+    const ids = new Set();
+    (detail.items || []).forEach((it) => {
+        if (it.pic_id && Number(it.pic_id) !== Number(request.pic_id)) ids.add(Number(it.pic_id));
+    });
+    return Array.from(ids)
+        .map((id) => (detail.pics || []).find((p) => Number(p.id) === id) || { id, name: 'PIC #' + id })
+        .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+};
+
+const hasDelegatedPics = (request) => delegatedPics(request).length > 0;
+const delegatedPicNames = (request) => delegatedPics(request).map((p) => p.name).join(', ');
+
+const inlinePicSaving = ref(null);
+const inlinePicEditItemId = ref(null);
+const inlinePicDraft = ref(null);
+const saveInlinePic = async (request, item, picId) => {
+    if (inlinePicSaving.value) return;
+    inlinePicSaving.value = item.id;
+    try {
+        const result = await jsonRequest(
+            'PATCH',
+            route('requests.items.update', [request.id, item.id]),
+            { pic_id: picId || null, version: versionOf(request) },
+        );
+        item.pic_id = picId || null;
+        item.pic = (detailFor(request).pics || []).find((pic) => Number(pic.id) === Number(picId)) || null;
+        applyVersion(request, result.version);
+        versionErrors.value.item = '';
+    } catch (error) {
+        versionErrors.value.item = error.message || 'Gagal mengubah PIC item.';
+        if (error.isVersionConflict) await refreshRow(request.id);
+    } finally {
+        inlinePicSaving.value = null;
+        inlinePicEditItemId.value = null;
+    }
+};
+
+const delegatedPicIds = (request) => new Set(
+    (detailFor(request).items || [])
+        .map((it) => Number(it.pic_id))
+        .filter((id) => id && id !== Number(request.pic_id))
+);
+
 const attachmentInputs = ref({});
 const uploadingRequestId = ref(null);
 const attachmentErrors = ref({});
@@ -2260,7 +2382,16 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </td>
                                 <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'pic')">
                                     <SelectInput v-if="isEditing(req, 'pic')" data-inline-editor v-model="inlineValue" :options="pics" placeholder="Pilih PIC" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
-                                    <span v-else :class="req.can?.change_owner ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.pic?.name ?? '-' }}</span>
+                                    <div v-else class="flex items-center gap-1.5">
+                                        <span :class="req.can?.change_owner ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.pic?.name ?? '-' }}</span>
+                                        <span
+                                            v-if="hasDelegatedPics(req)"
+                                            class="inline-flex items-center rounded-full bg-[#eef4ff] px-1.5 py-0.5 text-[10px] font-medium text-[#3457b2]"
+                                            :title="`Didelegasikan ke: ${delegatedPicNames(req)}`"
+                                        >
+                                            {{ delegatedPicNames(req) }}
+                                        </span>
+                                    </div>
                                 </td>
                                 <td class="px-3 py-3">
                                     <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded-full" :class="getBadgeClass(req.extraction_status)">{{ statusLabel(req.extraction_status) }}</span>
@@ -2283,7 +2414,16 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 <div><div class="text-[#6b6a68]">Pelanggan</div><div class="font-medium">{{ req.customer?.name ?? '-' }}</div></div>
                                                 <div><div class="text-[#6b6a68]">Perusahaan (PT/CV)</div><div class="font-medium">{{ req.company?.name ?? '-' }}</div></div>
                                                 <div><div class="text-[#6b6a68]">Kapal</div><div class="font-medium">{{ req.vessel?.name ?? req.vessel_name_custom ?? '-' }}</div></div>
-                                                <div><div class="text-[#6b6a68]">PIC</div><div class="font-medium">{{ req.pic?.name ?? '-' }}</div></div>
+                                                <div><div class="text-[#6b6a68]">PIC</div><div class="font-medium flex items-center gap-1.5">
+                                                    <span>{{ req.pic?.name ?? '-' }}</span>
+                                                    <span
+                                                        v-if="hasDelegatedPics(req)"
+                                                        class="inline-flex items-center rounded-full bg-[#eef4ff] px-2 py-0.5 text-[11px] font-medium text-[#3457b2]"
+                                                        :title="`Item didelegasikan ke: ${delegatedPicNames(req)}`"
+                                                    >
+                                                        {{ delegatedPicNames(req) }}
+                                                    </span>
+                                                </div></div>
                                                 <div v-if="MARKUP_STATUSES.includes(req.extraction_status)"><div class="text-[#6b6a68]">Markup Harga (%)</div><div class="font-medium">{{ effectiveMarkupPct(req) }}%</div></div>
                                                 <div class="col-span-2 lg:col-span-4">
                                                     <div class="text-[#6b6a68]">File PDF PR</div>
@@ -2345,9 +2485,45 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                         </section>
 
                                         <section>
-                                            <div class="flex items-center justify-between mb-3">
+                                            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                                 <h4 class="font-semibold text-[#1f1e1d]">Item</h4>
-                                                <button v-if="req.can?.update" @click="openItemEdit(req, {})" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">+ Tambah Item</button>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <button
+                                                        v-if="req.can?.update && (detailFor(req).can_delegate ?? false)"
+                                                        @click="openBulkAssign(req)"
+                                                        class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#4b6a62] text-[#4b6a62] hover:bg-[#f4f9f7] transition"
+                                                    >
+                                                        Delegasi PIC (rentang baris)
+                                                    </button>
+                                                    <button v-if="req.can?.update" @click="openItemEdit(req, {})" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">+ Tambah Item</button>
+                                                </div>
+                                            </div>
+
+                                            <div v-if="bulkAssignDialog === req.id" class="mb-3 rounded-lg border border-[#cfe3da] bg-[#f6fbf9] p-3">
+                                                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                                                    <label class="text-xs text-[#6b6a68]">
+                                                        <span class="block mb-1">PIC tujuan</span>
+                                                        <select v-model="bulkAssignForm.picId" class="w-full px-2 py-1.5 text-sm border border-[#e5e4df] rounded-lg bg-white">
+                                                            <option :value="null">— pilih PIC —</option>
+                                                            <option v-for="p in (detailFor(req).pics?.length ? detailFor(req).pics : pics)" :key="p.id" :value="p.id">{{ p.name }}</option>
+                                                        </select>
+                                                    </label>
+                                                    <label class="text-xs text-[#6b6a68]">
+                                                        <span class="block mb-1">Dari baris</span>
+                                                        <input v-model.number="bulkAssignForm.lineFrom" type="number" min="1" class="w-full px-2 py-1.5 text-sm border border-[#e5e4df] rounded-lg bg-white" />
+                                                    </label>
+                                                    <label class="text-xs text-[#6b6a68]">
+                                                        <span class="block mb-1">Sampai baris</span>
+                                                        <input v-model.number="bulkAssignForm.lineTo" type="number" min="1" class="w-full px-2 py-1.5 text-sm border border-[#e5e4df] rounded-lg bg-white" />
+                                                    </label>
+                                                    <div class="flex items-center gap-2">
+                                                        <button @click="saveBulkAssign(req)" :disabled="bulkAssignSaving" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition disabled:opacity-60">
+                                                            {{ bulkAssignSaving ? 'Menyimpan…' : 'Tugaskan' }}
+                                                        </button>
+                                                        <button @click="closeBulkAssign" class="px-3 py-1.5 text-sm rounded-lg border border-[#e5e4df] text-[#6b6a68] bg-white">Batal</button>
+                                                    </div>
+                                                </div>
+                                                <p class="mt-2 text-xs text-[#6b6a68]">Baris di luar rentang tetap memakai PIC request ({{ req.pic?.name ?? '-' }}). Nomor baris mengikuti kolom No pada tabel.</p>
                                             </div>
 
                                             <div class="overflow-x-auto">
@@ -2361,6 +2537,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Status Ketersediaan</th>
                                                             <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Vendor</th>
                                                             <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Harga Terpilih</th>
+                                                            <th v-if="hasAnyDelegation(req)" class="px-3 py-2 text-left font-medium text-[#6b6a68]">PIC</th>
                                                             <th class="px-3 py-2"></th>
                                                         </tr>
                                                     </thead>
@@ -2456,10 +2633,39 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 <td class="px-3 py-2 text-right" @click.stop>
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                     <template v-else-if="selectedPrice(it)">
-                                                                        <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit harga" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(markedUpBreakdown(selectedPrice(it), req).total) }}</button>
+                                                                        <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update || !it.item_id" :title="!it.item_id ? 'Item belum di-map ke master' : 'Klik untuk edit harga'" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(markedUpBreakdown(selectedPrice(it), req).total) }}</button>
                                                                         <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}<span v-if="markedUpBreakdown(selectedPrice(it), req).marked_up" class="ml-1 text-[#0b4a3d] font-semibold">· markup {{ markedUpBreakdown(selectedPrice(it), req).markup_pct }}%</span></div>
                                                                     </template>
-                                                                    <button v-else type="button" class="text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk isi harga" @click.stop="startInlineItemEdit(req, it, 'price')">-</button>
+                                                                    <button v-else type="button" class="text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update || !it.item_id" :title="!it.item_id ? 'Item belum di-map ke master' : 'Klik untuk isi harga'" @click.stop="startInlineItemEdit(req, it, 'price')">-</button>
+                                                                </td>
+                                                                <td v-if="hasAnyDelegation(req)" class="px-3 py-2" @click.stop>
+                                                                    <select
+                                                                        v-if="inlinePicEditItemId === it.id"
+                                                                        v-model="inlinePicDraft"
+                                                                        :disabled="inlinePicSaving === it.id"
+                                                                        class="w-40 px-2 py-1 border border-[#0F5C4D] rounded text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D]/30"
+                                                                        @change="saveInlinePic(req, it, inlinePicDraft)"
+                                                                        @blur="inlinePicEditItemId = null"
+                                                                    >
+                                                                        <option :value="null">— {{ req.pic?.name ?? 'PIC Request' }} —</option>
+                                                                        <option v-for="p in (detailFor(req).pics || [])" :key="p.id" :value="p.id">{{ p.name }}</option>
+                                                                    </select>
+                                                                    <button
+                                                                        v-else-if="it.pic_id && Number(it.pic_id) !== Number(req.pic_id)"
+                                                                        type="button"
+                                                                        :disabled="!req.can?.update"
+                                                                        class="inline-flex items-center rounded-full bg-[#eef4ff] px-2 py-0.5 text-[11px] font-medium text-[#3457b2] hover:bg-[#dce8ff] disabled:cursor-default"
+                                                                        title="Klik untuk ganti PIC"
+                                                                        @click.stop="inlinePicEditItemId = it.id; inlinePicDraft = it.pic_id"
+                                                                    >{{ it.pic?.name ?? ('PIC #' + it.pic_id) }}</button>
+                                                                    <button
+                                                                        v-else
+                                                                        type="button"
+                                                                        :disabled="!req.can?.update"
+                                                                        class="text-xs text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] disabled:cursor-default"
+                                                                        title="Klik untuk delegasi PIC baris ini"
+                                                                        @click.stop="inlinePicEditItemId = it.id; inlinePicDraft = null"
+                                                                    >{{ req.pic?.name ?? '-' }}</button>
                                                                 </td>
                                                                 <td class="px-3 py-2">
                                                                     <div v-if="req.can?.update" class="flex items-center justify-end gap-3">
@@ -2508,6 +2714,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 </td>
                                                                 <td class="px-3 py-2 text-[#6b6a68]">{{ vendorNameOf(it) || '-' }}</td>
                                                                 <td class="px-3 py-2 text-[#6b6a68]">-</td>
+                                                                <td v-if="hasAnyDelegation(req)" class="px-3 py-2 text-[#6b6a68] text-xs">{{ req.pic?.name ?? '-' }}</td>
                                                                 <td class="px-3 py-2">
                                                                     <div class="flex items-center justify-end gap-2">
                                                                         <button @click="saveItem" class="text-xs font-medium text-[#0F5C4D] hover:underline">Simpan</button>
@@ -2589,8 +2796,19 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         <div class="space-y-2 pt-3 border-t border-[#e5e4df]">
                                                                             <div class="flex items-center justify-between">
                                                                                 <span class="text-xs font-semibold uppercase tracking-wide text-[#6b6a68]">Opsi Sumber & Harga</span>
-                                                                                <button v-if="req.can?.update" type="button" :disabled="isPriceBusy(req)" :aria-label="`Tambah opsi harga untuk ${it.name || it.description || 'item'}`" @click.stop="openAddPriceOption(req, it)" class="text-xs font-medium text-[#0F5C4D] hover:underline disabled:cursor-not-allowed disabled:opacity-50">+ Opsi</button>
+                                                                                <button 
+                                                                                    v-if="req.can?.update" 
+                                                                                    type="button" 
+                                                                                    :disabled="isPriceBusy(req) || !it.item_id" 
+                                                                                    :title="!it.item_id ? 'Item belum di-map ke master. Link item terlebih dahulu.' : `Tambah opsi harga untuk ${it.name || it.description || 'item'}`"
+                                                                                    :aria-label="`Tambah opsi harga untuk ${it.name || it.description || 'item'}`" 
+                                                                                    @click.stop="openAddPriceOption(req, it)" 
+                                                                                    class="text-xs font-medium text-[#0F5C4D] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                                                                                >+ Opsi</button>
                                                                             </div>
+                                                                            <p v-if="!it.item_id" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+                                                                                <span class="font-medium">⚠</span> Item belum di-link ke master. Mapping item diperlukan sebelum input harga.
+                                                                            </p>
 
                                                                             <div v-if="priceOptionsOf(it).length" class="space-y-1.5">
                                                                                 <div
@@ -2892,6 +3110,27 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 >
                                                     Unduh PDF RFQ
                                                 </a>
+                                                <template v-if="hasAnyDelegation(req)">
+                                                    <span class="text-xs text-[#6b6a68] mx-2 self-center">Per PIC:</span>
+                                                    <a
+                                                        v-for="pic in uniquePicsInRequest(req)"
+                                                        :key="pic.id"
+                                                        :href="printRfqFor(req, pic.id)"
+                                                        target="_blank"
+                                                        class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#4b6a62] text-[#4b6a62] hover:bg-[#f4f9f7] transition"
+                                                    >
+                                                        Preview RFQ {{ pic.name }}
+                                                    </a>
+                                                    <a
+                                                        v-for="pic in uniquePicsInRequest(req)"
+                                                        :key="'pdf-'+pic.id"
+                                                        :href="printRfqFor(req, pic.id) + '&format=pdf'"
+                                                        target="_blank"
+                                                        class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#4b6a62] text-[#4b6a62] hover:bg-[#f4f9f7] transition"
+                                                    >
+                                                        PDF {{ pic.name }}
+                                                    </a>
+                                                </template>
                                                 <button
                                                     v-if="req.can?.delete"
                                                     type="button"

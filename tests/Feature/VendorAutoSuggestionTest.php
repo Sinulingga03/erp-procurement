@@ -32,6 +32,13 @@ class VendorAutoSuggestionTest extends TestCase
             'is_active' => true,
         ]);
 
+        $item = \App\Models\Item::create([
+            'code' => 'ITM-TEST-001',
+            'name' => 'Filter Oli',
+            'unit_id' => \App\Models\Unit::where('code', 'PCS')->firstOrFail()->id,
+            'is_active' => true,
+        ]);
+
         $req = RequestModel::create([
             'request_number' => 'REQ-VND-001',
             'customer_id' => $customer->id,
@@ -42,15 +49,16 @@ class VendorAutoSuggestionTest extends TestCase
             'version' => 1,
         ]);
 
-        $item = RequestItem::create([
+        $reqItem = RequestItem::create([
             'request_id' => $req->id,
             'line_no' => 1,
             'name_raw' => 'Filter Oli',
+            'item_id' => $item->id,
             'quantity' => 2,
             'version' => 1,
         ]);
 
-        return [$req, $item];
+        return [$req, $reqItem];
     }
 
     #[Test]
