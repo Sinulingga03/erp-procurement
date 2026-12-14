@@ -278,7 +278,7 @@
         <td>
             <div class="sign-role">Diperiksa Oleh,</div>
             <div class="sign-space"></div>
-            <div class="sign-line">Admin Procurement</div>
+            <div class="sign-line">Admin </div>
             <div class="sign-role">Admin</div>
         </td>
         <td>
