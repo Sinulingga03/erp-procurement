@@ -32,6 +32,13 @@ class ItemMasterService
 
     public const CODE_PAD = 3;
 
+    private const MAX_NAME_LENGTH = 255;
+
+    private static function truncate(string $value, int $limit = 255): string
+    {
+        return mb_strlen($value) > $limit ? mb_substr($value, 0, $limit) : $value;
+    }
+
     /**
      * Normalisasi nama item: huruf kecil, tanpa tanda baca, spasi tunggal,
      * dan batas huruf/angka dipisah supaya "FF5052" == "FF 5052".
@@ -39,7 +46,7 @@ class ItemMasterService
      */
     public static function normalizeName(?string $name): string
     {
-        $name = (string) $name;
+        $name = self::truncate((string) $name);
         if ($name === '') {
             return '';
         }
@@ -50,7 +57,7 @@ class ItemMasterService
         $name = preg_replace('/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/u', ' ', $name) ?? '';
         $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
 
-        return $name;
+        return self::truncate($name);
     }
 
     /**
@@ -250,6 +257,6 @@ class ItemMasterService
     /** Nama tampilan: spasi dirapikan, tanpa mengubah kapitalisasi/acronym asli. */
     private function displayName(string $name): string
     {
-        return trim(preg_replace('/\s+/u', ' ', $name) ?? '');
+        return self::truncate(trim(preg_replace('/\s+/u', ' ', $name) ?? ''));
     }
 }

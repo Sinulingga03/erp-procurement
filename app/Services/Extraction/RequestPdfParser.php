@@ -55,15 +55,21 @@ class RequestPdfParser
         'DRUM', 'CAN', 'BOTOL', 'PAIL', 'BTG', 'LBR', 'SHEET', 'TUBE', 'JOB',
     ];
 
-    private const FOOTER_MARKERS = [
+    private const DOC_END_MARKERS = [
         'terms and condition',
         'proposed by',
         'acknowledged by',
         'approved by',
-        'this is computer',
         'name & sign',
+    ];
+
+    private const PAGE_FOOTER_MARKERS = [
+        'this is computer',
         'ghj suite',
         'phone:',
+        'menara mth',
+        'jl mt haryono',
+        'page:',
     ];
 
     /**
@@ -304,14 +310,45 @@ class RequestPdfParser
         $blocks = []; // each: ['firstTokens'=>[], 'continuations'=>[][], 'category'=>?, 'lineNo'=>int]
         $category = null;
         $lineNo = 0;
+        $inPageFooter = false;
 
         for ($i = $headerIndex + 1; $i < count($lines); $i++) {
             $line = $lines[$i];
-            if (trim($line) === '') {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
                 continue;
             }
-            if ($this->isFooter($line)) {
-                break;
+
+            // Detect form feed (page break) — reset page-footer state and strip it
+            if ($line[0] === "\f") {
+                $inPageFooter = false;
+                $line = substr($line, 1);
+                $trimmed = trim($line);
+                if ($trimmed === '') {
+                    continue;
+                }
+            }
+
+            // Inside a page-footer block: skip until next item row or doc-end
+            if ($inPageFooter) {
+                if ($this->isDocEnd($line)) {
+                    break; // document ended
+                }
+                $tokens = $this->splitWithOffsets($line);
+                if (!empty($tokens) && $this->isItemRowStart($tokens, $rolePos, $lineNo)) {
+                    $inPageFooter = false; // new item row starts on this page
+                } else {
+                    continue; // still in footer block
+                }
+            }
+
+            // Footer checks
+            if ($this->isDocEnd($line)) {
+                break; // Terms/Condition, Proposed By, etc. → end of document
+            }
+            if ($this->isPageFooter($line)) {
+                $inPageFooter = true;
+                continue; // enter page-footer skip mode
             }
             if ($this->isHeaderEcho($line)) {
                 continue;
@@ -320,7 +357,7 @@ class RequestPdfParser
                 $category = trim(preg_replace('/\s{2,}/', ' ', $this->stripTrailingNoise($line)));
                 continue;
             }
-            if (preg_match('/^\d{2}\.\s*(.+)$/', trim($line), $m)) {
+            if (preg_match('/^\d{2}\.\s*(.+)$/', $trimmed, $m)) {
                 $category = trim($m[1]);
                 continue;
             }
@@ -411,6 +448,13 @@ class RequestPdfParser
     /** Mode of first-token x among continuation lines (pos >= 15) */
     private function deriveDetailPos(array $blocks, array $rolePos): ?int
     {
+        // Multi-column layouts (maker, part_number, rob_qty, app_qty declared in header)
+        // must use the DP aligner. Return null to disable the heuristic path.
+        $alignerRoles = array_intersect(['maker', 'rob_qty', 'app_qty', 'part_number'], array_keys($rolePos));
+        if (!empty($alignerRoles)) {
+            return null;
+        }
+
         $nameStart = $rolePos['name'] ?? null;
         $qtyPos = $rolePos['qty'] ?? null;
         $lower = $nameStart !== null ? $nameStart + 2 : 15;
@@ -588,10 +632,32 @@ class RequestPdfParser
         // Remaining tokens: name + remark
         $nameTokens = [];
         $remarkTokens = [];
+
+        // Determine effective detailPos for this block. If global detailPos puts all
+        // first-row tokens into name, try to infer a local split from the first row itself
+        // (e.g. item 38 has a second column at pos 76 while header label sits at 108).
+        $blockDetailPos = $detailPos;
+        $qtyPos = $rolePos['qty'] ?? null;
         if ($detailPos !== null && $nameStart !== null && $detailPos > $nameStart + 8) {
+            $hasRemarkInFirst = false;
+            for ($j = $idx; $j < count($coreTokens); $j++) {
+                if ($coreTokens[$j]['pos'] >= $detailPos - 2) { $hasRemarkInFirst = true; break; }
+            }
+            if (! $hasRemarkInFirst && $qtyPos !== null && isset($coreTokens[$idx])) {
+                $firstNamePos = $coreTokens[$idx]['pos'];
+                for ($j = $idx + 1; $j < count($coreTokens); $j++) {
+                    if ($coreTokens[$j]['pos'] > $firstNamePos + 20 && $coreTokens[$j]['pos'] < $qtyPos - 4) {
+                        $blockDetailPos = $coreTokens[$j]['pos'];
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($blockDetailPos !== null && $nameStart !== null && $blockDetailPos > $nameStart + 8) {
             // Has a distinct remark column
             for ($j = $idx; $j < count($coreTokens); $j++) {
-                if ($coreTokens[$j]['pos'] >= $detailPos - 2) {
+                if ($coreTokens[$j]['pos'] >= $blockDetailPos - 2) {
                     $remarkTokens[] = $coreTokens[$j]['text'];
                 } else {
                     $nameTokens[] = $coreTokens[$j]['text'];
@@ -610,12 +676,21 @@ class RequestPdfParser
         // Keep description continuations with the item name; other wrapped text is remark.
         $detailTokens = [];
         foreach ($continuations as $cont) {
-            $t = trim(implode(' ', array_column($cont, 'text')));
-            if ($t === '') continue;
-            if (($cont[0]['pos'] ?? 0) < ($detailPos ?? PHP_INT_MAX)) {
-                $nameRaw .= ' ' . $t;
-            } else {
-                $detailTokens[] = $t;
+            // Split continuation tokens by blockDetailPos (not just first token's pos)
+            $nameCont = [];
+            $detailCont = [];
+            foreach ($cont as $token) {
+                if ($blockDetailPos !== null && $token['pos'] >= $blockDetailPos - 2) {
+                    $detailCont[] = $token['text'];
+                } else {
+                    $nameCont[] = $token['text'];
+                }
+            }
+            if (!empty($nameCont)) {
+                $nameRaw .= ' ' . trim(implode(' ', $nameCont));
+            }
+            if (!empty($detailCont)) {
+                $detailTokens[] = trim(implode(' ', $detailCont));
             }
         }
         $fullRemark = trim(implode(' ', array_merge($remarkTokens, $detailTokens)));
@@ -647,14 +722,45 @@ class RequestPdfParser
 
     private function isFooter(string $line): bool
     {
-        $lower = strtolower($line);
-        foreach (self::FOOTER_MARKERS as $marker) {
+        return $this->isDocEnd($line) || $this->isPageFooter($line);
+    }
+
+    /** Penanda akhir dokumen (blok tanda tangan / T&C). */
+    private function isDocEnd(string $line): bool
+    {
+        $lower = $this->normalizeFooterText($line);
+        foreach (self::DOC_END_MARKERS as $marker) {
             if (str_contains($lower, $marker)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** Penanda footer halaman (nomor halaman, alamat perusahaan, dsb). */
+    private function isPageFooter(string $line): bool
+    {
+        // pdftotext kerap meregangkan huruf footer ("P  age:  3  o  f  3"),
+        // jadi bandingkan pada versi yang spasinya sudah dikuncupkan.
+        $lower = $this->normalizeFooterText($line);
+        foreach (self::PAGE_FOOTER_MARKERS as $marker) {
+            if (str_contains($lower, $marker)) {
+                return true;
+            }
+        }
+
+        // Nomor halaman ("Page 1 of 3", "P age: 1 o f 3")
+        if (preg_match('/^p\s*age\s*:?\s*\d+\s*o\s*f\s*\d+$/i', $lower)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function normalizeFooterText(string $line): string
+    {
+        return strtolower(preg_replace('/\s+/', ' ', trim($line)));
     }
 
     private function isDeckFooter(string $line): bool

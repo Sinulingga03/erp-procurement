@@ -1,0 +1,236 @@
+                                     PURCHASE                     REQUISITION
+
+MR Number  : PR/STL/GR/12/26/000221                                       Order By                          :  Naufal Yudha
+
+                                                                          Email                             :  naufal.yudha@sillomp.com
+
+No.     Item Code                    Item Name                                                              Remark                       Qty  Unit
+
+     1  00381397   [OPEX] RAG COTTON OVER 100% STERILIZED, WHITE                                                                         100  Kg
+
+                   IMPA: 232907
+
+     2  00364681   [OPEX] RAIN SUIT WITH HOOD VINYL, ORANGE XXL (3L)                                                                     15   Set
+
+                   IMPA: 190444
+
+     3  00414225   [OPEX] SPARE MINI ROLLER 100MM WIDTH                                                                                  120  Pcs
+
+                   IMPA: 510462
+
+     4  00085501   [OPEX] BRUSH PAINT ROLLER MINI, WITH HANDLE 100MM                                                                     15   Set
+
+                   WIDTH
+
+                   IMPA: 510461
+
+     5  00089502   [OPEX] BRUSH RADIATOR ANGLE(DOG LEG), 25MM WIDTH                                                                      30   Pcs
+
+                   IMPA: 510165
+
+     6  00083665   [OPEX] BRUSH RADIATOR ANGLE(DOG LEG), 50MM WIDTH                                                                      30   Pcs
+
+                   IMPA: 510167
+
+     7  00293309   [OPEX] BRUSH SWEEPING SOFT BRISTLE, W200MM WITH                                                                       12   Pcs
+
+                   LONG HANDLE
+
+                   IMPA: 510621
+
+     8  00293310   [OPEX] BRUSH HAND CURVE HANDLE L250MM, NON-                                                                           12   Pcs
+
+                   SPARK BERYLLIUM COPPER
+
+                   IMPA: 510671
+
+     9  00414283   [OPEX] BRUSH COUNTER BLACK HAIR                                                                                       12   Pcs
+
+                   IMPA: 510646
+
+10      00414347   [OPEX] WIRE CUP BRUSH KNOT TYPE, 75MMX5/8"                                                                            30   Pcs
+
+                   IMPA: 510766
+
+11      00086541   [OPEX] BROOM COIR SHORT HANDLED                                                                                       12   Pcs
+
+                   IMPA: 510807
+
+12      00357992   [OPEX] SPRING CLAMP MOP COMPLETE                                                                                      12   Pcs
+
+                   IMPA: 174275
+
+13      00357994   [OPEX] HEAD FOR SPRING CLAMP MOP                                                                                      24   Pcs
+
+                   IMPA: 174277
+
+14      00358010   [OPEX] SQUEEGEE RUBBER HANDLED, BLADE WIDTH                                                                           7    Pcs
+
+                   400MM
+
+                   IMPA: 174292
+
+15      00089647   [OPEX] REFILL RUBBER BLADE WIDTH 400MM FOR FLOOR                                                                      12   Pcs
+
+                   SQUEEGEE
+
+                   IMPA: 174294
+
+16      00001294   [OPEX] TAPE OIL GAUGE STAINLESS STEEL METRIC,                                                                         2    Pcs
+
+                   SOUNDING TAPE 15 METER
+
+                   IMPA: 650871
+
+17      00233009   [OPEX] LUBRICANT SPRAY WD-40 MULTIUSE, 350ML                                                                          24   Pcs
+
+                   IMPA: 450702
+
+18      00396202   [OPEX] HOSE AIR RUBBER 15Kg 9MMX2B                                                                                    240  Meter
+
+                   IMPA: 350102
+
+19      00492279   [OPEX] PLASTIC STEEL PUTTY DEVCON-A, 1LB                                                                              7    Set
+
+                   Maker: DEVCON
+
+                   IMPA: 812251
+
+                                           This is computer - generated document. No signature is required
+
+                                                                                                                                              Page: 1  o  f  3
+
+                                                    Sea Transport Line, PT
+
+                                 Menara MTH 10th Floor Suite 1007, Jl MT Haryono Kav 23, Tebet, Jakarta Selatan
+
+                                                                  Phone:
+20  00519365  [OPEX] CORDOBOND STRONG-BACK RESIN & ACTIVATOR                                                7    Set
+
+              454GR
+
+              Maker: CORDOBOND
+
+              IMPA: 812301
+
+21  00492303  [OPEX] CORDOBOND GLASS TAPE 38MMX30MTR                                                        7    Roll
+
+              IMPA: 812323
+
+22  00293313  [OPEX] GREASE NIPPLE PIN TYPE, PT 1/4 PLATED STEEL                                            24   Pcs
+
+              IMPA: 617625
+
+23  00293314  [OPEX] GREASE NIPPLE PIN TYPE, PT 3/8 PLATED STEEL                                            24   Pcs
+
+              IMPA: 617626
+
+24  00365916  [OPEX] HEAVING LINE NYLON, 1"CIRX200MTR                                                       2    Roll
+
+              IMPA: 211291
+
+25  00360452  [OPEX] SIGNAL HALYARD (FLAG LINE), NYLON                                                      2    Roll
+
+              3/4"CIRX300MTR
+
+              IMPA: 211316
+
+26  00359614  [OPEX] NYLON ROPE 3STRAND, 3"CIRX220MTR                                                       2    Roll
+
+              IMPA: 210560
+
+27  00492485  [OPEX] TAPE ANTI-CORROSIVE 50MMX10MTR                                                         24   Roll
+
+              IMPA: 812471
+
+28  00492538  [OPEX] TAPE SEAL TEFLON, 0.1X13MMX5MTR                                                        24   Pcs
+
+              IMPA: 812501
+
+29  00492639  [OPEX] SILICON SEALANT CLEAR 330GRM                                                           7    Pcs
+
+              IMPA: 812602
+
+30  00089676  [OPEX] GUN FOR SILICON SEALANT                                                                2    Pcs
+
+              IMPA: 812603
+
+31  00386374  [OPEX] EYEWEAR PROTECTIVE ANTIFOG, GREY LENS                                                  24   Pair
+
+              #10070918
+
+              IMPA: 311052
+
+32  00358303  [OPEX] GLOVES WORKING COTTON, RUBBER COATED                                                   240  Pair
+
+              PALM
+
+              IMPA: 190102
+
+33  00047554  [OPEX] GLOVES WORKING LEATHER PALM                                                            70   Pcs
+
+              IMPA: 190111
+
+34  00363896  [OPEX] BOOTS RUBBER CLotH-LINING, LONG 27CM                                                   12   Pair
+
+              IMPA: 190213
+
+35  00377110  [OPEX] TARPAULIN POLYESTER COLOR, THICK 0.54MM                                                30   Meter
+
+              1830MM WIDTH
+
+              IMPA: 232229
+
+36  00086551  [OPEX] BRUSH WIRE CUP PLAITED 60MMDIA, FOR                                                    30   Pcs
+
+              DERUSTING BRUSH MAG9000
+
+              IMPA: 592075
+
+37  00388278  [OPEX] HELMET REDUCED PEAK RATCHET, NON-VENTED                                                8    Pcs
+
+              STANDARD GREEN
+
+              IMPA: 310306
+
+                                This is computer - generated document. No signature is required
+
+                                                                                                                 Page: 2  o  f  3
+
+                                              Sea Transport Line, PT
+
+                            Menara MTH 10th Floor Suite 1007, Jl MT Haryono Kav 23, Tebet, Jakarta Selatan
+
+                                                           Phone:
+38  00091037         [311513] HARNESS S'GL D-RING VEST STYLE, MSA          HARNESS S'GL D-RING VEST STYLE, MSA              4      Pcs
+
+                     WORKMAN LIGHT L 10115528                              WORKMAN LIGHT M 10115527 Fall
+
+                                                                           Protection personal protective equipment is
+
+                                                                           used by workers in many industries. It is
+
+                                                                           designed and used to prevent accidents at work
+
+                                                                           or to protect against consequences of accidents
+
+                                                                           at work. MSA Workman Light The MSA
+
+                                                                           Workman Light, single D-ring SIZE M
+
+39  00048107         [OPEX] EAR PLUG FOR HIGH PITCH NOISE                                                                   24     Pcs
+
+                     IMPA: 331157
+
+Terms and Condition
+
+                                   This is computer - generated document. No signature is required
+
+                                                                                                                                P  age:  3  o  f  3
+
+                                               Sea Transport Line, PT
+
+                                   Menara MTH 10th Floor Suite 1007, Jl MT Haryono Kav 23, Tebet, Jakarta Selatan
+
+                                                                   Phone:
+

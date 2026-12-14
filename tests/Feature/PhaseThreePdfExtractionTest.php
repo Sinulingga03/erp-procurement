@@ -277,4 +277,62 @@ TXT;
         $this->assertStringContainsString('MAKlTA Impact Wrench Cordless 1090V', $item['spec']);
         $this->assertStringContainsString('950N.M Impact Baterai Mesin Bor Set', $item['spec']);
     }
+
+    #[Test]
+    public function parser_extracts_all_pages_of_multi_page_pr_fixture(): void
+    {
+        $parser = new RequestPdfParser();
+        $text = file_get_contents(base_path('tests/Fixtures/pr_stl_gr_12_26_000221.txt'));
+        $res = $parser->parse($text);
+
+        $this->assertEquals('PR/STL/GR/12/26/000221', $res['header']['request_number']);
+        $this->assertEquals('Naufal Yudha', $res['header']['ordered_by']);
+
+        // Dokumen 3 halaman — baris item adalah 39 (bukan 19 halaman pertama).
+        $this->assertCount(39, $res['items']);
+
+        // Item halaman 1 (pertama & terakhir halaman)
+        $this->assertEquals('00381397', $res['items'][0]['item_code']);
+        $this->assertEquals('00492279', $res['items'][18]['item_code']);
+
+        // Item halaman 2 (mulai baris #20) — dulu hilang karena parser berhenti di footer
+        $this->assertEquals(20, $res['items'][19]['line_no']);
+        $this->assertEquals('00519365', $res['items'][19]['item_code']);
+        $this->assertEquals('[OPEX] CORDOBOND STRONG-BACK RESIN & ACTIVATOR 454GR Maker: CORDOBOND IMPA: 812301', $res['items'][19]['name_raw']);
+        $this->assertEquals(7, (float) $res['items'][19]['quantity']);
+        $this->assertEquals('Set', $res['items'][19]['unit']);
+        $this->assertEquals('00492303', $res['items'][20]['item_code']);
+
+        // Item halaman 3 (baris #38-39)
+        $this->assertEquals(38, $res['items'][37]['line_no']);
+        $this->assertEquals('00091037', $res['items'][37]['item_code']);
+        $this->assertEquals(4, (float) $res['items'][37]['quantity']);
+        $this->assertEquals('Pcs', $res['items'][37]['unit']);
+        $this->assertEquals('00048107', $res['items'][38]['item_code']);
+
+        // Item #38 punya kolom Remark multi-baris yang harus terekstrak terpisah dari name_raw
+        $i38 = $res['items'][37];
+        $this->assertStringContainsString('HARNESS S\'GL D-RING VEST STYLE, MSA', $i38['name_raw']);
+        $this->assertStringNotContainsString('Fall Protection', $i38['name_raw']);
+        $this->assertNotNull($i38['remark']);
+        $this->assertStringContainsString('WORKMAN LIGHT M 10115527', $i38['remark']);
+        $this->assertStringContainsString('Fall Protection personal protective equipment', $i38['remark']);
+        $this->assertStringContainsString('single D-ring SIZE M', $i38['remark']);
+        $this->assertSame($i38['remark'], $i38['spec']);
+
+        // Pastikan seluruh 39 item terekstrak berurutan tanpa loncat
+        $this->assertSame(range(1, 39), array_column($res['items'], 'line_no'));
+
+        // Footer halaman tidak boleh bocor ke nama item mana pun
+        foreach ($res['items'] as $item) {
+            $this->assertStringNotContainsString('Sea Transport Line', $item['name_raw']);
+            $this->assertStringNotContainsString('Menara MTH', $item['name_raw']);
+            $this->assertStringNotContainsString('Page:', $item['name_raw']);
+        }
+
+        // Cek qty/unit konsisten di item terakhir tercatat
+        $last = $res['items'][38];
+        $this->assertEquals(24, (float) $last['quantity']);
+        $this->assertEquals('Pcs', $last['unit']);
+    }
 }

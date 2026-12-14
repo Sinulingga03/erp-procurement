@@ -84,5 +84,24 @@ class ItemMasterServiceTest extends TestCase
         $this->assertTrue($result['created']);
         $this->assertNotSame($existing->id, $result['item']->id);
         $this->assertSame('ITM-002', $result['item']->code);
-    }
+        }
+
+        #[Test]
+        public function it_truncates_long_name_to_255_chars_avoiding_db_overflow(): void
+        {
+            $unit = $this->unit();
+            $service = app(ItemMasterService::class);
+
+            // nama > 255 karakter (mengikuti kasus PDF PR_STL_GR_12_26_000221 item #38)
+            $longName = '[311513] HARNESS S\'GL D-RING VEST STYLE, MSA HARNESS S\'GL D-RING VEST STYLE, MSA WORKMAN LIGHT L 10115528 WORKMAN LIGHT M 10115527 Fall Protection personal protective equipment is used by workers in many industries. It is designed and used to prevent accidents at work or to protect against consequences of accidents at work. MSA Workman Light The MSA Workman Light, single D-ring SIZE M';
+            $this->assertGreaterThan(255, mb_strlen($longName));
+
+            // Tidak boleh throw exception "Data too long for column 'name'"
+            $result = $service->resolveOrCreate($longName, $unit->id);
+
+            $this->assertTrue($result['created']);
+            $this->assertLessThanOrEqual(255, mb_strlen($result['item']->name));
+            $this->assertLessThanOrEqual(255, mb_strlen($result['item']->normalized_name));
+            $this->assertSame('ITM-001', $result['item']->code);
+        }
 }
