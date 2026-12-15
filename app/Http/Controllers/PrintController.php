@@ -412,6 +412,7 @@ class PrintController extends Controller
                 'lead_time' => $headerLead,
                 'lead_time_unit' => $headerLeadUnit,
                 'remark' => $remarkText,
+                'category' => $item->item?->category ?? 'Lainnya',
                 'options' => $options->map(function ($opt) use ($item, $markupRate, $req) {
                     $gross = (float) ($opt->cost_price ?? 0) * $markupRate;
                     $discountPct = (float) ($opt->discount_pct ?? 0);
@@ -458,11 +459,31 @@ class PrintController extends Controller
             ? User::find($filterPicId)
             : $req->pic;
 
+        // Summary stats untuk dashboard
+        $selectedOptions = collect($items)->map(fn ($it) => collect($it['options'])->firstWhere('is_selected', true))->filter();
+        $totalValue = $selectedOptions->sum('total_price');
+        $uniqueVendors = $selectedOptions->pluck('vendor')->filter(fn ($v) => $v !== '-')->unique()->count();
+        $largestItem = collect($items)->map(function ($it) {
+            $sel = collect($it['options'])->firstWhere('is_selected', true);
+
+            return $sel ? ['name' => $it['item_name'], 'index' => $it['index'], 'total' => $sel['total_price']] : null;
+        })->filter()->sortByDesc('total')->first();
+
+        // Group by category
+        $grouped = collect($items)->groupBy(fn ($it) => $it['category'] ?: 'Lainnya');
+
         $data = [
             'request' => $req,
             'rfqPic' => $rfqPic,
             'company' => $company,
             'items' => $items,
+            'grouped' => $grouped,
+            'summary' => [
+                'total_value' => $totalValue,
+                'total_items' => count($items),
+                'vendor_count' => $uniqueVendors,
+                'largest_item' => $largestItem,
+            ],
             'today' => $today,
         ];
         if ($filterPicId !== null) {

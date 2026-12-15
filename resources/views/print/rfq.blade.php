@@ -15,55 +15,99 @@
         $text = rtrim(rtrim(number_format($amount, 2, ',', '.'), '0'), ',');
         return $text . ' ' . $unit;
     };
+    
+    $rupiah = function ($value) {
+        $v = round((float) $value);
+        if ($v >= 1_000_000_000) {
+            return 'Rp ' . number_format($v / 1_000_000_000, 1, ',', '.') . ' M';
+        } elseif ($v >= 1_000_000) {
+            return 'Rp ' . number_format($v / 1_000_000, 1, ',', '.') . ' Jt';
+        } else {
+            return 'Rp ' . number_format($v, 0, ',', '.');
+        }
+    };
 @endphp
     <style>
-        @page { size: A4 landscape; margin: 12mm 12mm 14mm 12mm; }
+        @page { size: A4 landscape; margin: 10mm 10mm 12mm 10mm; }
         * { box-sizing: border-box; }
         body {
             font-family: 'DejaVu Sans', Arial, sans-serif;
-            font-size: 9px;
+            font-size: 8.5px;
             color: #1a1a1a;
             margin: 0;
         }
-        .header-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+        
+        /* Header */
+        .header-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
         .header-table td { vertical-align: top; padding: 0; }
-        .company-name { font-size: 15px; font-weight: bold; letter-spacing: .3px; }
-        .company-meta { font-size: 8px; color: #4a4a4a; line-height: 1.45; }
+        .company-name { font-size: 14px; font-weight: bold; letter-spacing: .3px; color: #0F5C4D; }
+        .company-meta { font-size: 7.5px; color: #4a4a4a; line-height: 1.4; }
         .doc-title {
-            font-size: 13px; font-weight: bold; text-align: right;
+            font-size: 12px; font-weight: bold; text-align: right;
             text-transform: uppercase; letter-spacing: .4px;
         }
-        .doc-sub { font-size: 8px; text-align: right; color: #555; }
-        .doc-no { font-size: 10px; text-align: right; margin-top: 3px; font-weight: bold; }
-        .rule { border-top: 2px solid #0F5C4D; margin: 6px 0 8px; }
-        .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
-        .meta-table td { padding: 2px 4px; font-size: 8.5px; vertical-align: top; }
-        .meta-label { color: #555; width: 68px; }
-        .meta-sep { width: 8px; color: #999; }
-
-        .item { margin-bottom: 7px; page-break-inside: avoid; }
-        .item-head { width: 100%; border-collapse: collapse; margin-bottom: 2px; }
-        .item-head td { padding: 2px 4px; font-size: 8.5px; vertical-align: top; }
-        .item-no {
-            width: 18px; font-weight: bold; color: #0B4A3D;
+        .doc-sub { font-size: 7.5px; text-align: right; color: #555; margin-top: 1px; }
+        .doc-no { font-size: 9.5px; text-align: right; margin-top: 2px; font-weight: bold; }
+        .rule { border-top: 2px solid #0F5C4D; margin: 4px 0 6px; }
+        
+        /* Customer info grid */
+        .customer-grid { 
+            display: table; width: 100%; margin-bottom: 7px; 
+            border-collapse: separate; border-spacing: 4px 0;
         }
-        .item-name { font-weight: bold; font-size: 9.5px; }
-        .item-sub { color: #555; font-size: 8px; }
+        .customer-cell { 
+            display: table-cell; width: 25%; 
+            background: #F7FAF9; border: 1px solid #cfd8d5; border-radius: 3px;
+            padding: 4px 6px; vertical-align: top;
+        }
+        .cust-label { font-size: 7px; color: #666; text-transform: uppercase; letter-spacing: .4px; }
+        .cust-value { font-weight: bold; font-size: 8.5px; margin-top: 1px; }
+        
+        /* Summary Dashboard */
+        .summary-dash { 
+            display: table; width: 100%; margin-bottom: 8px;
+            border-collapse: separate; border-spacing: 5px 0;
+        }
+        .summary-card { 
+            display: table-cell; width: 25%;
+            background: linear-gradient(135deg, #EAF5F0 0%, #F7FAF9 100%);
+            border: 1px solid #A2D3C2; border-radius: 4px;
+            padding: 6px 8px; text-align: center;
+        }
+        .sum-label { font-size: 7px; color: #0B4A3D; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
+        .sum-value { font-size: 16px; font-weight: bold; color: #0F5C4D; line-height: 1.1; }
+        .sum-sub { font-size: 6.5px; color: #555; margin-top: 2px; }
+        
+        /* Section header */
+        .section-title {
+            font-size: 10px; font-weight: bold; margin: 8px 0 5px;
+            padding: 4px 6px; background: #0F5C4D; color: #fff;
+            border-radius: 3px; text-transform: uppercase; letter-spacing: .3px;
+        }
+
+        /* Item block */
+        .item { margin-bottom: 6px; page-break-inside: avoid; }
+        .item-head { width: 100%; border-collapse: collapse; margin-bottom: 2px; }
+        .item-head td { padding: 2px 4px; font-size: 8px; vertical-align: top; }
+        .item-no { width: 16px; font-weight: bold; color: #0B4A3D; }
+        .item-name { font-weight: bold; font-size: 9px; }
+        .item-sub { color: #555; font-size: 7.5px; }
         .pill {
-            display: inline-block; padding: 1px 6px; border-radius: 8px;
-            font-size: 7.5px; font-weight: bold;
+            display: inline-block; padding: 1px 5px; border-radius: 7px;
+            font-size: 7px; font-weight: bold;
         }
         .pill-ready { background: #DDF0E8; color: #0B4A3D; border: 1px solid #A2D3C2; }
         .pill-indent { background: #FBE9CC; color: #6B3F05; border: 1px solid #E7C88F; }
 
-        table.cmp { width: 100%; border-collapse: collapse; margin-left: 18px; }
+        /* Comparison table */
+        table.cmp { width: 100%; border-collapse: collapse; margin-left: 16px; }
         table.cmp th {
-            background: #0F5C4D; color: #fff; font-size: 7.5px; font-weight: bold;
-            padding: 3px 4px; border: 1px solid #0F5C4D; text-align: left;
+            background: #0F5C4D; color: #fff; font-size: 7px; font-weight: bold;
+            padding: 2.5px 3px; border: 1px solid #0F5C4D; text-align: left;
             text-transform: uppercase; letter-spacing: .2px;
         }
         table.cmp td {
-            font-size: 8px; padding: 3px 4px; border: 1px solid #cfd8d5;
+            font-size: 7.5px; padding: 2.5px 3px; border: 1px solid #cfd8d5;
             vertical-align: top;
         }
         table.cmp tr.alt td { background: #F7FAF9; }
@@ -72,46 +116,72 @@
         .center { text-align: center; }
         .muted { color: #777; }
         .tag-sel {
-            display: inline-block; font-size: 7px; font-weight: bold;
-            background: #0F5C4D; color: #fff; padding: 0 4px; border-radius: 3px;
+            display: inline-block; font-size: 6.5px; font-weight: bold;
+            background: #0F5C4D; color: #fff; padding: 0 3px; border-radius: 2px;
+            margin-left: 3px;
         }
-        .att-thumb { max-width: 92px; max-height: 62px; border: 1px solid #cfd8d5; border-radius: 2px; }
-        .att-file { font-size: 7px; color: #0B4A3D; font-weight: bold; word-break: break-all; }
-        .att-wrap { margin-top: 3px; }
-        .att-actions { margin-top: 2px; display: flex; gap: 3px; flex-wrap: wrap; }
+        
+        /* Variance badge */
+        .var-badge {
+            display: inline-block; padding: 2px 4px; border-radius: 3px;
+            font-size: 6.5px; font-weight: bold;
+        }
+        .var-base { background: #E0E0E0; color: #555; }
+        .var-low { background: #DDF0E8; color: #0B4A3D; }
+        .var-med { background: #FEF3C7; color: #92400E; }
+        .var-high { background: #FEE2E2; color: #991B1B; }
+        
+        /* Subtotal row */
+        .subtotal-row {
+            background: #E8F4F1; font-weight: bold; border-top: 2px solid #0F5C4D;
+        }
+        .subtotal-row td { padding: 5px 4px; font-size: 8.5px; }
+        
+        /* Grand total */
+        .grand-row {
+            background: #0F5C4D; color: #fff; font-weight: bold; font-size: 10px;
+        }
+        .grand-row td { padding: 7px 4px; }
+        
+        /* Attachment */
+        .att-thumb { max-width: 80px; max-height: 55px; border: 1px solid #cfd8d5; border-radius: 2px; }
+        .att-file { font-size: 6.5px; color: #0B4A3D; font-weight: bold; word-break: break-all; }
+        .att-wrap { margin-top: 2px; }
+        .att-actions { margin-top: 2px; display: flex; gap: 2px; flex-wrap: wrap; }
         .btn-mini {
-            font-family: inherit; font-size: 6.5px; line-height: 1;
-            padding: 3px 5px; border: 1px solid #0F5C4D; border-radius: 3px;
+            font-family: inherit; font-size: 6px; line-height: 1;
+            padding: 2px 4px; border: 1px solid #0F5C4D; border-radius: 2px;
             background: #fff; color: #0B4A3D; cursor: pointer; text-decoration: none;
             display: inline-block;
         }
         .btn-mini:hover { background: #EAF5F0; }
-        .empty-opt { font-size: 8px; color: #888; font-style: italic; padding: 3px 4px; }
+        .empty-opt { font-size: 7.5px; color: #888; font-style: italic; padding: 3px 4px; }
 
-        /* Toolbar salin (tidak ikut tercetak) */
+        /* Toolbar */
         .toolbar {
             position: sticky; top: 0; z-index: 20;
-            display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-            background: #0F5C4D; color: #fff; padding: 6px 8px;
-            margin-bottom: 10px; border-radius: 4px;
-            font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px;
+            display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+            background: #0F5C4D; color: #fff; padding: 5px 7px;
+            margin-bottom: 8px; border-radius: 3px;
+            font-family: 'Segoe UI', Arial, sans-serif; font-size: 10px;
         }
-        .toolbar .tb-title { font-weight: bold; margin-right: 6px; }
+        .toolbar .tb-title { font-weight: bold; margin-right: 5px; }
         .toolbar button {
-            font-family: inherit; font-size: 11px; padding: 4px 9px;
+            font-family: inherit; font-size: 10px; padding: 3px 8px;
             border: 1px solid #fff; border-radius: 3px;
             background: #fff; color: #0B4A3D; font-weight: bold; cursor: pointer;
         }
         .toolbar button:hover { background: #DDF0E8; }
-        .toolbar .tb-msg { font-size: 10px; opacity: .95; margin-left: auto; }
+        .toolbar .tb-msg { font-size: 9px; opacity: .95; margin-left: auto; }
         @media print { .no-print { display: none !important; } }
 
-        .sign-table { width: 100%; border-collapse: collapse; margin-top: 14px; page-break-inside: avoid; }
-        .sign-table td { width: 33.33%; text-align: center; font-size: 8px; padding-top: 4px; }
-        .sign-space { height: 42px; }
-        .sign-line { border-top: 1px solid #333; margin: 0 18px; padding-top: 3px; font-weight: bold; }
-        .sign-role { font-size: 7.5px; color: #666; }
-        .footnote { margin-top: 8px; font-size: 7px; color: #777; line-height: 1.4; }
+        /* Signatures */
+        .sign-table { width: 100%; border-collapse: collapse; margin-top: 10px; page-break-inside: avoid; }
+        .sign-table td { width: 33.33%; text-align: center; font-size: 7.5px; padding-top: 3px; }
+        .sign-space { height: 35px; }
+        .sign-line { border-top: 1px solid #333; margin: 0 15px; padding-top: 2px; font-weight: bold; }
+        .sign-role { font-size: 7px; color: #666; }
+        .footnote { margin-top: 6px; font-size: 6.5px; color: #777; line-height: 1.35; }
     </style>
 </head>
 <body>
@@ -144,136 +214,208 @@
 
 <div class="rule"></div>
 
-<table class="meta-table">
-    <tr>
-        <td class="meta-label">Customer</td><td class="meta-sep">:</td>
-        <td>{{ $request->customer->name ?? '-' }}</td>
-        <td class="meta-label">Kapal / Vessel</td><td class="meta-sep">:</td>
-        <td>{{ $request->vessel->name ?? $request->vessel_name_custom ?? '-' }}</td>
-        <td class="meta-label">PIC</td><td class="meta-sep">:</td>
-        <td>{{ $rfqPic->name ?? $request->pic->name ?? '-' }}</td>
-        <td class="meta-label">Tgl Request</td><td class="meta-sep">:</td>
-        <td>{{ $request->request_date ? \Carbon\Carbon::parse($request->request_date)->isoFormat('D MMM Y') : '-' }}</td>
-    </tr>
-</table>
-
-@forelse($items as $item)
-    <div class="item">
-        <table class="item-head">
-            <tr>
-                <td class="item-no">{{ $item['index'] }}.</td>
-                <td>
-                    <span class="item-name">{{ $item['item_name'] ?: '-' }}</span>
-                    <span class="item-sub"> &nbsp;[{{ $item['item_code'] }}]</span>
-                    @if($item['spec'])
-                        <div class="item-sub">Spec: {{ $item['spec'] }}</div>
-                    @endif
-                    @if($item['remark'])
-                        <div class="item-sub">Keterangan: {{ $item['remark'] }}</div>
-                    @endif
-                </td>
-                <td style="width: 90px; text-align: right;">
-                    <span class="item-sub">Qty</span><br>
-                    <strong>{{ number_format((float) $item['qty'], 2, ',', '.') }} {{ $item['unit'] }}</strong>
-                </td>
-                <td style="width: 118px; text-align: right;">
-                    <span class="pill {{ strtolower($item['availability']) === 'indent' ? 'pill-indent' : 'pill-ready' }}">
-                        {{ ucfirst(strtolower($item['availability'])) }}
-                    </span>
-                    @if(strtolower($item['availability']) === 'indent' && !empty($item['lead_time']) && $item['lead_time'] !== '-')
-                        <div class="item-sub">{{ $leadText($item['lead_time'], $item['lead_time_unit'] ?? 'hari') }}</div>
-                    @endif
-                </td>
-            </tr>
-        </table>
-
-        @if(count($item['options']))
-            <table class="cmp">
-                <thead>
-                    <tr>
-                        <th style="width: 18%;">Vendor</th>
-                        <th style="width: 10%;">Merek</th>
-                        <th style="width: 12%;">Status</th>
-                        <th style="width: 10%;" class="center">Harga Satuan</th>
-                        <th style="width: 7%;" class="center">Diskon</th>
-                        <th style="width: 7%;" class="center">Pajak</th>
-                        <th style="width: 12%;" class="center">Total (Qty)</th>
-                        <th>Catatan</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($item['options'] as $i => $opt)
-                        <tr class="{{ $opt['is_selected'] ? 'chosen' : ($i % 2 ? 'alt' : '') }}">
-                            <td>
-                                {{ $opt['vendor'] !== '-' ? $opt['vendor'] : ($opt['label'] ?: 'Manual') }}
-                                @if($opt['is_selected'])<span class="tag-sel">DIPILIH</span>@endif
-                            </td>
-                            <td>{{ $opt['brand'] }}</td>
-                            <td>
-                                @php
-                                    $av = $opt['availability'] === '-' ? '-' : ucfirst(strtolower($opt['availability']));
-                                    $ltDays = $opt['lead_time_days'] ?? null;
-                                    $lt = (!empty($ltDays) && $ltDays !== '-') ? ' - ' . $leadText($ltDays, $opt['lead_time_unit'] ?? 'hari') : '';
-                                @endphp
-                                {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
-                            </td>
-                            <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
-                            <td class="center">
-                                @if((float) ($opt['discount_pct'] ?? 0) > 0)
-                                    {{ rtrim(rtrim(number_format((float) $opt['discount_pct'], 2, ',', '.'), '0'), ',') }}%
-                                @else
-                                    -
-                                @endif
-                            </td>
-                            <td class="center">
-                                @if((float) $opt['tax_rate'] > 0)
-                                    {{ rtrim(rtrim(number_format((float) $opt['tax_rate'] * 100, 2, ',', '.'), '0'), ',') }}%
-                                @else
-                                    -
-                                @endif
-                            </td>
-                            <td class="center">{{ number_format((float) $opt['total_price'], 0, ',', '.') }}</td>
-                            <td>
-                                {{ $opt['note'] }}
-                                @if(!empty($opt['attachment']))
-                                    <div class="att-wrap">
-                                        @if($opt['attachment']['is_image'] && !empty($opt['attachment']['data_uri']))
-                                            <img class="att-thumb"
-                                                 src="{{ $opt['attachment']['data_uri'] }}"
-                                                 alt="{{ $opt['attachment']['name'] }}"
-                                                 data-copy-src="{{ $opt['attachment']['data_uri'] }}">
-                                        @else
-                                            <div class="att-file">Lampiran: {{ $opt['attachment']['name'] }} ({{ strtoupper($opt['attachment']['extension']) }})</div>
-                                        @endif
-                                        <div class="att-actions no-print">
-                                            <button type="button" class="btn-mini"
-                                                    onclick="copyImage(this)">Salin Gambar</button>
-                                            <a class="btn-mini"
-                                               href="{{ $opt['attachment']['data_uri'] ?? $opt['attachment']['url'] }}"
-                                               download="{{ $opt['attachment']['name'] }}"
-                                               target="_blank"
-                                               rel="noopener">Unduh</a>
-                                        </div>
-                                    </div>
-                                @endif
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        @else
-            <div class="empty-opt" style="margin-left:18px;">Belum ada opsi harga vendor untuk item ini.</div>
-        @endif
+<div class="customer-grid">
+    <div class="customer-cell">
+        <div class="cust-label">Customer</div>
+        <div class="cust-value">{{ $request->customer->name ?? '-' }}</div>
     </div>
-@empty
-    <p class="muted">Tidak ada item pada request ini.</p>
-@endforelse
+    <div class="customer-cell">
+        <div class="cust-label">Kapal / Vessel</div>
+        <div class="cust-value">{{ $request->vessel->name ?? $request->vessel_name_custom ?? '-' }}</div>
+    </div>
+    <div class="customer-cell">
+        <div class="cust-label">PIC</div>
+        <div class="cust-value">{{ $rfqPic->name ?? $request->pic->name ?? '-' }}</div>
+    </div>
+    <div class="customer-cell">
+        <div class="cust-label">Tgl Request</div>
+        <div class="cust-value">{{ $request->request_date ? \Carbon\Carbon::parse($request->request_date)->isoFormat('D MMM Y') : '-' }}</div>
+    </div>
+</div>
+
+<!-- Summary Dashboard -->
+<div class="summary-dash">
+    <div class="summary-card">
+        <div class="sum-label">Total Value</div>
+        <div class="sum-value">{{ $rupiah($summary['total_value']) }}</div>
+        <div class="sum-sub">{{ $summary['total_items'] }} items terpilih</div>
+    </div>
+    <div class="summary-card">
+        <div class="sum-label">Total Items</div>
+        <div class="sum-value">{{ $summary['total_items'] }}</div>
+        <div class="sum-sub">{{ count($grouped) }} kategori</div>
+    </div>
+    <div class="summary-card">
+        <div class="sum-label">Vendor Terlibat</div>
+        <div class="sum-value">{{ $summary['vendor_count'] }}</div>
+        <div class="sum-sub">Pembanding harga</div>
+    </div>
+    <div class="summary-card">
+        <div class="sum-label">Largest Item</div>
+        <div class="sum-value">{{ $summary['largest_item'] ? $rupiah($summary['largest_item']['total']) : '-' }}</div>
+        <div class="sum-sub">{{ $summary['largest_item'] ? 'Item #' . $summary['largest_item']['index'] : 'N/A' }}</div>
+    </div>
+</div>
+
+@php $sectionIndex = 0; @endphp
+@foreach($grouped as $category => $catItems)
+    @php $sectionIndex++; @endphp
+    <div class="section-title">{{ $category }} (Bagian {{ $sectionIndex }} dari {{ count($grouped) }})</div>
+    
+    @foreach($catItems as $item)
+        <div class="item">
+            <table class="item-head">
+                <tr>
+                    <td class="item-no">{{ $item['index'] }}.</td>
+                    <td>
+                        <span class="item-name">{{ $item['item_name'] ?: '-' }}</span>
+                        <span class="item-sub"> &nbsp;[{{ $item['item_code'] }}]</span>
+                        @if($item['spec'] && $item['spec'] !== '-')
+                            <div class="item-sub">Spec: {{ $item['spec'] }}</div>
+                        @endif
+                        @if($item['remark'])
+                            <div class="item-sub">Keterangan: {{ $item['remark'] }}</div>
+                        @endif
+                    </td>
+                    <td style="width: 85px; text-align: right;">
+                        <span class="item-sub">Qty</span><br>
+                        <strong>{{ number_format((float) $item['qty'], 2, ',', '.') }} {{ $item['unit'] }}</strong>
+                    </td>
+                    <td style="width: 110px; text-align: right;">
+                        <span class="pill {{ strtolower($item['availability']) === 'indent' ? 'pill-indent' : 'pill-ready' }}">
+                            {{ ucfirst(strtolower($item['availability'])) }}
+                        </span>
+                        @if(strtolower($item['availability']) === 'indent' && !empty($item['lead_time']) && $item['lead_time'] !== '-')
+                            <div class="item-sub">{{ $leadText($item['lead_time'], $item['lead_time_unit'] ?? 'hari') }}</div>
+                        @endif
+                    </td>
+                </tr>
+            </table>
+
+            @if(count($item['options']))
+                @php
+                    $basePrice = collect($item['options'])->where('is_selected', true)->first()['dpp'] ?? 
+                                 collect($item['options'])->min('dpp');
+                @endphp
+                <table class="cmp">
+                    <thead>
+                        <tr>
+                            <th style="width: 18%;">Vendor</th>
+                            <th style="width: 10%;">Merek</th>
+                            <th style="width: 11%;">Status</th>
+                            <th class="center" style="width: 11%;">Harga Satuan</th>
+                            <th class="center" style="width: 6%;">Diskon</th>
+                            <th class="center" style="width: 6%;">Pajak</th>
+                            <th class="center" style="width: 12%;">Total (Qty)</th>
+                            <th class="center" style="width: 8%;">Variance</th>
+                            <th>Catatan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($item['options'] as $i => $opt)
+                            @php
+                                $variance = $basePrice > 0 ? (($opt['dpp'] - $basePrice) / $basePrice) * 100 : 0;
+                                $varClass = $variance == 0 ? 'var-base' : ($variance <= 15 ? 'var-low' : ($variance <= 50 ? 'var-med' : 'var-high'));
+                                $varText = $variance == 0 ? 'Base' : ($variance > 0 ? '+' : '') . number_format($variance, 0) . '%';
+                            @endphp
+                            <tr class="{{ $opt['is_selected'] ? 'chosen' : ($i % 2 ? 'alt' : '') }}">
+                                <td>
+                                    {{ $opt['vendor'] !== '-' ? $opt['vendor'] : ($opt['label'] ?: 'Manual') }}
+                                    @if($opt['is_selected'])<span class="tag-sel">DIPILIH</span>@endif
+                                </td>
+                                <td>{{ $opt['brand'] }}</td>
+                                <td>
+                                    @php
+                                        $av = $opt['availability'] === '-' ? '-' : ucfirst(strtolower($opt['availability']));
+                                        $ltDays = $opt['lead_time_days'] ?? null;
+                                        $lt = (!empty($ltDays) && $ltDays !== '-') ? ' - ' . $leadText($ltDays, $opt['lead_time_unit'] ?? 'hari') : '';
+                                    @endphp
+                                    {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
+                                </td>
+                                <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
+                                <td class="center">
+                                    @if((float) ($opt['discount_pct'] ?? 0) > 0)
+                                        {{ rtrim(rtrim(number_format((float) $opt['discount_pct'], 2, ',', '.'), '0'), ',') }}%
+                                    @else
+                                        -
+                                    @endif
+                                </td>
+                                <td class="center">
+                                    @if((float) $opt['tax_rate'] > 0)
+                                        {{ rtrim(rtrim(number_format((float) $opt['tax_rate'] * 100, 2, ',', '.'), '0'), ',') }}%
+                                    @else
+                                        -
+                                    @endif
+                                </td>
+                                <td class="center">{{ number_format((float) $opt['total_price'], 0, ',', '.') }}</td>
+                                <td class="center"><span class="var-badge {{ $varClass }}">{{ $varText }}</span></td>
+                                <td>
+                                    {{ $opt['note'] }}
+                                    @if(!empty($opt['attachment']))
+                                        <div class="att-wrap">
+                                            @if($opt['attachment']['is_image'] && !empty($opt['attachment']['data_uri']))
+                                                <img class="att-thumb"
+                                                     src="{{ $opt['attachment']['data_uri'] }}"
+                                                     alt="{{ $opt['attachment']['name'] }}"
+                                                     data-copy-src="{{ $opt['attachment']['data_uri'] }}">
+                                            @else
+                                                <div class="att-file">Lampiran: {{ $opt['attachment']['name'] }} ({{ strtoupper($opt['attachment']['extension']) }})</div>
+                                            @endif
+                                            <div class="att-actions no-print">
+                                                <button type="button" class="btn-mini"
+                                                        onclick="copyImage(this)">Salin Gambar</button>
+                                                <a class="btn-mini"
+                                                   href="{{ $opt['attachment']['data_uri'] ?? $opt['attachment']['url'] }}"
+                                                   download="{{ $opt['attachment']['name'] }}"
+                                                   target="_blank"
+                                                   rel="noopener">Unduh</a>
+                                            </div>
+                                        </div>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @else
+                <div class="empty-opt" style="margin-left:16px;">Belum ada opsi harga vendor untuk item ini.</div>
+            @endif
+        </div>
+    @endforeach
+    
+    @php
+        $sectionTotal = collect($catItems)->sum(function ($it) {
+            $sel = collect($it['options'])->firstWhere('is_selected', true);
+            return $sel ? $sel['total_price'] : 0;
+        });
+    @endphp
+    <table class="cmp">
+        <tbody>
+            <tr class="subtotal-row">
+                <td colspan="6">Subtotal {{ $category }} ({{ count($catItems) }} items)</td>
+                <td class="center" style="font-size: 9px;">{{ number_format($sectionTotal, 0, ',', '.') }}</td>
+                <td colspan="2"></td>
+            </tr>
+        </tbody>
+    </table>
+@endforeach
 
 @if($request->notes)
-    <div class="no-print" style="margin-top: 8px; font-size: 8.5px;">
+    <div class="no-print" style="margin-top: 7px; font-size: 8px;">
         <strong>Catatan Request:</strong> {{ $request->notes }}
     </div>
 @endif
+
+<!-- Grand Total -->
+<table class="cmp" style="margin-top: 10px;">
+    <tbody>
+        <tr class="grand-row">
+            <td colspan="6">GRAND TOTAL ({{ $summary['total_items'] }} items)</td>
+            <td class="center" style="font-size: 12px;">{{ number_format($summary['total_value'], 0, ',', '.') }}</td>
+            <td colspan="2"></td>
+        </tr>
+    </tbody>
+</table>
 
 <table class="sign-table">
     <tr>
@@ -286,7 +428,7 @@
         <td>
             <div class="sign-role">Diperiksa Oleh,</div>
             <div class="sign-space"></div>
-            <div class="sign-line">Admin </div>
+            <div class="sign-line">Admin</div>
             <div class="sign-role">Admin</div>
         </td>
         <td>
@@ -309,7 +451,7 @@
     $copyRows = [];
     foreach ($items as $it) {
         $base = [
-            'no'     => (int) $it['index'],
+            'no'     => (string) $it['index'],
             'item'   => (string) ($it['item_name'] ?: '-'),
             'code'   => (string) ($it['item_code'] ?: '-'),
             'spec'   => (string) ($it['spec'] ?: '-'),
