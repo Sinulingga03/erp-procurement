@@ -191,11 +191,12 @@
             <table class="cmp">
                 <thead>
                     <tr>
-                        <th style="width: 20%;">Vendor</th>
-                        <th style="width: 12%;">Merek</th>
-                        <th style="width: 14%;">Status</th>
-                        <th style="width: 11%;" class="center">Harga Satuan</th>
-                        <th style="width: 8%;" class="center">Pajak</th>
+                        <th style="width: 18%;">Vendor</th>
+                        <th style="width: 10%;">Merek</th>
+                        <th style="width: 12%;">Status</th>
+                        <th style="width: 10%;" class="center">Harga Satuan</th>
+                        <th style="width: 7%;" class="center">Diskon</th>
+                        <th style="width: 7%;" class="center">Pajak</th>
                         <th style="width: 12%;" class="center">Total (Qty)</th>
                         <th>Catatan</th>
                     </tr>
@@ -217,6 +218,13 @@
                                 {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
                             </td>
                             <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
+                            <td class="center">
+                                @if((float) ($opt['discount_pct'] ?? 0) > 0)
+                                    {{ rtrim(rtrim(number_format((float) $opt['discount_pct'], 2, ',', '.'), '0'), ',') }}%
+                                @else
+                                    -
+                                @endif
+                            </td>
                             <td class="center">
                                 @if((float) $opt['tax_rate'] > 0)
                                     {{ rtrim(rtrim(number_format((float) $opt['tax_rate'] * 100, 2, ',', '.'), '0'), ',') }}%
@@ -314,7 +322,7 @@
         if (empty($it['options'])) {
             $copyRows[] = $base + [
                 'vendor' => '-', 'brand' => '-', 'opt_status' => '-',
-                'price' => 0.0, 'tax' => 0.0, 'total' => 0.0,
+                'price' => 0.0, 'discount' => 0.0, 'tax' => 0.0, 'total' => 0.0,
                 'note' => '-', 'file' => '', 'selected' => false,
             ];
             continue;
@@ -328,6 +336,7 @@
                                     . (strtolower((string) $opt['availability']) === 'indent' && !empty($opt['lead_time_days']) && $opt['lead_time_days'] !== '-'
                                         ? ' ' . $leadText($opt['lead_time_days'], $opt['lead_time_unit'] ?? 'hari') : ''),
                 'price'      => (float) $opt['dpp'],
+                'discount'   => (float) ($opt['discount_pct'] ?? 0),
                 'tax'        => (float) $opt['tax_rate'] * 100,
                 'total'      => (float) $opt['total_price'],
                 'note'       => (string) ($opt['note'] ?: '-'),
@@ -368,14 +377,14 @@
     /* Tabel: tab-separated, angka tanpa pemisah ribuan supaya rapi di Excel. */
     function buildTable() {
         var head = ['No', 'Item', 'Kode', 'Spesifikasi', 'Qty', 'Satuan', 'Status Item', 'Lead Time',
-                    'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Pajak (%)', 'Total (Qty)',
+                    'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Diskon (%)', 'Pajak (%)', 'Total (Qty)',
                     'Catatan', 'Lampiran'];
         var lines = [head.join('\t')];
         payload.rows.forEach(function (r) {
             lines.push([
                 r.no, clean(r.item), clean(r.code), clean(r.spec), r.qty, clean(r.unit),
                 clean(r.status), clean(r.lead), clean(r.vendor), clean(r.brand), clean(r.opt_status),
-                Math.round(Number(r.price) || 0), (Number(r.tax) || 0).toFixed(2),
+                Math.round(Number(r.price) || 0), (Number(r.discount) || 0).toFixed(2), (Number(r.tax) || 0).toFixed(2),
                 Math.round(Number(r.total) || 0), clean(r.note), clean(r.file)
             ].join('\t'));
         });
@@ -404,6 +413,7 @@
             }
             var line = '   - ' + clean(r.vendor) + ' | ' + clean(r.brand) + ' | ' + clean(r.opt_status)
                 + ' | ' + rupiah(r.price);
+            if (Number(r.discount) > 0) { line += ' - Diskon ' + (Number(r.discount) % 1 === 0 ? Number(r.discount) : Number(r.discount).toFixed(2)) + '%'; }
             if (Number(r.tax) > 0) { line += ' + PPN ' + (Number(r.tax) % 1 === 0 ? Number(r.tax) : Number(r.tax).toFixed(2)) + '%'; }
             line += ' | Total ' + rupiah(r.total);
             if (r.selected) { line = line.replace('   - ', '   - [DIPILIH] '); }

@@ -4,7 +4,10 @@ namespace App\Http\Controllers\MasterData;
 
 use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
+use App\Models\Attachment;
 use App\Models\User;
+use App\Services\RequestStatusService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -44,40 +47,44 @@ class UserController extends Controller
             ->paginate($perPage)
             ->withQueryString()
             ->through(fn (User $user) => [
-                'id'                => $user->id,
-                'name'              => $user->name,
-                'email'             => $user->email,
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
                 'email_verified_at' => $user->email_verified_at?->toIso8601String(),
-                'roles'             => $user->roles->pluck('name')->values(),
-                'created_at'        => $user->created_at?->toIso8601String(),
-                'is_self'           => $request->user()->id === $user->id,
+                'roles' => $user->roles->pluck('name')->values(),
+                'approval_tier' => $user->approval_tier,
+                'created_at' => $user->created_at?->toIso8601String(),
+                'is_self' => $request->user()->id === $user->id,
             ]);
 
         return Inertia::render('MasterData/Users/Index', [
-            'users'   => $users,
-            'roles'   => Role::orderBy('name')->pluck('name')->values(),
+            'users' => $users,
+            'roles' => Role::orderBy('name')->pluck('name')->values(),
             'filters' => $request->only(['search', 'role', 'status', 'per_page']),
-            'counts'  => [
-                'total'    => User::count(),
+            'counts' => [
+                'total' => User::count(),
                 'verified' => User::whereNotNull('email_verified_at')->count(),
             ],
+            'approval_threshold' => RequestStatusService::approvalThreshold(),
         ]);
     }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => 'required|string|lowercase|email|max:255|unique:users,email',
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|lowercase|email|max:255|unique:users,email',
             'password' => 'required|string|min:8|confirmed',
-            'roles'    => 'required|array|min:1',
-            'roles.*'  => ['string', Rule::exists('roles', 'name')],
+            'roles' => 'required|array|min:1',
+            'roles.*' => ['string', Rule::exists('roles', 'name')],
+            'approval_tier' => 'nullable|string|in:all,below_limit,above_limit,none',
         ]);
 
         $user = User::create([
-            'name'     => $validated['name'],
-            'email'    => $validated['email'],
+            'name' => $validated['name'],
+            'email' => $validated['email'],
             'password' => bcrypt($validated['password']),
+            'approval_tier' => $validated['approval_tier'] ?? null,
         ]);
 
         // Akun dibuat admin → dianggap tepercaya, tidak perlu verifikasi email.
@@ -92,11 +99,12 @@ class UserController extends Controller
     public function update(Request $request, User $user)
     {
         $validated = $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'name' => 'required|string|max:255',
+            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'password' => 'nullable|string|min:8|confirmed',
-            'roles'    => 'required|array|min:1',
-            'roles.*'  => ['string', Rule::exists('roles', 'name')],
+            'roles' => 'required|array|min:1',
+            'roles.*' => ['string', Rule::exists('roles', 'name')],
+            'approval_tier' => 'nullable|string|in:all,below_limit,above_limit,none',
         ]);
 
         // Jangan sampai admin mengunci dirinya sendiri keluar.
@@ -108,6 +116,7 @@ class UserController extends Controller
 
         $user->name = $validated['name'];
         $user->email = $validated['email'];
+        $user->approval_tier = $validated['approval_tier'] ?? null;
         if (! empty($validated['password'])) {
             $user->password = bcrypt($validated['password']);
         }
@@ -139,7 +148,7 @@ class UserController extends Controller
             ]);
         }
 
-        $uploadCount = \App\Models\Attachment::where('uploaded_by', $user->id)->count();
+        $uploadCount = Attachment::where('uploaded_by', $user->id)->count();
         if ($uploadCount > 0) {
             throw ValidationException::withMessages([
                 'user' => "User ini tercatat mengunggah {$uploadCount} dokumen. Nonaktifkan saja daripada dihapus.",
@@ -151,6 +160,22 @@ class UserController extends Controller
         $user->delete();
 
         return back()->with('success', "User {$email} dihapus.");
+    }
+
+    public function updateApprovalThreshold(Request $request)
+    {
+        $validated = $request->validate([
+            'approval_threshold' => 'required|numeric|min:1|max:999999999999.99',
+        ]);
+
+        AppSetting::set(
+            'approval_threshold',
+            $validated['approval_threshold'],
+            'decimal',
+            'Batas total request untuk approval tier atas'
+        );
+
+        return back()->with('success', 'Batas approval diperbarui.');
     }
 
     public function verify(User $user)

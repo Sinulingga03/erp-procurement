@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AppSetting;
 use App\Models\Request;
 use App\Models\StatusHistory;
 use App\Models\User;
@@ -43,6 +44,7 @@ class RequestStatusService
             'roles' => self::APPROVER_ROLES,
             'no_self_approval' => true,
             'self_approval_exempt_roles' => ['manajemen-purchasing'],
+            'check_approval_limit' => true,
         ],
         'return' => [
             'label' => 'Tolak Harga',
@@ -128,7 +130,37 @@ class RequestStatusService
             return false;
         }
 
+        if (! empty($rule['check_approval_limit']) && ! self::approvalTierAllows($request, $user)) {
+            return false;
+        }
+
         return true;
+    }
+
+    public static function approvalThreshold(): float
+    {
+        return (float) AppSetting::get('approval_threshold', 50000000);
+    }
+
+    public static function approvalTierAllows(Request $request, User $user): bool
+    {
+        $tier = $user->approval_tier;
+        if ($tier === null || $tier === '' || $tier === 'all') {
+            return true;
+        }
+
+        if ($tier === 'none') {
+            return false;
+        }
+
+        $total = $request->calculateTotal();
+        $threshold = self::approvalThreshold();
+
+        return match ($tier) {
+            'below_limit' => $total < $threshold,
+            'above_limit' => $total >= $threshold,
+            default => true,
+        };
     }
 
     /** Apakah aksi valid pada status saat ini untuk pengguna ini. */

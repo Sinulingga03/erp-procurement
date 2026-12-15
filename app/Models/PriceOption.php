@@ -18,6 +18,7 @@ class PriceOption extends Model
         'cost_price',
         'price_includes_tax',
         'tax_rate_id',
+        'discount_pct',
         'lead_time_days',
         'lead_time_unit',
         'valid_until',
@@ -29,6 +30,7 @@ class PriceOption extends Model
 
     protected $casts = [
         'cost_price' => 'decimal:2',
+        'discount_pct' => 'decimal:2',
         'price_includes_tax' => 'boolean',
         'lead_time_days' => 'integer',
         'lead_time_unit' => 'string',

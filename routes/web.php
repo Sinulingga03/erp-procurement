@@ -54,6 +54,9 @@ if (app()->isLocal() && config('app.dev_login_token')) {
 Route::get('/dashboard', [DashboardController::class, '__invoke'])
     ->middleware(['auth', 'verified', StaffRoles::middleware()])
     ->name('dashboard');
+Route::get('/dashboard/activities/export', [DashboardController::class, 'exportActivities'])
+    ->middleware(['auth', 'verified', StaffRoles::middleware()])
+    ->name('dashboard.activities.export');
 
 Route::middleware('auth')->group(function () {
     // Role internal yang boleh melihat modul dokumen/print (bukan user tanpa role).
@@ -81,6 +84,7 @@ Route::middleware('auth')->group(function () {
     // Kelola user: hanya super-admin dan it-admin.
     Route::middleware('role:super-admin|it-admin')->group(function () {
         Route::patch('users/{user}/verify', [UserController::class, 'verify'])->name('users.verify');
+        Route::patch('users/approval-threshold', [UserController::class, 'updateApprovalThreshold'])->name('users.approval-threshold');
         Route::resource('users', UserController::class)->except(['show', 'create', 'edit']);
     });
 

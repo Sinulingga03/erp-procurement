@@ -12,6 +12,7 @@ use App\Services\RequestStatusService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -148,5 +149,62 @@ class DashboardAndTukarFakturVisibilityTest extends TestCase
         $this->actingAs($itAdmin)->get(route('tukar-fakturs.index'))->assertOk();
         $this->actingAs($financeAdmin)->get(route('tukar-fakturs.index'))->assertForbidden();
         $this->actingAs($finance)->get(route('tukar-fakturs.index'))->assertForbidden();
+    }
+
+    #[Test]
+    public function dashboard_activities_export_returns_formatted_xlsx_and_supports_search_filter(): void
+    {
+        $pic = $this->userWithRole('pic-purchasing', 'Budi PIC');
+        $approver = $this->userWithRole('manajemen-purchasing', 'Siti Approver');
+        $customer = Customer::create(['code' => 'SBM', 'name' => 'PT SBM']);
+
+        $pr = RequestModel::create([
+            'request_number' => 'PR/EXP/001',
+            'customer_id' => $customer->id,
+            'pic_id' => $pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'submitted',
+            'extraction_status' => 'submitted',
+            'version' => 1,
+        ]);
+
+        RequestItem::create([
+            'request_id' => $pr->id,
+            'name_raw' => 'Test Item',
+            'quantity' => 1,
+            'unit_id' => Unit::first()->id ?? Unit::factory()->create()->id,
+        ]);
+
+        $service = app(RequestStatusService::class);
+        $service->transition($pr, 'returned', $approver, 'Harga perlu dicek ulang', 'return');
+
+        $response = $this->actingAs($pic)->get(route('dashboard.activities.export'));
+        $response->assertOk();
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $response->headers->get('content-type')
+        );
+
+        $tmp = tempnam(sys_get_temp_dir(), 'dash_export_').'.xlsx';
+        file_put_contents($tmp, $response->streamedContent());
+        $spreadsheet = IOFactory::load($tmp);
+        $sheet = $spreadsheet->getActiveSheet();
+
+        $this->assertSame('Log Perubahan Status', $sheet->getCell('A1')->getValue());
+        $this->assertSame(['No', 'Tanggal', 'Jam', 'Dokumen', 'Kapal', 'PT/CV', 'PIC', 'Status', 'Oleh', 'Catatan'], $sheet->rangeToArray('A4:J4')[0]);
+        $this->assertSame('PR/EXP/001', $sheet->getCell('D5')->getValue());
+        $this->assertSame('Dikembalikan (Revisi)', $sheet->getCell('H5')->getValue());
+        $this->assertSame('Harga perlu dicek ulang', $sheet->getCell('J5')->getValue());
+
+        @unlink($tmp);
+
+        // Filter ?q=nonexistent produces 0 data rows
+        $filtered = $this->actingAs($pic)->get(route('dashboard.activities.export', ['q' => 'TIDAK_ADA']));
+        $filtered->assertOk();
+        $tmp2 = tempnam(sys_get_temp_dir(), 'dash_export_empty_').'.xlsx';
+        file_put_contents($tmp2, $filtered->streamedContent());
+        $sheet2 = IOFactory::load($tmp2)->getActiveSheet();
+        $this->assertNull($sheet2->getCell('D5')->getValue());
+        @unlink($tmp2);
     }
 }

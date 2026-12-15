@@ -45,6 +45,7 @@ class PriceOptionController extends Controller
             'cost_price' => 'required|numeric|min:0',
             'price_includes_tax' => 'boolean',
             'tax_rate_id' => 'nullable|exists:tax_rates,id',
+            'discount_pct' => 'nullable|numeric|min:0|max:100',
             'is_selected' => 'boolean',
             'note' => 'nullable|string|max:500',
             'version' => 'required|integer',
@@ -94,6 +95,7 @@ class PriceOptionController extends Controller
                 'cost_price' => $v['cost_price'],
                 'price_includes_tax' => (bool) ($v['price_includes_tax'] ?? false),
                 'tax_rate_id' => $v['tax_rate_id'] ?? null,
+                'discount_pct' => $v['discount_pct'] ?? 0,
                 'is_selected' => $isSelected,
                 'note' => $v['note'] ?? null,
                 'source' => 'manual',
@@ -178,13 +180,14 @@ class PriceOptionController extends Controller
             'cost_price' => 'sometimes|required|numeric|min:0',
             'price_includes_tax' => 'sometimes|boolean',
             'tax_rate_id' => 'sometimes|nullable|exists:tax_rates,id',
+            'discount_pct' => 'sometimes|nullable|numeric|min:0|max:100',
             'note' => 'sometimes|nullable|string|max:500',
             'version' => 'required|integer',
         ]);
 
         $version = (int) $v['version'];
         unset($v['version']);
-        $old = $option->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'note']);
+        $old = $option->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'note']);
 
         DB::transaction(function () use ($procurementRequest, $option, &$v, $version) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
@@ -215,6 +218,10 @@ class PriceOptionController extends Controller
                 $v['lead_time_unit'] = 'hari';
             }
 
+            if (array_key_exists('discount_pct', $v) && $v['discount_pct'] === null) {
+                $v['discount_pct'] = 0;
+            }
+
             $option->update($v);
 
             $locked->version = $locked->version + 1;
@@ -225,7 +232,7 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.updated', $procurementRequest, $option,
             $old,
-            $option->fresh()->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'note']),
+            $option->fresh()->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'note']),
             null
         );
 

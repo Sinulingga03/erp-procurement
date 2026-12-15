@@ -10,6 +10,7 @@ const props = defineProps({
     roles: Array,
     filters: Object,
     counts: Object,
+    approval_threshold: [Number, String],
 });
 
 const page = usePage();
@@ -25,8 +26,22 @@ const roleLabels = {
     'pic-purchasing': 'PIC Purchasing',
     'logistik': 'Logistik',
 };
+const tierLabels = {
+    all: 'Semua Nominal',
+    below_limit: 'Di Bawah Batas',
+    above_limit: 'Di Atas/Sama Batas',
+    none: 'Tidak Boleh Approve',
+};
+const tierLabel = (tier) => tierLabels[tier] || tier;
 const roleLabel = (role) => roleLabels[role] || role;
 const roleOptions = computed(() => [{ value: '', label: 'Semua Role' }, ...props.roles.map(r => ({ value: r, label: roleLabel(r) }))]);
+const tierOptions = [
+    { value: '', label: 'Tidak dibatasi (role default)' },
+    { value: 'all', label: 'Semua Nominal' },
+    { value: 'below_limit', label: 'Di Bawah Batas' },
+    { value: 'above_limit', label: 'Di Atas/Sama Batas' },
+    { value: 'none', label: 'Tidak Boleh Approve' },
+];
 const statusOptions = [
     { value: '', label: 'Semua Status' },
     { value: 'verified', label: 'Terverifikasi' },
@@ -48,7 +63,7 @@ const applyFilters = () => {
 /* ---------- form ---------- */
 const showForm = ref(false);
 const editing = ref(null);
-const form = useForm({ name: '', email: '', password: '', password_confirmation: '', roles: [] });
+const form = useForm({ name: '', email: '', password: '', password_confirmation: '', roles: [], approval_tier: '' });
 
 const openCreate = () => {
     editing.value = null;
@@ -65,6 +80,7 @@ const openEdit = (user) => {
     form.password = '';
     form.password_confirmation = '';
     form.roles = [...(user.roles || [])];
+    form.approval_tier = user.approval_tier || '';
     showForm.value = true;
 };
 
@@ -100,6 +116,16 @@ const executeDelete = () => {
 };
 
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+const fmtRupiah = (n) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(n);
+
+const showThresholdForm = ref(false);
+const thresholdForm = useForm({ approval_threshold: props.approval_threshold });
+const submitThreshold = () => {
+    thresholdForm.patch(route('users.approval-threshold'), {
+        preserveScroll: true,
+        onSuccess: () => { showThresholdForm.value = false; },
+    });
+};
 </script>
 
 <template>
@@ -112,7 +138,10 @@ const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 
                         {{ counts?.total ?? 0 }} akun · {{ counts?.verified ?? 0 }} terverifikasi
                     </p>
                 </div>
-                <button class="btn-primary" @click="openCreate">+ Tambah User</button>
+                <div class="flex gap-2">
+                    <button class="btn-secondary" @click="showThresholdForm = true">Batas Approval: {{ fmtRupiah(approval_threshold) }}</button>
+                    <button class="btn-primary" @click="openCreate">+ Tambah User</button>
+                </div>
             </div>
         </template>
 
@@ -143,6 +172,7 @@ const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 
                             <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Nama</th>
                             <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Email</th>
                             <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Role</th>
+                            <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Approval</th>
                             <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Email Terverifikasi</th>
                             <th class="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Dibuat</th>
                             <th class="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider text-[#6b6a68]">Aksi</th>
@@ -162,6 +192,12 @@ const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 
                                 <span v-if="!user.roles?.length" class="text-[#9a9995]">-</span>
                             </td>
                             <td class="px-3 py-3">
+                                <span v-if="user.approval_tier" class="text-xs px-2 py-0.5 rounded bg-[#faf9f5] text-[#6b6a68]">
+                                    {{ tierLabel(user.approval_tier) }}
+                                </span>
+                                <span v-else class="text-[#9a9995]">-</span>
+                            </td>
+                            <td class="px-3 py-3">
                                 <span v-if="user.email_verified_at" class="inline-flex px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-800">Terverifikasi</span>
                                 <button v-else class="btn-sm btn-secondary" @click="verifyUser(user)">Verifikasi</button>
                             </td>
@@ -172,7 +208,7 @@ const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 
                             </td>
                         </tr>
                         <tr v-if="!users.data.length">
-                            <td colspan="6" class="px-3 py-10 text-center text-[#6b6a68]">Belum ada user yang cocok dengan filter.</td>
+                            <td colspan="7" class="px-3 py-10 text-center text-[#6b6a68]">Belum ada user yang cocok dengan filter.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -225,6 +261,15 @@ const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 
                         <p v-if="errors.roles" class="mt-1 text-xs text-red-600">{{ errors.roles }}</p>
                     </div>
 
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Wewenang Approval</label>
+                        <SelectInput v-model="form.approval_tier" :options="tierOptions" />
+                        <p class="mt-1 text-xs text-[#6b6a68]">
+                            Batas nominal dari setting "Batas Approval" di bawah.
+                        </p>
+                        <p v-if="errors.approval_tier" class="mt-1 text-xs text-red-600">{{ errors.approval_tier }}</p>
+                    </div>
+
                     <div class="flex justify-end gap-2 pt-2">
                         <button type="button" class="btn-secondary" @click="showForm = false">Batal</button>
                         <button type="submit" class="btn-primary" :disabled="form.processing">
@@ -248,6 +293,33 @@ const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('id-ID', { day: 
                     <button class="btn-secondary" @click="showDelete = false">Batal</button>
                     <button class="btn-danger" @click="executeDelete">Hapus</button>
                 </div>
+            </div>
+        </div>
+
+        <!-- Modal threshold -->
+        <div v-if="showThresholdForm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="showThresholdForm = false">
+            <div class="w-full max-w-md bg-white rounded-xl border border-[#e5e4df] shadow-xl">
+                <div class="flex items-center justify-between px-5 py-4 border-b border-[#e5e4df]">
+                    <h3 class="text-lg font-semibold">Batas Approval</h3>
+                    <button class="text-[#6b6a68] hover:text-[#1f1e1d] text-xl leading-none" @click="showThresholdForm = false">×</button>
+                </div>
+                <form class="p-5 space-y-4" @submit.prevent="submitThreshold">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Batas Total Harga Request (IDR)</label>
+                        <input v-model="thresholdForm.approval_threshold" type="number" step="0.01" min="1" class="input-field w-full" />
+                        <p class="mt-1 text-xs text-[#6b6a68]">
+                            Request dengan total <strong>&lt; batas</strong> disetujui approver tier "Di Bawah Batas".<br>
+                            Request dengan total <strong>≥ batas</strong> disetujui approver tier "Di Atas/Sama Batas".
+                        </p>
+                        <p v-if="errors.approval_threshold" class="mt-1 text-xs text-red-600">{{ errors.approval_threshold }}</p>
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2">
+                        <button type="button" class="btn-secondary" @click="showThresholdForm = false">Batal</button>
+                        <button type="submit" class="btn-primary" :disabled="thresholdForm.processing">
+                            {{ thresholdForm.processing ? 'Menyimpan...' : 'Simpan' }}
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </AuthenticatedLayout>

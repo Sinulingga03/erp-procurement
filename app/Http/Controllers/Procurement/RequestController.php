@@ -18,6 +18,7 @@ use App\Models\Vendor;
 use App\Models\Vessel;
 use App\Services\AuditLogger;
 use App\Services\DocumentSequence;
+use App\Services\Items\ItemMasterService;
 use App\Services\RequestStatusService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -58,6 +59,20 @@ class RequestController extends Controller
         'complete' => 8,
         'cancelled' => 9,
     ];
+
+    /** SQL korelasi untuk total request (opsi terpilih saja). */
+    private const REQUEST_TOTAL_SQL = <<<'SQL'
+(select coalesce(sum(ri.quantity * (
+        (po.cost_price * (1 + coalesce(requests.markup_pct, 10) / 100))
+        * (1 - coalesce(po.discount_pct, 0) / 100)
+        * (case when po.price_includes_tax = 1 then 1 else (1 + coalesce(tr.rate, 0)) end)
+    )), 0)
+ from price_options po
+ join request_items ri on ri.id = po.request_item_id
+ left join tax_rates tr on tr.id = po.tax_rate_id
+ where ri.request_id = requests.id
+   and po.is_selected = 1)
+SQL;
 
     public function __construct(
         private RequestStatusService $statusService,
@@ -173,6 +188,26 @@ class RequestController extends Controller
 
         $perPage = $this->perPage($request, 15);
 
+        // Filter wewenang approval: hanya request yang total-nya masuk tier user.
+        $approval = (string) $request->query('approval', '');
+        if (! in_array($approval, ['mine'], true)) {
+            $approval = '';
+        }
+        $approvalTier = $user->approval_tier;
+        $approvalThreshold = RequestStatusService::approvalThreshold();
+        $isApprover = $approvalTier !== null && $approvalTier !== ''
+            && $user->hasAnyRole(RequestStatusService::APPROVER_ROLES);
+
+        if ($approval === 'mine' && $isApprover) {
+            $query->whereIn('requests.extraction_status', ['submitted', 'approved']);
+            match ($approvalTier) {
+                'below_limit' => $query->whereRaw(self::REQUEST_TOTAL_SQL.' < ?', [$approvalThreshold]),
+                'above_limit' => $query->whereRaw(self::REQUEST_TOTAL_SQL.' >= ?', [$approvalThreshold]),
+                'none' => $query->whereRaw('1 = 0'),
+                default => null,
+            };
+        }
+
         // Urutkan berdasarkan lampiran terbaru dibuat/diubah.
         $sort = (string) $request->query('sort', '');
         if (in_array($sort, ['latest_attachment', 'oldest_attachment'], true)) {
@@ -256,6 +291,7 @@ class RequestController extends Controller
         $paginator->getCollection()->transform(function (RequestModel $req) use ($user, $fallbackLatestByRequest, $delegatedPicsByRequest) {
             $req->setAttribute('delegated_pics', $delegatedPicsByRequest[$req->id] ?? []);
             $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
+            $req->setAttribute('request_total', $req->calculateTotal());
             // Penanda boolean: 1 = punya lampiran, 0 = tanpa lampiran.
             $req->setAttribute(
                 'has_attachment',
@@ -303,6 +339,7 @@ class RequestController extends Controller
                 'pic_id' => $request->query('pic_id', ''),
                 'has_attachment' => $request->query('has_attachment', ''),
                 'sort' => $request->query('sort', ''),
+                'approval' => $approval,
             ],
             'statuses' => collect(self::WORKFLOW_STATUSES)
                 ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
@@ -320,6 +357,9 @@ class RequestController extends Controller
                 'change_owner' => $admin,
             ],
             'counts' => $this->statusCounts($user, $owner),
+            'approval_threshold' => RequestStatusService::approvalThreshold(),
+            'user_approval_tier' => $user->approval_tier,
+            'is_approver' => $isApprover,
             // Master data dikirim lazy: tidak ikut pada setiap pencarian/pagination.
             'customers' => Inertia::lazy(fn () => Customer::where('is_active', true)->get(['id', 'name', 'code'])),
             'companies' => Inertia::lazy(fn () => Company::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code'])),
@@ -396,6 +436,7 @@ class RequestController extends Controller
                                 'cost_price' => $opt->cost_price,
                                 'price_includes_tax' => $opt->price_includes_tax,
                                 'tax_rate_id' => $opt->tax_rate_id,
+                                'discount_pct' => (float) ($opt->discount_pct ?? 0),
                                 'tax' => $opt->taxRate ? [
                                     'id' => $opt->taxRate->id,
                                     'name' => $opt->taxRate->name,
@@ -663,6 +704,7 @@ class RequestController extends Controller
                 'cost_price' => (float) $opt->cost_price,
                 'price_includes_tax' => (bool) $opt->price_includes_tax,
                 'tax_rate_id' => $opt->tax_rate_id,
+                'discount_pct' => (float) ($opt->discount_pct ?? 0),
                 'tax_rate_name' => $opt->taxRate?->name,
                 'availability' => $opt->availability ?: 'ready',
                 'lead_time_days' => $opt->lead_time_days,
@@ -805,7 +847,7 @@ class RequestController extends Controller
                     'item.unit:id,name,code',
                     'unit:id,name,code',
                     'pic:id,name',
-                    'priceOptions' => fn ($p) => $p->select('id', 'request_item_id', 'kind', 'label', 'vendor_id', 'brand', 'availability', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'lead_time_days', 'lead_time_unit', 'valid_until', 'note', 'is_selected')->with('taxRate:id,name,rate'),
+                    'priceOptions' => fn ($p) => $p->select('id', 'request_item_id', 'kind', 'label', 'vendor_id', 'brand', 'availability', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'lead_time_days', 'lead_time_unit', 'valid_until', 'note', 'is_selected')->with('taxRate:id,name,rate'),
                     'remarks',
                 ]),
             'quotations' => fn ($q) => $q->select('id', 'request_id', 'quotation_number', 'status', 'current_revision')
@@ -935,7 +977,7 @@ class RequestController extends Controller
 
                     if ($item->item_id === null) {
                         throw ValidationException::withMessages([
-                            'items.*.unit_price' => 'Item #' . $item->line_no . ' belum di-map ke master. Link item terlebih dahulu sebelum input harga.',
+                            'items.*.unit_price' => 'Item #'.$item->line_no.' belum di-map ke master. Link item terlebih dahulu sebelum input harga.',
                         ]);
                     }
 
@@ -1242,7 +1284,7 @@ class RequestController extends Controller
         // Purchasing boleh mengisi nama item baru sendiri (pola sama dengan tambah vendor):
         // bila create_item=true dan item belum tertaut master, item master dibuat otomatis.
         if ($createItem && empty($v['item_id']) && trim((string) ($v['name_raw'] ?? '')) !== '') {
-            $master = app(\App\Services\Items\ItemMasterService::class)->resolveOrCreate(
+            $master = app(ItemMasterService::class)->resolveOrCreate(
                 (string) $v['name_raw'],
                 $v['unit_id'] ?? null,
             );
@@ -1329,8 +1371,10 @@ class RequestController extends Controller
                 ->get();
 
             // Baris asli jadi "A" bila belum punya sub_line.
+            $justAssignedA = false;
             if ($siblings->count() === 1 && blank($item->sub_line)) {
                 $item->update(['sub_line' => 'A']);
+                $justAssignedA = true;
             }
 
             $letters = $siblings
@@ -1341,7 +1385,8 @@ class RequestController extends Controller
                 ->map(fn ($s) => ord($s) - 64)
                 ->all();
 
-            $next = $letters ? max($letters) + 1 : 1;
+            // Kalau baru assign "A" ke item asli, next = B (2), bukan A (1) lagi
+            $next = $justAssignedA ? 2 : ($letters ? max($letters) + 1 : 1);
 
             $copy = $locked->items()->create([
                 'item_id' => $item->item_id,
@@ -1379,7 +1424,7 @@ class RequestController extends Controller
             'ok' => true,
             'version' => (int) $request->version,
             'item' => $created->only(['id', 'line_no', 'sub_line', 'name_raw', 'item_id', 'quantity', 'unit_id', 'spec', 'availability', 'lead_time', 'lead_time_unit', 'pic_id']),
-            'message' => 'Sub-item ' . $created->line_no . '.' . $created->sub_line . ' ditambahkan.',
+            'message' => 'Sub-item '.$created->line_no.'.'.$created->sub_line.' ditambahkan.',
         ]);
     }
 
@@ -1409,33 +1454,45 @@ class RequestController extends Controller
         $version = (int) $v['version'];
         $old = $item->only(['item_id', 'name_raw', 'spec', 'unit_id', 'quantity', 'notes', 'availability', 'lead_time', 'lead_time_unit', 'line_no', 'sub_line']);
         unset($v['version']);
-        
+
         $itemIdBefore = $item->item_id;
-        
+
         if (array_key_exists('item_id', $v) && $v['item_id']) {
             $v['needs_review'] = false;
         }
 
-        // Jika item sudah tertaut ke master (item_id ada) dan name_raw diubah,
-        // nama master ikut diperbarui agar inline edit persist ke master data.
+        // Jika item sudah tertaut ke master (item_id ada) dan name_raw diubah:
+        // - baris utama: nama master ikut diperbarui agar edit persist ke master data
+        // - sub-item (A/B/...): nama tiap sub-item independen, lepas tautan master
         // Diterapkan di dalam transaksi setelah cek versi supaya tidak ada
         // perubahan master saat simpan gagal karena konflik versi.
         $masterRename = null;
+        $detachSubItem = false;
         if (array_key_exists('name_raw', $v) && ($v['name_raw'] ?? '') !== '' && $itemIdBefore) {
             $newName = trim((string) $v['name_raw']);
             if ($newName !== '' && $newName !== (string) Item::whereKey($itemIdBefore)->value('name')) {
-                $masterRename = ['id' => $itemIdBefore, 'name' => $newName];
+                if (blank($item->sub_line)) {
+                    $masterRename = ['id' => $itemIdBefore, 'name' => $newName];
+                } else {
+                    $detachSubItem = true;
+                }
             }
         }
 
+        if ($detachSubItem) {
+            $v['item_id'] = null;
+        }
+
         // Auto-create master item when user types a new item name and requests it
+        // (hanya untuk item yang belum tertaut master; rename item tertaut memakai $masterRename)
         $createdMasterItem = null;
         if (array_key_exists('name_raw', $v)
             && ($v['name_raw'] ?? '') !== ''
             && ! array_key_exists('item_id', $v)
+            && ! $itemIdBefore
             && (bool) ($v['create_item'] ?? false)
         ) {
-            $masterService = app(\App\Services\Items\ItemMasterService::class);
+            $masterService = app(ItemMasterService::class);
             $result = $masterService->resolveOrCreate(
                 $v['name_raw'],
                 $v['unit_id'] ?? $item->unit_id,
@@ -1507,6 +1564,7 @@ class RequestController extends Controller
                     'unit' => $createdMasterItem->unit ? ['id' => $createdMasterItem->unit->id, 'name' => $createdMasterItem->unit->name, 'code' => $createdMasterItem->unit->code] : null,
                 ];
             }
+
             return response()->json($resp);
         }
 

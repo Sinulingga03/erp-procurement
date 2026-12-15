@@ -87,20 +87,8 @@ const cards = computed(() => {
 const dueChip = (days) => (days <= 2 ? chips.late : chips.wait);
 
 const exportActivities = () => {
-    const columns = ['Waktu', 'Dokumen', 'Kapal', 'PT/CV', 'PIC', 'Status', 'Oleh', 'Catatan'];
-    const rows = filteredActivities.value.map((row) => [
-        clock(row.created_at), row.document_number, row.vessel_name, row.company_code, row.pic_name,
-        statusText(row.status), row.actor_name, row.reason,
-    ]);
-    const csv = [columns, ...rows]
-        .map((row) => row.map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`).join(','))
-        .join('\\r\\n');
-    const url = URL.createObjectURL(new Blob(['\\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'perubahan-status.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+    const q = search.value.trim();
+    window.location.href = route('dashboard.activities.export', q ? { q } : {});
 };
 </script>
 

@@ -94,6 +94,11 @@ class PrintController extends Controller
             // Markup sesuai request (default 10% jika null)
             $gross = (float) ($option->cost_price ?? 0) * (1 + (float) ($req->markup_pct ?? 10) / 100);
 
+            // Diskon per opsi (persen) dipotong dari harga setelah markup
+            $discountPct = (float) ($option->discount_pct ?? 0);
+            $discountAmount = $gross * ($discountPct / 100);
+            $gross -= $discountAmount;
+
             if ($includes && $rate > 0) {
                 $dpp = $gross / (1 + $rate);
                 $tax = $gross - $dpp;
@@ -367,6 +372,7 @@ class PrintController extends Controller
         if ($filterPicId !== null) {
             $itemsCollection = $itemsCollection->filter(function ($item) use ($filterPicId, $req) {
                 $effectivePic = $item->pic_id ?? $req->pic_id;
+
                 return (int) $effectivePic === $filterPicId;
             })->values();
         }
@@ -376,7 +382,7 @@ class PrintController extends Controller
         $markupRate = $isApproved ? 1 + (float) ($req->markup_pct ?? 10) / 100 : 1.00;
 
         foreach ($itemsCollection->values() as $index => $item) {
-            $displayNo = $item->line_no . ($item->sub_line ? '.' . $item->sub_line : '');
+            $displayNo = $item->line_no.($item->sub_line ? '.'.$item->sub_line : '');
             $options = $item->priceOptions->sortBy([['is_selected', 'desc'], ['vendor_id', 'asc']])->values();
 
             $remarkText = collect($item->remarks)
@@ -408,6 +414,9 @@ class PrintController extends Controller
                 'remark' => $remarkText,
                 'options' => $options->map(function ($opt) use ($item, $markupRate, $req) {
                     $gross = (float) ($opt->cost_price ?? 0) * $markupRate;
+                    $discountPct = (float) ($opt->discount_pct ?? 0);
+                    $discountAmount = $gross * ($discountPct / 100);
+                    $gross -= $discountAmount;
                     $rate = (float) ($opt?->taxRate?->rate ?? 0);
                     $includes = (bool) ($opt?->price_includes_tax ?? false);
                     if ($includes && $rate > 0) {
@@ -426,6 +435,8 @@ class PrintController extends Controller
                         'brand' => $opt->brand ?? '-',
                         'availability' => $opt->availability ?? '-',
                         'cost_price' => round($gross, 2),
+                        'discount_pct' => $discountPct,
+                        'discount' => round($discountAmount, 2),
                         'price_includes_tax' => $includes,
                         'tax_rate' => $rate,
                         'dpp' => round($dpp, 2),

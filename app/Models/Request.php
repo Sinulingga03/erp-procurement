@@ -131,6 +131,49 @@ class Request extends Model
 
     public function statusHistories(): HasMany
     {
-        return $this->hasMany(StatusHistory::class, 'model_id')->where('model_type', self::class)->orderByDesc('created_at');
+        return $this->hasMany(StatusHistory::class, 'model_id')
+            ->where('model_type', self::class)
+            ->orderByDesc('created_at');
+    }
+
+    /**
+     * Hitung total request (IDR) berdasarkan opsi harga terpilih per item.
+     * Gunakan harga setelah markup, diskon, dan pajak.
+     */
+    public function calculateTotal(): float
+    {
+        if (! $this->relationLoaded('items')) {
+            $this->load(['items.priceOptions.taxRate']);
+        }
+
+        $total = 0.0;
+        $markup = (float) ($this->markup_pct ?? 10);
+
+        foreach ($this->items as $item) {
+            $selected = $item->priceOptions->firstWhere('is_selected', true)
+                ?? $item->priceOptions->first();
+            if (! $selected) {
+                continue;
+            }
+
+            $qty = (float) $item->quantity;
+            $cost = (float) $selected->cost_price;
+            $discount = (float) ($selected->discount_pct ?? 0);
+
+            $markedUp = $cost * (1 + $markup / 100);
+            $afterDiscount = $markedUp * (1 - $discount / 100);
+
+            $rate = (float) ($selected->taxRate?->rate ?? 0);
+
+            if ($selected->price_includes_tax && $rate > 0) {
+                $finalPrice = $afterDiscount;
+            } else {
+                $finalPrice = $afterDiscount * (1 + $rate);
+            }
+
+            $total += $qty * $finalPrice;
+        }
+
+        return round($total, 2);
     }
 }

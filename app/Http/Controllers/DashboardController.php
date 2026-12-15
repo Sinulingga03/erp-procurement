@@ -7,6 +7,13 @@ use App\Models\Request as RequestModel;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use Spatie\Activitylog\Models\Activity;
 
 class DashboardController extends Controller
@@ -34,11 +41,7 @@ class DashboardController extends Controller
                 ->whereNull('signed_do_path')->whereNotIn('status', ['cancelled'])->count()
             : 0;
 
-        $rows = $this->requestStatusRows()
-            ->concat($this->quotationActivityRows())
-            ->sortByDesc('created_at')
-            ->take(30)
-            ->values();
+        $rows = $this->activityRows();
 
         // Due invoices (hanya untuk role it-admin)
         $dueInvoices = $showTukarFaktur
@@ -67,6 +70,147 @@ class DashboardController extends Controller
             'dueInvoices' => $dueInvoices,
             'showTukarFaktur' => $showTukarFaktur,
         ]);
+    }
+
+    public function exportActivities()
+    {
+        $rows = $this->activityRows();
+
+        $q = request()->input('q');
+        if ($q) {
+            $qLower = mb_strtolower(trim((string) $q));
+            $rows = $rows->filter(fn ($row) => collect([
+                $row['document_number'],
+                $row['vessel_name'],
+                $row['company_code'],
+                $row['pic_name'],
+                $row['actor_name'],
+                $row['reason'],
+                $this->statusLabel($row['status']),
+            ])->filter()->some(fn ($v) => str_contains(mb_strtolower((string) $v), $qLower)))->values();
+        }
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Perubahan Status');
+
+        $sheet->mergeCells('A1:J1');
+        $sheet->setCellValue('A1', 'Log Perubahan Status');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->getColor()->setARGB('14201C');
+
+        $sheet->mergeCells('A2:J2');
+        $meta = 'Diekspor '.now()->format('d/m/Y H:i').' · '.$rows->count().' baris';
+        if ($q) {
+            $meta .= ' · Filter: "'.trim((string) $q).'"';
+        }
+        $sheet->setCellValue('A2', $meta);
+        $sheet->getStyle('A2')->getFont()->setItalic(true)->setSize(10)->getColor()->setARGB('55645D');
+
+        $headers = ['No', 'Tanggal', 'Jam', 'Dokumen', 'Kapal', 'PT/CV', 'PIC', 'Status', 'Oleh', 'Catatan'];
+        $sheet->fromArray($headers, null, 'A4');
+        $headerStyle = $sheet->getStyle('A4:J4');
+        $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFF');
+        $headerStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('0F5C4D');
+        $headerStyle->getAlignment()
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER);
+        $headerStyle->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getRowDimension(4)->setRowHeight(24);
+
+        $rowIdx = 5;
+        foreach ($rows as $i => $row) {
+            $dt = Carbon::parse($row['created_at']);
+            $data = [
+                $i + 1,
+                $dt->format('d/m/Y'),
+                $dt->format('H:i'),
+                $row['document_number'],
+                $row['vessel_name'],
+                $row['company_code'],
+                $row['pic_name'],
+                $this->statusLabel($row['status']),
+                $row['actor_name'],
+                $row['reason'] ?? '—',
+            ];
+            $sheet->fromArray($data, null, 'A'.$rowIdx);
+            $range = 'A'.$rowIdx.':J'.$rowIdx;
+            $style = $sheet->getStyle($range);
+            $style->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)
+                ->getColor()->setARGB('D5D4CF');
+            $style->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setWrapText(true);
+            if ($i % 2 === 1) {
+                $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('F6F7F5');
+            }
+            $sheet->getStyle('A'.$rowIdx.':C'.$rowIdx)->getAlignment()
+                ->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle('F'.$rowIdx)->getAlignment()
+                ->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $rowIdx++;
+        }
+
+        $widths = [5, 13, 8, 24, 24, 10, 20, 28, 20, 48];
+        foreach ($widths as $i => $w) {
+            $col = Coordinate::stringFromColumnIndex($i + 1);
+            $sheet->getColumnDimension($col)->setWidth($w);
+        }
+
+        $sheet->freezePane('A5');
+        if ($rowIdx > 5) {
+            $sheet->setAutoFilter('A4:J'.($rowIdx - 1));
+        }
+        $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE);
+        $sheet->getPageSetup()->setFitToWidth(1);
+        $sheet->getPageSetup()->setFitToHeight(0);
+
+        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+        $filename = 'perubahan-status-'.now()->format('Ymd-His').'.xlsx';
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    private function activityRows()
+    {
+        return $this->requestStatusRows()
+            ->concat($this->quotationActivityRows())
+            ->sortByDesc('created_at')
+            ->take(30)
+            ->values();
+    }
+
+    private function statusLabel(string $key): string
+    {
+        $labels = [
+            'draft' => 'Draft',
+            'extracting' => 'Ekstraksi PDF',
+            'needs_review' => 'Perlu Review',
+            'in_pricing' => 'Input Harga',
+            'submitted' => 'Diajukan',
+            'returned' => 'Dikembalikan (Revisi)',
+            'unapprove' => 'Tolak Setuju (Kembali ke Input Harga)',
+            'approved' => 'Disetujui',
+            'sent' => 'Dikirim',
+            'revision' => 'Revisi',
+            'rejected' => 'Ditolak',
+            'in_quotation' => 'Proses Quotation',
+            'po_received' => 'PO Diterima',
+            'complete' => 'Selesai',
+            'completed' => 'Selesai',
+            'cancelled' => 'Dibatalkan',
+            'scheduled_payment' => 'Terjadwal Bayar',
+            'paid' => 'Lunas',
+            'printed' => 'Dicetak',
+            'in_progress' => 'Diproses',
+            'delivered' => 'Terkirim',
+            'created' => 'Dibuat',
+            'updated' => 'Diperbarui',
+            'deleted' => 'Dihapus',
+        ];
+
+        return $labels[$key] ?? $key;
     }
 
     /**

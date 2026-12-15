@@ -52,6 +52,9 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    approval_threshold: [Number, String],
+    user_approval_tier: String,
+    is_approver: Boolean,
 });
 
 const page = usePage();
@@ -406,6 +409,8 @@ const priceOptionForm = ref({
     lead_time_unit: 'hari',
     cost_price: '',
     price_includes_tax: false,
+    tax_rate_id: null,
+    discount_pct: 0,
     is_selected: false,
     note: '',
     attachment: null,
@@ -425,6 +430,7 @@ const editingPriceOptionForm = ref({
     cost_price: '',
     price_includes_tax: false,
     tax_rate_id: null,
+    discount_pct: 0,
     note: '',
 });
 
@@ -474,6 +480,11 @@ const ownerOpts = [
     { value: 'all', label: 'Semua' },
     { value: 'mine', label: 'Request saya' },
 ];
+const approvalOpts = [
+    { value: '', label: 'Semua Request' },
+    { value: 'mine', label: 'Perlu Saya Setujui' },
+];
+const fmtRupiah = (n) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(n);
 
 const kindOpts = [
     { value: 'vendor', label: 'Vendor' },
@@ -515,6 +526,7 @@ const vesselFilter = ref(props.filters?.vessel_id ?? '');
 const picFilter = ref(props.filters?.pic_id ?? '');
 const hasAttachmentFilter = ref(props.filters?.has_attachment ?? '');
 const sortFilter = ref(props.filters?.sort ?? '');
+const approvalFilter = ref(props.filters?.approval ?? '');
 const perPage = ref(props.filters?.per_page || 15);
 
 const debounce = (fn, delay) => {
@@ -574,7 +586,7 @@ const activeFilterChips = computed(() => {
         chips.push({
             key: 'owner',
             label: ownerFilter.value === 'all' ? 'Tampilkan: Semua' : `Tampilkan: ${ownerFilter.value}`,
-            tone: 'ok', // green
+            tone: 'ok',
             removable: true,
             clear: () => { ownerFilter.value = 'mine'; },
         });
@@ -585,6 +597,15 @@ const activeFilterChips = computed(() => {
             tone: 'ok',
             removable: false,
             clear: () => {},
+        });
+    }
+    if (approvalFilter.value) {
+        const opt = approvalOpts.find(o => o.value === approvalFilter.value);
+        chips.push({
+            key: 'approval',
+            label: opt?.label ?? approvalFilter.value,
+            tone: 'wait',
+            clear: () => { approvalFilter.value = ''; },
         });
     }
     return chips;
@@ -603,6 +624,7 @@ const clearAllFilters = () => {
     picFilter.value = '';
     hasAttachmentFilter.value = '';
     sortFilter.value = '';
+    approvalFilter.value = '';
     ownerFilter.value = 'mine';
     perPage.value = 15;
 };
@@ -617,6 +639,7 @@ const applyFilters = () => {
     if (picFilter.value) params.pic_id = picFilter.value;
     if (hasAttachmentFilter.value !== '' && hasAttachmentFilter.value !== null) params.has_attachment = hasAttachmentFilter.value;
     if (sortFilter.value) params.sort = sortFilter.value;
+    if (approvalFilter.value) params.approval = approvalFilter.value;
     params.owner = ownerFilter.value || 'all';
     if (perPage.value !== 15) params.per_page = perPage.value;
 
@@ -634,7 +657,7 @@ const applyFilters = () => {
 const debouncedApplyFilters = debounce(applyFilters, 300);
 
 watch(search, () => debouncedApplyFilters());
-watch([statusFilter, ownerFilter, vesselFilter, picFilter, hasAttachmentFilter, sortFilter, perPage], () => applyFilters());
+watch([statusFilter, ownerFilter, vesselFilter, picFilter, hasAttachmentFilter, sortFilter, approvalFilter, perPage], () => applyFilters());
 watch(
     () => page?.props?.filters,
     (f) => {
@@ -652,6 +675,7 @@ watch(
         picFilter.value = f.pic_id ?? '';
         hasAttachmentFilter.value = f.has_attachment ?? '';
         sortFilter.value = f.sort ?? '';
+        approvalFilter.value = f.approval ?? '';
         perPage.value = f.per_page || 15;
     },
     { deep: true },
@@ -1105,13 +1129,19 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
             const current = String(item.item?.name ?? item.name_raw ?? '');
             if (!name || name === current) { cancelInlineItemEdit(); return; }
             payload.name_raw = name;
-            // cari master item yang nama-nya sama (case-insensitive, trim)
-            const match = masterItems.value.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
-            if (match) {
-                payload.item_id = match.id;
+            if (item.item_id) {
+                // Sudah tertaut master: baris utama ikut rename master item,
+                // sub-item (A/B/...) dilepas agar namanya independen.
+                payload.item_id = item.sub_line ? null : item.item_id;
             } else {
-                // Tidak ada di master: create_item=true agar backend auto-create via ItemMasterService
-                payload.create_item = true;
+                // cari master item yang nama-nya sama (case-insensitive, trim)
+                const match = masterItems.value.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
+                if (match) {
+                    payload.item_id = match.id;
+                } else {
+                    // Tidak ada di master: create_item=true agar backend auto-create via ItemMasterService
+                    payload.create_item = true;
+                }
             }
         } else if (field === 'quantity') {
             const qty = Number(value);
@@ -1142,10 +1172,16 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
                     masterItems.value.push(newItem);
                     item.item = newItem;
                     item.item_id = newItem.id;
+                } else if (payload.item_id) {
+                    const master = masterItems.value.find(m => Number(m.id) === Number(payload.item_id)) || item.item;
+                    if (master) {
+                        master.name = payload.name_raw;
+                        item.item = master;
+                    } else {
+                        item.item = payload.name_raw ? { ...(item.item || {}), id: payload.item_id, name: payload.name_raw } : item.item;
+                    }
                 } else {
-                    item.item = payload.item_id
-                        ? (masterItems.value.find(m => Number(m.id) === Number(payload.item_id)) || item.item)
-                        : null;
+                    item.item = null;
                 }
             }
             if (Object.hasOwn(payload, 'quantity')) item.quantity = payload.quantity;
@@ -1671,6 +1707,7 @@ const applyPriceSuggestion = (s) => {
     priceOptionForm.value.cost_price = s.cost_price ?? '';
     priceOptionForm.value.price_includes_tax = Boolean(s.price_includes_tax);
     priceOptionForm.value.tax_rate_id = s.tax_rate_id || defaultTaxId();
+    priceOptionForm.value.discount_pct = s.discount_pct ?? 0;
     priceOptionForm.value.availability = s.availability || 'ready';
     priceOptionForm.value.lead_time_unit = s.availability === 'indent' && ['hari', 'minggu', 'bulan'].includes(s.lead_time_unit) ? s.lead_time_unit : 'hari';
     priceOptionForm.value.lead_time_days = s.availability === 'indent' && s.lead_time_days !== null && s.lead_time_days !== undefined
@@ -1691,6 +1728,7 @@ const openAddPriceOption = (request, item) => {
         cost_price: '',
         price_includes_tax: false,
         tax_rate_id: defaultTaxId(),
+        discount_pct: 0,
         is_selected: false,
         note: '',
         attachment: null,
@@ -1827,6 +1865,7 @@ const submitPriceOption = async () => {
             cost_price: parseFloat(form.cost_price),
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
+            discount_pct: form.discount_pct !== '' && form.discount_pct !== null && form.discount_pct !== undefined ? Math.min(100, Math.max(0, parseFloat(form.discount_pct) || 0)) : 0,
             is_selected: Boolean(form.is_selected),
             note: form.note.trim() || null,
             version: versionOf(target),
@@ -1893,7 +1932,7 @@ const selectPriceOption = async (request, option) => {
 
 const inlinePriceOptionBreakdown = computed(() => {
     const tax = (props.taxRates || []).find(t => String(t.id) === String(editingPriceOptionForm.value.tax_rate_id)) || null;
-    return priceBreakdown(editingPriceOptionForm.value.cost_price, tax, !!editingPriceOptionForm.value.price_includes_tax);
+    return priceBreakdown(editingPriceOptionForm.value.cost_price, tax, !!editingPriceOptionForm.value.price_includes_tax, editingPriceOptionForm.value.discount_pct);
 });
 
 const startInlinePriceOptionEdit = (request, opt) => {
@@ -1911,6 +1950,7 @@ const startInlinePriceOptionEdit = (request, opt) => {
         cost_price: opt.cost_price ?? '',
         price_includes_tax: Boolean(opt.price_includes_tax),
         tax_rate_id: opt.tax_rate_id || null,
+        discount_pct: opt.discount_pct ?? 0,
         note: opt.note || '',
     };
 };
@@ -1945,6 +1985,7 @@ const saveInlinePriceOptionEdit = async (request, opt) => {
             cost_price: parseFloat(cost),
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
+            discount_pct: form.discount_pct !== '' && form.discount_pct !== null && form.discount_pct !== undefined ? Math.min(100, Math.max(0, parseFloat(form.discount_pct) || 0)) : 0,
             note: String(form.note ?? '').trim() || null,
             version: versionOf(request),
         });
@@ -2036,18 +2077,21 @@ const taxOf = (option) => {
 };
 
 /** Pecah harga jadi DPP, pajak, total. price_includes_tax = harga sudah termasuk pajak. */
-const priceBreakdown = (costPrice, tax, includesTax) => {
-    const gross = Number(costPrice) || 0;
+const priceBreakdown = (costPrice, tax, includesTax, discountPct = 0) => {
+    const original = Number(costPrice) || 0;
+    const discountRate = Math.min(100, Math.max(0, Number(discountPct) || 0)) / 100;
+    const discount = original * discountRate;
+    const gross = original - discount;
     const rate = Number(tax?.rate) || 0;
     if (includesTax && rate > 0) {
         const dpp = gross / (1 + rate);
-        return { dpp, tax: gross - dpp, total: gross, rate };
+        return { dpp, tax: gross - dpp, total: gross, rate, discount, discount_pct: discountRate * 100 };
     }
     const taxAmount = gross * rate;
-    return { dpp: gross, tax: taxAmount, total: gross + taxAmount, rate };
+    return { dpp: gross, tax: taxAmount, total: gross + taxAmount, rate, discount, discount_pct: discountRate * 100 };
 };
 
-const optionBreakdown = (option) => priceBreakdown(option?.cost_price, taxOf(option), !!option?.price_includes_tax);
+const optionBreakdown = (option) => priceBreakdown(option?.cost_price, taxOf(option), !!option?.price_includes_tax, option?.discount_pct);
 
 /** Status yang sudah final approval — harga di-markup (default 10%, bisa custom desimal per request). */
 const MARKUP_STATUSES = ['approved', 'sent', 'complete'];
@@ -2065,17 +2109,17 @@ const effectiveMarkupPct = (request) => {
  * cost_price di DB tidak diubah — markup hanya untuk tampilan (view-only).
  */
 const markedUpBreakdown = (option, request) => {
-    if (!option) return { dpp: 0, tax: 0, total: 0, rate: 0, marked_up: false, markup_pct: 0 };
+    if (!option) return { dpp: 0, tax: 0, total: 0, rate: 0, marked_up: false, markup_pct: 0, discount: 0, discount_pct: 0 };
     const isApproved = MARKUP_STATUSES.includes(request?.extraction_status);
     const pct = isApproved ? effectiveMarkupPct(request) : 0;
     const baseCost = Number(option.cost_price) || 0;
     const effectiveCost = isApproved ? baseCost * (1 + pct / 100) : baseCost;
-    const result = priceBreakdown(effectiveCost, taxOf(option), !!option.price_includes_tax);
+    const result = priceBreakdown(effectiveCost, taxOf(option), !!option.price_includes_tax, option.discount_pct);
     return { ...result, marked_up: isApproved, markup_pct: pct };
 };
 const formBreakdown = computed(() => {
     const tax = (props.taxRates || []).find(t => String(t.id) === String(priceOptionForm.value.tax_rate_id)) || null;
-    return priceBreakdown(priceOptionForm.value.cost_price, tax, !!priceOptionForm.value.price_includes_tax);
+    return priceBreakdown(priceOptionForm.value.cost_price, tax, !!priceOptionForm.value.price_includes_tax, priceOptionForm.value.discount_pct);
 });
 const remarkColumnsOf = (request) => {
     const detail = requestDetails.value[request.id];
@@ -2242,7 +2286,14 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                     <SelectInput
                         v-model="ownerFilter"
                         :options="ownerOpts"
-                        
+                    />
+                </div>
+                <div v-if="is_approver">
+                    <InputLabel value="Approval" />
+                    <SelectInput
+                        v-model="approvalFilter"
+                        :options="approvalOpts"
+                        class="mt-1"
                     />
                 </div>
                 <div>
@@ -2347,6 +2398,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Dokumen sumber</th>
                             <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">PIC</th>
                             <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Status</th>
+                            <th class="px-3 py-3 text-right font-medium text-[#6b6a68]">Total</th>
                             <th class="px-3 py-3 text-right font-medium text-[#6b6a68]">Item</th>
                         
                         </tr>
@@ -2445,6 +2497,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 <td class="px-3 py-3">
                                     <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded-full" :class="getBadgeClass(req.extraction_status)">{{ statusLabel(req.extraction_status) }}</span>
                                 </td>
+                                <td class="px-3 py-3 text-right text-[#1f1e1d] font-medium">{{ fmtRupiah(req.request_total) }}</td>
                                 <td class="px-3 py-3 text-right text-[#6b6a68]">{{ req.items_count ?? detailFor(req).items?.length ?? 0 }}</td>
                             </tr>
 
@@ -2917,11 +2970,24 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                         @keydown.enter.prevent="saveInlinePriceOptionEdit(req, opt)"
                                                                                                     />
                                                                                                 </div>
-                                                                                                <div class="sm:col-span-4">
+                                                                                                <div class="sm:col-span-3">
                                                                                                     <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Pajak</label>
                                                                                                     <SelectInput v-model="editingPriceOptionForm.tax_rate_id" :options="taxOptions" placeholder="Tanpa Pajak" class="w-full text-xs" />
                                                                                                 </div>
-                                                                                                <div class="sm:col-span-4">
+                                                                                                <div class="sm:col-span-2">
+                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Diskon (%)</label>
+                                                                                                    <input
+                                                                                                        v-model.number="editingPriceOptionForm.discount_pct"
+                                                                                                        type="number"
+                                                                                                        min="0"
+                                                                                                        max="100"
+                                                                                                        step="any"
+                                                                                                        placeholder="0"
+                                                                                                        class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs font-mono bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                        @keydown.enter.prevent="saveInlinePriceOptionEdit(req, opt)"
+                                                                                                    />
+                                                                                                </div>
+                                                                                                <div class="sm:col-span-3">
                                                                                                     <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Ketersediaan</label>
                                                                                                     <div class="flex items-center gap-1.5">
                                                                                                         <SelectInput
@@ -2957,7 +3023,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     <span class="text-[#1f1e1d]">Harga sudah termasuk pajak</span>
                                                                                                 </label>
                                                                                                 <div class="text-[11px] text-[#6b6a68] font-mono">
-                                                                                                    DPP {{ formatCurrency(inlinePriceOptionBreakdown.dpp) }} · Pajak {{ formatCurrency(inlinePriceOptionBreakdown.tax) }} · <span class="font-semibold text-[#0F5C4D]">Total {{ formatCurrency(inlinePriceOptionBreakdown.total) }}</span>
+                                                                                                    <template v-if="inlinePriceOptionBreakdown.discount > 0">Diskon -{{ formatCurrency(inlinePriceOptionBreakdown.discount) }} · </template>DPP {{ formatCurrency(inlinePriceOptionBreakdown.dpp) }} · Pajak {{ formatCurrency(inlinePriceOptionBreakdown.tax) }} · <span class="font-semibold text-[#0F5C4D]">Total {{ formatCurrency(inlinePriceOptionBreakdown.total) }}</span>
                                                                                                 </div>
                                                                                             </div>
 
@@ -3029,6 +3095,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                         <div class="text-right">
                                                                                             <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(markedUpBreakdown(opt, req).total) }}</div>
                                                                                             <div class="text-[10px] text-[#6b6a68]">
+                                                                                                <template v-if="Number(opt.discount_pct) > 0">
+                                                                                                    Diskon {{ Number(opt.discount_pct) }}% · 
+                                                                                                </template>
                                                                                                 <template v-if="taxOf(opt) && Number(taxOf(opt).rate) > 0">
                                                                                                     {{ taxOf(opt).name }} · DPP {{ formatCurrency(markedUpBreakdown(opt, req).dpp) }}<span v-if="opt.price_includes_tax"> · termasuk</span>
                                                                                                 </template>
@@ -3474,7 +3543,23 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             class="mt-1"
                         />
                     </div>
+                    <div>
+                        <InputLabel value="Diskon (%)" />
+                        <TextInput
+                            v-model="priceOptionForm.discount_pct"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="any"
+                            placeholder="0"
+                            class="mt-1 w-full"
+                        />
+                    </div>
                     <div class="sm:col-span-2 rounded-lg border border-[#e5e4df] bg-[#faf9f5] px-3 py-2 space-y-1 text-sm">
+                        <div v-if="formBreakdown.discount > 0" class="flex justify-between text-[#6b6a68]">
+                            <span>Diskon ({{ Number(formBreakdown.discount_pct).toFixed(formBreakdown.discount_pct % 1 === 0 ? 0 : 2) }}%)</span>
+                            <span class="font-mono text-red-600">-{{ formatCurrency(formBreakdown.discount) }}</span>
+                        </div>
                         <div class="flex justify-between text-[#6b6a68]">
                             <span>DPP</span>
                             <span class="font-mono">{{ formatCurrency(formBreakdown.dpp) }}</span>
