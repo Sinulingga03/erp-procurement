@@ -1345,6 +1345,26 @@ const splitItem = async (request, item) => {
     }
 };
 
+const unsplittingItemId = ref(null);
+const unsplitItem = async (request, item) => {
+    const lineNo = item.line_no;
+    if (!window.confirm(`Reset semua sub-item nomor ${lineNo} menjadi satu item ${lineNo}? Jika hanya satu sub-item yang memiliki harga, item itu akan dipertahankan. Sub-item lainnya akan dihapus.`)) return;
+    if (unsplittingItemId.value) return;
+    unsplittingItemId.value = item.id;
+    try {
+        const res = await jsonRequest('POST', route('requests.items.unsplit', [request.id, item.id]), {
+            version: versionOf(request),
+        });
+        applyVersion(request, res.version);
+        await refreshRow(request.id);
+    } catch (error) {
+        versionErrors.value.item = error.message || 'Gagal mereset sub-nomor.';
+        if (error.isVersionConflict) refreshRow(request.id);
+    } finally {
+        unsplittingItemId.value = null;
+    }
+};
+
 const confirmDeleteItem = (request, item) => {
     deletingItem.value = { requestId: request.id, itemId: item.id, version: versionOf(request) };
     deleteReason.value = '';
@@ -2784,6 +2804,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 <td class="px-3 py-2">
                                                                     <div v-if="req.can?.update" class="flex items-center justify-end gap-3">
                                                                         <button @click.stop="splitItem(req, it)" :disabled="splittingItemId === it.id" class="text-xs text-[#3457b2] hover:underline disabled:opacity-50" title="Pecah jadi sub-item (16.A, 16.B, ...)">+ Sub</button>
+                                                                        <button v-if="it.sub_line" @click.stop="unsplitItem(req, it)" :disabled="unsplittingItemId === it.id" class="text-xs text-orange-600 hover:underline disabled:opacity-50" title="Kembalikan semua sub-item ke nomor tunggal">Reset Sub</button>
                                                                         <button @click.stop="openItemEdit(req, it)" class="text-xs text-[#0F5C4D] hover:underline">Edit</button>
                                                                         <button @click.stop="confirmDeleteItem(req, it)" class="text-xs text-red-600 hover:underline">Hapus</button>
                                                                     </div>

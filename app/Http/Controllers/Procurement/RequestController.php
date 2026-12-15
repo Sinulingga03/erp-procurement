@@ -1428,6 +1428,80 @@ SQL;
         ]);
     }
 
+    /**
+     * Reset sub-nomor satu baris menjadi nomor tunggal (16.A, 16.B → 16).
+     * Hanya berlaku untuk line_no yang bersangkutan, bukan seluruh request.
+     * Baris yang dipertahankan: satu-satunya yang punya opsi harga; bila tidak ada,
+     * baris pertama. Sub-item lain dihapus (soft delete) agar tidak ada data harga hilang.
+     */
+    public function unsplitItem(Request $httpRequest, RequestModel $request, RequestItem $item)
+    {
+        $this->authorize('update', $request);
+        $this->assertEditable($request);
+        abort_unless($item->request_id === $request->id, 404);
+
+        $v = $httpRequest->validate(['version' => 'required|integer']);
+        $version = (int) $v['version'];
+        $lineNo = (int) $item->line_no;
+        $removedIds = [];
+
+        DB::transaction(function () use ($request, $version, $lineNo, $httpRequest, &$removedIds) {
+            $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== $version) {
+                throw ValidationException::withMessages([
+                    'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
+                ]);
+            }
+
+            $siblings = $locked->items()
+                ->where('line_no', $lineNo)
+                ->orderByRaw('COALESCE(sub_line, "")')
+                ->get();
+
+            $withOptions = $siblings->filter(fn ($row) => $row->priceOptions()->exists());
+            if ($withOptions->count() > 1) {
+                throw ValidationException::withMessages([
+                    'item' => 'Beberapa sub-item pada nomor '.$lineNo.' punya opsi harga sendiri. Hapus dulu sub-item yang tidak dipakai, lalu reset.',
+                ]);
+            }
+
+            $keep = $withOptions->first() ?? $siblings->first();
+
+            foreach ($siblings as $row) {
+                if ($row->id === $keep->id) {
+                    continue;
+                }
+                $row->deleted_reason = 'Reset sub-nomor '.$lineNo;
+                $row->deleted_by = $httpRequest->user()->id;
+                $row->save();
+                $row->delete();
+                $removedIds[] = $row->id;
+            }
+
+            $keep->update(['sub_line' => null]);
+
+            $locked->version = $locked->version + 1;
+            $locked->save();
+            $request->setRawAttributes($locked->getAttributes(), true);
+        });
+
+        $this->auditLogger->record(
+            'request.item.unsplit',
+            $request,
+            $item,
+            ['sub_line' => $item->sub_line],
+            ['line_no' => $lineNo, 'removed_item_ids' => $removedIds],
+            'Reset sub-nomor '.$lineNo
+        );
+
+        return response()->json([
+            'ok' => true,
+            'version' => (int) $request->version,
+            'removed' => count($removedIds),
+            'message' => 'Sub-nomor '.$lineNo.' direset menjadi '.$lineNo.'.',
+        ]);
+    }
+
     public function updateItem(Request $httpRequest, RequestModel $request, RequestItem $item)
     {
         $this->authorize('update', $request);
