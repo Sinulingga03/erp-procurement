@@ -2386,30 +2386,42 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                 </button>
             </div>
 
-            <div v-if="viewMode === 'table'" class="overflow-x-auto -mx-4 sm:mx-0">
-                <table class="w-full text-sm min-w-[980px]">
+            <div v-if="viewMode === 'table'" class="overflow-x-auto">
+                <table class="w-full text-sm table-fixed">
+                    <colgroup>
+                        <col class="w-[3%]" />
+                        <col class="w-[15%]" />
+                        <col class="w-[9%]" />
+                        <col class="w-[15%]" />
+                        <col class="w-[12%]" />
+                        <col class="w-[15%]" />
+                        <col class="w-[11%]" />
+                        <col class="w-[9%]" />
+                        <col class="w-[8%]" />
+                        <col class="w-[3%]" />
+                    </colgroup>
                     <thead>
                         <tr class="border-b border-[#e5e4df] bg-[#faf9f5]">
-                            <th class="px-3 py-3 w-8"></th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Nomor Request</th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Tanggal</th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Pelanggan</th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Kapal</th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Dokumen sumber</th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">PIC</th>
-                            <th class="px-3 py-3 text-left font-medium text-[#6b6a68]">Status</th>
-                            <th class="px-3 py-3 text-right font-medium text-[#6b6a68]">Total</th>
-                            <th class="px-3 py-3 text-right font-medium text-[#6b6a68]">Item</th>
+                            <th class="px-2 py-3 w-8"></th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Nomor Request</th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Tanggal</th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Pelanggan</th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Kapal</th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Dokumen sumber</th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">PIC</th>
+                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Status</th>
+                            <th class="px-2 py-3 text-right font-medium text-[#6b6a68]">Total</th>
+                            <th class="px-2 py-3 text-right font-medium text-[#6b6a68]">Item</th>
                         
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-[#e5e4df]">
                         <template v-for="req in items.data" :key="req.id">
                             <tr class="hover:bg-[#faf9f5] cursor-pointer" :class="expandedId === req.id ? 'bg-[#f0faf6]' : ''" @click="toggleExpand(req)">
-                                <td class="px-3 py-3">
+                                <td class="px-2 py-3 break-words">
                                     <svg class="w-4 h-4 text-[#6b6a68] transition-transform" :class="expandedId === req.id ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
                                 </td>
-                                <td class="px-3 py-3 font-medium text-[#1f1e1d]" @click.stop="req.can?.change_number && startEdit(req, 'request_number')">
+                                <td class="px-2 py-3 font-medium text-[#1f1e1d] break-words" @click.stop="req.can?.change_number && startEdit(req, 'request_number')">
                                     <div v-if="isEditing(req, 'request_number')" @click.stop class="relative">
                                         <input data-inline-editor type="text" v-model="inlineValue"
                                             class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20"
@@ -2450,18 +2462,18 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                         </a>
                                     </div>
                                 </td>
-                                <td class="px-3 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
+                                <td class="px-2 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
                                     <div v-if="isEditing(req, 'request_date')" @click.stop class="relative">
                                         <input data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                         <div v-if="inlineError && isEditing(req, 'request_date')" class="text-xs text-red-600 mt-0.5 whitespace-nowrap">{{ inlineError }}</div>
                                     </div>
                                     <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ formatDate(req.request_date) }}</span>
                                 </td>
-                                <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'customer')">
+                                <td class="px-2 py-3 text-[#1f1e1d] break-words" @click.stop="startEdit(req, 'customer')">
                                     <SelectInput v-if="isEditing(req, 'customer')" data-inline-editor v-model="inlineValue" :options="customers" placeholder="Pilih pelanggan" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                     <span v-else :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.customer?.name ?? '-' }}</span>
                                 </td>
-                                <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'vessel')">
+                                <td class="px-2 py-3 text-[#1f1e1d] break-words" @click.stop="startEdit(req, 'vessel')">
                                     <SelectInput v-if="isEditing(req, 'vessel')" data-inline-editor v-model="inlineValue" :options="vesselsFor(req)" placeholder="Pilih kapal" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                     <template v-else>
                                         <span v-if="req.vessel?.name" :class="req.can?.update ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.vessel.name }}</span>
@@ -2469,7 +2481,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                         <button v-else type="button" class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-800 hover:bg-amber-200 transition" @click.stop="startEdit(req, 'vessel')">+ Isi Kapal</button>
                                     </template>
                                 </td>
-                                <td class="px-3 py-3">
+                                <td class="px-2 py-3 break-words">
                                     <a
                                         v-if="req.source_attachment_id && (req.source_attachment?.original_name || req.sourceAttachment?.original_name)"
                                         :href="route('requests.source-pdf', req.id)"
@@ -2481,7 +2493,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                     >{{ req.source_attachment?.original_name || req.sourceAttachment?.original_name }}</a>
                                     <span v-else class="text-[#9a9995]">-</span>
                                 </td>
-                                <td class="px-3 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'pic')">
+                                <td class="px-2 py-3 text-[#1f1e1d]" @click.stop="startEdit(req, 'pic')">
                                     <SelectInput v-if="isEditing(req, 'pic')" data-inline-editor v-model="inlineValue" :options="pics" placeholder="Pilih PIC" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                     <div v-else class="flex items-center gap-1.5">
                                         <span :class="req.can?.change_owner ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D]' : ''">{{ req.pic?.name ?? '-' }}</span>
@@ -2494,11 +2506,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                         </span>
                                     </div>
                                 </td>
-                                <td class="px-3 py-3">
+                                <td class="px-2 py-3 break-words">
                                     <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded-full" :class="getBadgeClass(req.extraction_status)">{{ statusLabel(req.extraction_status) }}</span>
                                 </td>
-                                <td class="px-3 py-3 text-right text-[#1f1e1d] font-medium">{{ fmtRupiah(req.request_total) }}</td>
-                                <td class="px-3 py-3 text-right text-[#6b6a68]">{{ req.items_count ?? detailFor(req).items?.length ?? 0 }}</td>
+                                <td class="px-2 py-3 text-right text-[#1f1e1d] font-medium">{{ fmtRupiah(req.request_total) }}</td>
+                                <td class="px-2 py-3 text-right text-[#6b6a68]">{{ req.items_count ?? detailFor(req).items?.length ?? 0 }}</td>
                             </tr>
 
                             <tr v-if="expandedId === req.id">
