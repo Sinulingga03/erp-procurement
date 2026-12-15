@@ -2430,21 +2430,21 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                             @blur="saveInline(req)" />
                                         <div v-if="inlineError && isEditing(req, 'request_number')" class="text-xs text-red-600 mt-0.5 whitespace-nowrap">{{ inlineError }}</div>
                                     </div>
-                                    <div v-else class="flex items-center gap-1.5">
+                                    <div v-else class="flex items-start gap-1 flex-wrap">
                                         <span :class="req.can?.change_number ? 'cursor-pointer border-b border-dashed border-transparent hover:border-[#0F5C4D] font-mono' : 'font-mono'">{{ req.request_number }}</span>
                                         <!-- Marking Boolean Lampiran (1 = ada lampiran, 0 = tidak ada) -->
                                         <span v-if="Number(req.has_attachment) === 1"
-                                            class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[11px] font-medium bg-[#ddf0e8] text-[#0b4a3d] border border-[#a2d3c2]"
+                                            class="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] font-medium bg-[#ddf0e8] text-[#0b4a3d] border border-[#a2d3c2] shrink-0"
                                             :title="req.latest_attachment ? `Lampiran terbaru: ${req.latest_attachment.name} (${formatDate(req.latest_attachment.updated_at || req.latest_attachment.created_at)})` : 'Memiliki lampiran'">
-                                            <svg class="w-3 h-3 text-[#0b4a3d]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <svg class="w-2.5 h-2.5 text-[#0b4a3d]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                                             </svg>
-                                            <span class="font-mono text-[10px]">1</span>
+                                            <span class="font-mono text-[9px]">1</span>
                                         </span>
                                         <span v-else
-                                            class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] font-medium bg-[#f3f2ee] text-[#9a9995] border border-[#e5e4df]"
+                                            class="inline-flex items-center px-1 py-0.5 rounded text-[10px] font-medium bg-[#f3f2ee] text-[#9a9995] border border-[#e5e4df] shrink-0"
                                             title="Belum ada lampiran">
-                                            <span class="font-mono text-[10px]">0</span>
+                                            <span class="font-mono text-[9px]">0</span>
                                         </span>
                                         <!-- Tombol cepat buka lampiran terbaru -->
                                         <a
@@ -2452,11 +2452,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                             :href="req.latest_attachment.url"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="ml-1 p-0.5 rounded hover:bg-white/40 transition"
+                                            class="p-0.5 rounded hover:bg-white/40 transition shrink-0"
                                             title="Buka lampiran terbaru"
                                             @click.stop
                                         >
-                                            <svg class="w-3.5 h-3.5 text-[#0b4a3d]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <svg class="w-3 h-3 text-[#0b4a3d]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                                             </svg>
                                         </a>
