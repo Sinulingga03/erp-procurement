@@ -745,7 +745,7 @@ SQL;
             ->with([
                 'vendor:id,name',
                 'taxRate:id,name,rate',
-                'requestItem:id,request_id,item_id,name_raw',
+                'requestItem:id,request_id,item_id,name_raw,pic_id',
                 'requestItem.item:id,name',
                 'requestItem.remarks:id,request_item_id,column_id,value,print_on_quotation',
                 'requestItem.remarks.column:id,label,print_on_quotation',
@@ -757,6 +757,7 @@ SQL;
             ->get();
 
         $currentUserId = $httpRequest->user()?->id;
+        $currentRequestPicId = $httpRequest->filled('current_pic_id') ? (int) $httpRequest->get('current_pic_id') : null;
         $approvedStatuses = ['approved', 'sent', 'complete'];
 
         $ranked = [];
@@ -789,6 +790,7 @@ SQL;
 
             $isApproved = $opt->is_selected && in_array($req->extraction_status, $approvedStatuses, true);
             $isOtherPic = $currentUserId !== null && (int) $req->pic_id !== (int) $currentUserId;
+            $isOwnPic = $currentRequestPicId !== null && (int) $req->pic_id === (int) $currentRequestPicId;
 
             $vendorName = $opt->vendor?->name ?: $opt->label;
             $itemName = $reqItem->item?->name ?: $reqItem->name_raw;
@@ -809,6 +811,8 @@ SQL;
                 'similarity' => $similarity,
                 'is_approved' => $isApproved,
                 'is_other_pic' => $isOtherPic,
+                'is_own_pic' => $isOwnPic,
+                'request_pic_id' => $req->pic_id,
                 'id' => $opt->id,
                 'dedupe' => $dedupeKey,
                 'kind' => $opt->kind ?? 'vendor',
@@ -837,15 +841,19 @@ SQL;
             if ($a['similarity'] !== $b['similarity']) {
                 return $b['similarity'] <=> $a['similarity'];
             }
-            // 2. approved first
+            // 2. own PIC first (same PIC as current request)
+            if ($a['is_own_pic'] !== $b['is_own_pic']) {
+                return $b['is_own_pic'] <=> $a['is_own_pic'];
+            }
+            // 3. approved first
             if ($a['is_approved'] !== $b['is_approved']) {
                 return $b['is_approved'] <=> $a['is_approved'];
             }
-            // 3. other PIC next
+            // 4. other PIC next
             if ($a['is_other_pic'] !== $b['is_other_pic']) {
                 return $b['is_other_pic'] <=> $a['is_other_pic'];
             }
-            // 4. newest
+            // 5. newest
             return $b['id'] <=> $a['id'];
         });
 

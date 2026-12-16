@@ -1710,6 +1710,7 @@ const loadPriceSuggestions = async (request, item) => {
             item_id: item.item_id || '',
             name_raw: nameRaw,
             exclude_request_id: request.id,
+            current_pic_id: request.pic_id || '',
             q: priceSuggestionsSearchQuery.value,
             limit: 9,
         });
@@ -1738,6 +1739,7 @@ const searchPriceSuggestions = debounce(async (request, item) => {
             item_id: item.item_id || '',
             name_raw: nameRaw,
             exclude_request_id: request.id,
+            current_pic_id: request.pic_id || '',
             q: priceSuggestionsSearchQuery.value,
             limit: 9,
         });
@@ -3567,6 +3569,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                         :title="`Kemiripan nama barang ${s.similarity}%`"
                                     >{{ s.similarity }}% mirip</span>
                                     <span v-else class="text-[10px] text-[#8a8885]">{{ s.similarity }}%</span>
+                                    <span v-if="s.is_own_pic" class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-semibold">PIC Sendiri</span>
                                     <span v-if="s.is_approved" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Approved</span>
                                     <span v-else-if="s.is_other_pic" class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-medium">PIC: {{ s.pic_name || 'Lain' }}</span>
                                 </div>
