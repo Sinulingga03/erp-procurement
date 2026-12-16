@@ -1698,17 +1698,19 @@ const defaultTaxId = () => {
 
 const priceSuggestions = ref([]);
 const priceSuggestionsLoading = ref(false);
+const priceSuggestionsSearchQuery = ref('');
 
 const loadPriceSuggestions = async (request, item) => {
     priceSuggestions.value = [];
+    priceSuggestionsSearchQuery.value = '';
     const nameRaw = String(item.item?.name || item.name_raw || '').trim();
-    if (!item.item_id && !nameRaw) return;
     priceSuggestionsLoading.value = true;
     try {
         const url = route('requests.price-suggestions', {
             item_id: item.item_id || '',
             name_raw: nameRaw,
             exclude_request_id: request.id,
+            q: priceSuggestionsSearchQuery.value,
         });
         const res = await fetch(url, {
             credentials: 'same-origin',
@@ -1726,6 +1728,39 @@ const loadPriceSuggestions = async (request, item) => {
         priceSuggestionsLoading.value = false;
     }
 };
+
+const searchPriceSuggestions = debounce(async (request, item) => {
+    priceSuggestionsLoading.value = true;
+    try {
+        const nameRaw = String(item.item?.name || item.name_raw || '').trim();
+        const url = route('requests.price-suggestions', {
+            item_id: item.item_id || '',
+            name_raw: nameRaw,
+            exclude_request_id: request.id,
+            q: priceSuggestionsSearchQuery.value,
+        });
+        const res = await fetch(url, {
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        priceSuggestions.value = Array.isArray(json.data) ? json.data : [];
+    } catch (_) {
+        priceSuggestions.value = [];
+    } finally {
+        priceSuggestionsLoading.value = false;
+    }
+}, 400);
+
+watch(priceSuggestionsSearchQuery, () => {
+    if (pendingPriceOptionItem.value) {
+        searchPriceSuggestions(pendingPriceOptionItem.value.request, pendingPriceOptionItem.value.item);
+    }
+});
 
 const applyPriceSuggestion = (s) => {
     priceOptionForm.value.kind = s.kind || 'vendor';
@@ -3497,21 +3532,39 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                     Item: <span class="font-medium text-[#1f1e1d]">{{ pendingPriceOptionItem?.item?.item?.name ?? pendingPriceOptionItem?.item?.name_raw ?? 'Item' }}</span>
                 </p>
 
-                <div v-if="priceSuggestionsLoading || priceSuggestions.length > 0" class="mb-4 rounded-lg border border-[#d6e7e1] bg-[#f4faf8] p-3">
-                    <div class="flex items-center justify-between mb-2">
-                        <span class="text-xs font-semibold text-[#0F5C4D]">Referensi Harga Sebelumnya (Approved / PIC Lain)</span>
-                        <span v-if="priceSuggestionsLoading" class="text-[11px] text-[#6b6a68]">Memuat...</span>
+                <div class="mb-4 rounded-lg border border-[#d6e7e1] bg-[#f4faf8] p-3">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="text-xs font-semibold text-[#0F5C4D]">Referensi Harga — semua barang (urut kemiripan nama)</span>
+                        <span class="text-[11px] text-[#6b6a68] shrink-0">
+                            <template v-if="priceSuggestionsLoading">Memuat...</template>
+                            <template v-else>{{ priceSuggestions.length }} data</template>
+                        </span>
                     </div>
-                    <div v-if="priceSuggestions.length > 0" class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    <div class="mb-2">
+                        <input
+                            v-model="priceSuggestionsSearchQuery"
+                            type="text"
+                            placeholder="Cari barang / vendor / brand / No. PR yang sudah ada di daftar harga..."
+                            class="w-full px-2.5 py-1.5 border border-[#e5e4df] rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-[#0F5C4D] focus:border-transparent bg-white"
+                        />
+                    </div>
+                    <div v-if="priceSuggestions.length > 0" class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
                         <div
                             v-for="s in priceSuggestions"
                             :key="s.id"
                             class="flex items-center justify-between gap-2 rounded border border-[#e5e4df] bg-white px-2.5 py-1.5 text-xs"
+                            :class="s.similarity >= 90 ? 'border-l-4 border-l-emerald-500' : ''"
                         >
                             <div class="min-w-0">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="font-medium text-[#1f1e1d] truncate">{{ s.vendor_name || '-' }}</span>
                                     <span v-if="s.brand" class="text-[11px] text-[#6b6a68]">({{ s.brand }})</span>
+                                    <span
+                                        v-if="s.similarity >= 90"
+                                        class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold"
+                                        :title="`Kemiripan nama barang ${s.similarity}%`"
+                                    >{{ s.similarity }}% mirip</span>
+                                    <span v-else class="text-[10px] text-[#8a8885]">{{ s.similarity }}%</span>
                                     <span v-if="s.is_approved" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Approved</span>
                                     <span v-else-if="s.is_other_pic" class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-medium">PIC: {{ s.pic_name || 'Lain' }}</span>
                                 </div>
@@ -3536,6 +3589,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             </button>
                         </div>
                     </div>
+                    <p v-else-if="!priceSuggestionsLoading" class="text-[11px] text-[#6b6a68] px-1 py-2">
+                        {{ priceSuggestionsSearchQuery ? 'Tidak ada harga yang cocok dengan pencarian.' : 'Belum ada riwayat harga untuk ditampilkan.' }}
+                    </p>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
