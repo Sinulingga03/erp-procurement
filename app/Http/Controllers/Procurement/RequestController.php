@@ -686,13 +686,19 @@ SQL;
         return response()->json(['data' => $vendors]);
     }
 
-    /** Saran harga dari opsi yang pernah di-approve atau dari PIC lain untuk item yang sama. */
+    /** Referensi harga: semua opsi harga dari PR lain (PIC sama/berbeda).
+     *
+     * Urutkan berdasarkan skor kemiripan nama item (90-100% paling atas),
+     * lalu status approved, lalu terbaru. Mendukung filter `q` untuk mencari
+     * nama barang, vendor, brand, atau nomor PR.
+     */
     public function priceSuggestions(Request $httpRequest)
     {
         $itemId = $httpRequest->filled('item_id') ? (int) $httpRequest->get('item_id') : null;
         $rawName = trim((string) $httpRequest->get('name_raw', ''));
         $excludeRequestId = $httpRequest->filled('exclude_request_id') ? (int) $httpRequest->get('exclude_request_id') : null;
-        $limit = min(max((int) $httpRequest->get('limit', 8), 1), 20);
+        $q = trim((string) $httpRequest->get('q', ''));
+        $limit = min(max((int) $httpRequest->get('limit', 60), 1), 200);
 
         $normalize = static function (string $val): string {
             $s = mb_strtolower(trim($val));
@@ -701,42 +707,41 @@ SQL;
             return trim($s);
         };
 
-        $normalizedName = $rawName !== '' ? $normalize($rawName) : '';
-        if (! $itemId && $normalizedName === '') {
-            return response()->json(['data' => []]);
+        $currentNormalized = $rawName !== '' ? $normalize($rawName) : '';
+        $currentItemName = $currentNormalized;
+        if ($itemId) {
+            $master = \App\Models\Item::find($itemId);
+            if ($master) {
+                $currentItemName = $normalize($master->name);
+            }
         }
 
-        $words = array_values(array_filter(
-            explode(' ', $normalizedName),
-            fn (string $w) => mb_strlen($w) >= 3
-        ));
-        usort($words, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
-        $anchorWord = $words[0] ?? null;
-
-        $candidates = PriceOption::query()
-            ->whereHas('requestItem', function ($q) use ($itemId, $normalizedName, $anchorWord, $excludeRequestId) {
-                $q->whereHas('request', function ($rq) use ($excludeRequestId) {
+        $candidatesQuery = \App\Models\PriceOption::query()
+            ->whereHas('requestItem', function ($riq) use ($excludeRequestId) {
+                $riq->whereHas('request', function ($rq) use ($excludeRequestId) {
                     $rq->whereNull('deleted_at')
                         ->where('extraction_status', '!=', 'cancelled');
                     if ($excludeRequestId) {
                         $rq->where('id', '!=', $excludeRequestId);
                     }
                 });
+            });
 
-                $q->where(function ($matchQ) use ($itemId, $normalizedName, $anchorWord) {
-                    if ($itemId) {
-                        $matchQ->where('item_id', $itemId);
-                    }
-                    if ($normalizedName !== '') {
-                        $method = $itemId ? 'orWhereRaw' : 'whereRaw';
-                        if ($anchorWord !== null) {
-                            $matchQ->{$method}('LOWER(name_raw) LIKE ?', ['%'.$anchorWord.'%']);
-                        } else {
-                            $matchQ->{$method}('LOWER(TRIM(name_raw)) = ?', [$normalizedName]);
-                        }
-                    }
-                });
-            })
+        if ($q !== '') {
+            $like = "%{$q}%";
+            $candidatesQuery->whereHas('requestItem', function ($riq) use ($like) {
+                $riq->where(function ($sub) use ($like) {
+                    $sub->where('name_raw', 'like', $like)
+                        ->orWhereHas('item', fn ($iq) => $iq->where('name', 'like', $like))
+                        ->orWhereHas('request', fn ($rq) => $rq->where('request_number', 'like', $like));
+                })
+                    ->orWhereHas('vendor', fn ($vq) => $vq->where('name', 'like', $like))
+                    ->orWhere('label', 'like', $like)
+                    ->orWhere('brand', 'like', $like);
+            });
+        }
+
+        $candidates = $candidatesQuery
             ->with([
                 'vendor:id,name',
                 'taxRate:id,name,rate',
@@ -748,7 +753,7 @@ SQL;
                 'requestItem.request.pic:id,name',
             ])
             ->orderByDesc('id')
-            ->limit(100)
+            ->limit(300)
             ->get();
 
         $currentUserId = $httpRequest->user()?->id;
@@ -762,16 +767,28 @@ SQL;
                 continue;
             }
 
-            // Pastikan kecocokan item_id atau name_raw ternormalisasi
-            $matchesItem = $itemId && (int) $reqItem->item_id === $itemId;
-            $matchesName = $normalizedName !== '' && $normalize((string) $reqItem->name_raw) === $normalizedName;
-            if (! $matchesItem && ! $matchesName) {
-                continue;
+            $candidateName = $normalize((string) ($reqItem->item?->name ?? $reqItem->name_raw));
+
+            // Similarity score: item_id exact = 100; name exact = 100; else similar_text percentage.
+            if ($itemId && (int) $reqItem->item_id === $itemId) {
+                $similarity = 100;
+            } elseif ($currentItemName !== '' && $candidateName !== '') {
+                $len = max(mb_strlen($currentItemName), mb_strlen($candidateName));
+                if ($len > 0) {
+                    similar_text($currentItemName, $candidateName, $pct);
+                    $similarity = (int) round($pct);
+                } else {
+                    $similarity = 0;
+                }
+                if ($currentItemName === $candidateName) {
+                    $similarity = 100;
+                }
+            } else {
+                $similarity = 0;
             }
 
             $isApproved = $opt->is_selected && in_array($req->extraction_status, $approvedStatuses, true);
             $isOtherPic = $currentUserId !== null && (int) $req->pic_id !== (int) $currentUserId;
-            $priority = $isApproved ? 1 : ($isOtherPic ? 2 : 3);
 
             $vendorName = $opt->vendor?->name ?: $opt->label;
             $itemName = $reqItem->item?->name ?: $reqItem->name_raw;
@@ -785,12 +802,15 @@ SQL;
                 mb_strtolower(trim((string) $vendorName)),
                 (string) ((float) $opt->cost_price),
                 mb_strtolower(trim((string) ($opt->brand ?? ''))),
+                $candidateName,
             ]);
 
             $ranked[] = [
-                'priority' => $priority,
-                'dedupe' => $dedupeKey,
+                'similarity' => $similarity,
+                'is_approved' => $isApproved,
+                'is_other_pic' => $isOtherPic,
                 'id' => $opt->id,
+                'dedupe' => $dedupeKey,
                 'kind' => $opt->kind ?? 'vendor',
                 'vendor_id' => $opt->vendor_id,
                 'vendor_name' => $vendorName,
@@ -806,8 +826,6 @@ SQL;
                 'availability' => $opt->availability ?: 'ready',
                 'lead_time_days' => $opt->lead_time_days,
                 'lead_time_unit' => $opt->lead_time_unit ?: 'hari',
-                'is_approved' => $isApproved,
-                'is_other_pic' => $isOtherPic,
                 'pic_name' => $req->pic?->name,
                 'request_number' => $req->request_number,
                 'request_date' => $req->request_date?->format('Y-m-d'),
@@ -815,10 +833,19 @@ SQL;
         }
 
         usort($ranked, function (array $a, array $b) {
-            if ($a['priority'] !== $b['priority']) {
-                return $a['priority'] <=> $b['priority'];
+            // 1. similarity descending (90-100 first)
+            if ($a['similarity'] !== $b['similarity']) {
+                return $b['similarity'] <=> $a['similarity'];
             }
-
+            // 2. approved first
+            if ($a['is_approved'] !== $b['is_approved']) {
+                return $b['is_approved'] <=> $a['is_approved'];
+            }
+            // 3. other PIC next
+            if ($a['is_other_pic'] !== $b['is_other_pic']) {
+                return $b['is_other_pic'] <=> $a['is_other_pic'];
+            }
+            // 4. newest
             return $b['id'] <=> $a['id'];
         });
 
@@ -829,7 +856,7 @@ SQL;
                 continue;
             }
             $seen[$row['dedupe']] = true;
-            unset($row['priority'], $row['dedupe']);
+            unset($row['dedupe']);
             $unique[] = $row;
             if (count($unique) >= $limit) {
                 break;
