@@ -1711,6 +1711,7 @@ const loadPriceSuggestions = async (request, item) => {
             name_raw: nameRaw,
             exclude_request_id: request.id,
             q: priceSuggestionsSearchQuery.value,
+            limit: 9,
         });
         const res = await fetch(url, {
             credentials: 'same-origin',
@@ -1738,6 +1739,7 @@ const searchPriceSuggestions = debounce(async (request, item) => {
             name_raw: nameRaw,
             exclude_request_id: request.id,
             q: priceSuggestionsSearchQuery.value,
+            limit: 9,
         });
         const res = await fetch(url, {
             credentials: 'same-origin',

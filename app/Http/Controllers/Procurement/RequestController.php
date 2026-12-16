@@ -698,7 +698,7 @@ SQL;
         $rawName = trim((string) $httpRequest->get('name_raw', ''));
         $excludeRequestId = $httpRequest->filled('exclude_request_id') ? (int) $httpRequest->get('exclude_request_id') : null;
         $q = trim((string) $httpRequest->get('q', ''));
-        $limit = min(max((int) $httpRequest->get('limit', 60), 1), 200);
+        $limit = min(max((int) $httpRequest->get('limit', 9), 1), 9);
 
         $normalize = static function (string $val): string {
             $s = mb_strtolower(trim($val));
