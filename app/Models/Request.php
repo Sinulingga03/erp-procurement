@@ -147,7 +147,8 @@ class Request extends Model
         }
 
         $total = 0.0;
-        $markup = (float) ($this->markup_pct ?? 10);
+        $markupStatuses = ['approved', 'sent', 'complete'];
+        $markupPct = in_array($this->extraction_status, $markupStatuses) ? (float) ($this->markup_pct ?? 10) : 0;
 
         foreach ($this->items as $item) {
             $selected = $item->priceOptions->firstWhere('is_selected', true)
@@ -160,7 +161,7 @@ class Request extends Model
             $cost = (float) $selected->cost_price;
             $discount = (float) ($selected->discount_pct ?? 0);
 
-            $markedUp = $cost * (1 + $markup / 100);
+            $markedUp = $cost * (1 + $markupPct / 100);
             $afterDiscount = $markedUp * (1 - $discount / 100);
 
             $rate = (float) ($selected->taxRate?->rate ?? 0);

@@ -113,7 +113,7 @@ class InlineItemRenameTest extends TestCase
     }
 
     #[Test]
-    public function inline_rename_subitem_detaches_from_master(): void
+    public function inline_rename_subitem_detaches_from_master_and_links_to_new_master(): void
     {
         $user = $this->user();
         [$request, $item, $master] = $this->requestWithLinkedItem($user);
@@ -122,7 +122,8 @@ class InlineItemRenameTest extends TestCase
         $item->sub_line = 'A';
         $item->save();
 
-        // Rename sub-item
+        // Rename sub-item — sebelumnya dilepas master (item_id null).
+        // Sekarang: sub-item dengan nama baru harus tertaut ke master baru.
         $response = $this->actingAs($user)->patchJson(
             route('requests.items.update', [$request->id, $item->id]),
             [
@@ -134,15 +135,16 @@ class InlineItemRenameTest extends TestCase
 
         $response->assertOk();
 
-        // Master tidak boleh berubah
+        // Master lama tidak berubah
         $this->assertSame('Nama Master Awal', $master->fresh()->name);
 
-        // Sub-item dilepas master (item_id null) dan name_raw disimpan
+        // Sub-item sekarang tertaut ke master baru bernama "Sub-Item A Baru"
         $itemFresh = $item->fresh();
-        $this->assertNull($itemFresh->item_id, 'Sub-item harus dilepas master');
+        $this->assertNotNull($itemFresh->item_id, 'Sub-item wajib tertaut master baru');
+        $this->assertSame('Sub-Item A Baru', $itemFresh->item->name);
         $this->assertSame('Sub-Item A Baru', $itemFresh->name_raw);
 
-        // Tidak ada master item duplikat baru
+        // Master lama masih satu (tidak dihapus)
         $this->assertSame(1, Item::where('name', 'Nama Master Awal')->count());
     }
 }

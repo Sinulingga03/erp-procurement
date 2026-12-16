@@ -63,7 +63,7 @@ class RequestController extends Controller
     /** SQL korelasi untuk total request (opsi terpilih saja). */
     private const REQUEST_TOTAL_SQL = <<<'SQL'
 (select coalesce(sum(ri.quantity * (
-        (po.cost_price * (1 + coalesce(requests.markup_pct, 10) / 100))
+        (po.cost_price * (1 + case when requests.extraction_status in ('approved', 'sent', 'complete') then coalesce(requests.markup_pct, 10) else 0 end / 100))
         * (1 - coalesce(po.discount_pct, 0) / 100)
         * (case when po.price_includes_tax = 1 then 1 else (1 + coalesce(tr.rate, 0)) end)
     )), 0)
@@ -150,44 +150,6 @@ SQL;
                 ]),
             ])->withCount('items');
 
-        if ($owner === 'mine') {
-            $query->where('pic_id', $user->id);
-        }
-
-        if ($request->filled('search')) {
-            $s = $request->search;
-            $query->where(fn ($q) => $q->where('request_number', 'like', "%{$s}%")
-                ->orWhere('ordered_by', 'like', "%{$s}%")
-                ->orWhereHas('customer', fn ($q) => $q->where('name', 'like', "%{$s}%"))
-                ->orWhereHas('vessel', fn ($q) => $q->where('name', 'like', "%{$s}%")));
-        }
-
-        if ($request->filled('status')) {
-            $query->where('extraction_status', $request->status);
-        }
-
-        if ($request->filled('vessel_id')) {
-            $query->where('vessel_id', (int) $request->query('vessel_id'));
-        }
-
-        if ($request->filled('pic_id')) {
-            $query->where('pic_id', (int) $request->query('pic_id'));
-        }
-
-        // Filter lampiran: only=1 (hanya ada lampiran), only=0 (tanpa lampiran).
-        $attachmentOnly = $request->query('has_attachment');
-        if ($attachmentOnly === '1') {
-            $query->where(function ($q) {
-                $q->whereHas('attachments')
-                    ->orWhereHas('items.priceOptions.attachments');
-            });
-        } elseif ($attachmentOnly === '0') {
-            $query->whereDoesntHave('attachments')
-                ->whereDoesntHave('items.priceOptions.attachments');
-        }
-
-        $perPage = $this->perPage($request, 15);
-
         // Filter wewenang approval: hanya request yang total-nya masuk tier user.
         $approval = (string) $request->query('approval', '');
         if (! in_array($approval, ['mine'], true)) {
@@ -198,15 +160,121 @@ SQL;
         $isApprover = $approvalTier !== null && $approvalTier !== ''
             && $user->hasAnyRole(RequestStatusService::APPROVER_ROLES);
 
-        if ($approval === 'mine' && $isApprover) {
-            $query->whereIn('requests.extraction_status', ['submitted', 'approved']);
-            match ($approvalTier) {
-                'below_limit' => $query->whereRaw(self::REQUEST_TOTAL_SQL.' < ?', [$approvalThreshold]),
-                'above_limit' => $query->whereRaw(self::REQUEST_TOTAL_SQL.' >= ?', [$approvalThreshold]),
-                'none' => $query->whereRaw('1 = 0'),
-                default => null,
-            };
-        }
+        // Semua filter dipakai dua kali: query daftar dan agregasi pivot.
+        // Dengan begitu pivot menghitung SELURUH hasil filter, bukan hanya halaman aktif.
+        $applyFilters = function ($q) use ($request, $user, $owner, $approval, $approvalTier, $approvalThreshold, $isApprover) {
+            if ($owner === 'mine') {
+                $q->where(function ($qq) use ($user) {
+                    $qq->where('requests.pic_id', $user->id)
+                        ->orWhereExists(function ($sub) use ($user) {
+                            $sub->from('request_items')
+                                ->whereRaw('request_items.request_id = requests.id')
+                                ->whereNull('request_items.deleted_at')
+                                ->where('request_items.pic_id', $user->id);
+                        });
+                });
+            }
+
+            if ($request->filled('search')) {
+                $s = $request->search;
+                $q->where(fn ($qq) => $qq->where('request_number', 'like', "%{$s}%")
+                    ->orWhere('ordered_by', 'like', "%{$s}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', "%{$s}%"))
+                    ->orWhereHas('vessel', fn ($c) => $c->where('name', 'like', "%{$s}%")));
+            }
+
+            if ($request->filled('status')) {
+                $q->where('extraction_status', $request->status);
+            }
+
+            if ($request->filled('vessel_id')) {
+                $q->where('vessel_id', (int) $request->query('vessel_id'));
+            }
+
+            if ($request->filled('pic_id')) {
+                $picIdFilter = (int) $request->query('pic_id');
+                $q->where(function ($qq) use ($picIdFilter) {
+                    $qq->where('requests.pic_id', $picIdFilter)
+                        ->orWhereExists(function ($sub) use ($picIdFilter) {
+                            $sub->from('request_items')
+                                ->whereRaw('request_items.request_id = requests.id')
+                                ->whereNull('request_items.deleted_at')
+                                ->where('request_items.pic_id', $picIdFilter);
+                        });
+                });
+            }
+
+            // Filter lampiran: only=1 (hanya ada lampiran), only=0 (tanpa lampiran).
+            $attachmentOnly = $request->query('has_attachment');
+            if ($attachmentOnly === '1') {
+                $q->where(function ($qq) {
+                    $qq->whereHas('attachments')
+                        ->orWhereHas('items.priceOptions.attachments');
+                });
+            } elseif ($attachmentOnly === '0') {
+                $q->whereDoesntHave('attachments')
+                    ->whereDoesntHave('items.priceOptions.attachments');
+            }
+
+            if ($approval === 'mine' && $isApprover) {
+                $q->whereIn('requests.extraction_status', ['submitted', 'approved']);
+                match ($approvalTier) {
+                    'below_limit' => $q->whereRaw(self::REQUEST_TOTAL_SQL.' < ?', [$approvalThreshold]),
+                    'above_limit' => $q->whereRaw(self::REQUEST_TOTAL_SQL.' >= ?', [$approvalThreshold]),
+                    'none' => $q->whereRaw('1 = 0'),
+                    default => null,
+                };
+            }
+
+            return $q;
+        };
+
+        $applyFilters($query);
+
+        $perPage = $this->perPage($request, 15);
+
+        // Pivot PIC: hitung request per PIC atas seluruh hasil filter.
+        // Setiap request dihitung sekali per PIC yang punya item; item tanpa PIC pakai requests.pic_id.
+        // Request tanpa item sama sekali & tanpa requests.pic_id -> bucket "Tanpa PIC".
+        $pivotBase = $applyFilters(RequestModel::query());
+        $filteredIds = $pivotBase->select('requests.id');
+
+        // Satu baris per (request, PIC): item tanpa PIC memakai requests.pic_id,
+        // request tanpa item tetap muncul satu baris (item_count 0).
+        $picAssignments = DB::table('requests')
+            ->whereIn('requests.id', $filteredIds)
+            ->leftJoin('request_items', function ($j) {
+                $j->on('request_items.request_id', '=', 'requests.id')
+                    ->whereNull('request_items.deleted_at');
+            })
+            ->selectRaw('requests.id as request_id, coalesce(request_items.pic_id, requests.pic_id) as pic_id, count(request_items.id) as item_count')
+            ->groupBy('requests.id', DB::raw('coalesce(request_items.pic_id, requests.pic_id)'));
+
+        $picPivot = DB::table($picAssignments, 'pa')
+            ->leftJoin('users', 'users.id', '=', 'pa.pic_id')
+            ->selectRaw('users.id as pic_id, users.name as pic_name, count(distinct pa.request_id) as request_count, sum(pa.item_count) as item_count')
+            ->groupBy('users.id', 'users.name')
+            ->orderByDesc('request_count')
+            ->get()
+            ->map(fn ($row) => [
+                'id' => (int) ($row->pic_id ?? 0),
+                'name' => $row->pic_name ?? 'Tanpa PIC',
+                'requests' => (int) $row->request_count,
+                'items' => (int) $row->item_count,
+            ])
+            ->values()
+            ->all();
+
+        // Totals untuk footer pivot (distinct requests + item count).
+        $picPivotTotals = [
+            'requests' => $applyFilters(RequestModel::query())->count(),
+            'items' => (int) $applyFilters(RequestModel::query())
+                ->leftJoin('request_items', function ($j) {
+                    $j->on('request_items.request_id', '=', 'requests.id')
+                        ->whereNull('request_items.deleted_at');
+                })
+                ->count('request_items.id'),
+        ];
 
         // Urutkan berdasarkan lampiran terbaru dibuat/diubah.
         $sort = (string) $request->query('sort', '');
@@ -269,6 +337,7 @@ SQL;
         // Tambahkan aksi yang tersedia per baris untuk UI
         // PIC penerima delegasi item (pic_id item berbeda dari PIC request) — satu query per halaman.
         $delegatedPicsByRequest = [];
+        $picBreakdownByRequest = [];
         $pageRequestIds = $paginator->getCollection()->modelKeys();
         if ($pageRequestIds !== []) {
             $delegatedRows = DB::table('request_items')
@@ -286,10 +355,28 @@ SQL;
                     'name' => $row->pic_name,
                 ];
             }
+
+            // Rincian item per PIC (termasuk PIC pemilik request) untuk pivot akurat.
+            $picRows = DB::table('request_items')
+                ->join('requests', 'requests.id', '=', 'request_items.request_id')
+                ->join('users', 'users.id', '=', DB::raw('coalesce(request_items.pic_id, requests.pic_id)'))
+                ->whereIn('request_items.request_id', $pageRequestIds)
+                ->selectRaw('request_items.request_id, users.id as pic_id, users.name as pic_name, count(*) as items')
+                ->groupBy('request_items.request_id', 'users.id', 'users.name')
+                ->orderBy('users.name')
+                ->get();
+            foreach ($picRows as $row) {
+                $picBreakdownByRequest[$row->request_id][] = [
+                    'id' => (int) $row->pic_id,
+                    'name' => $row->pic_name,
+                    'items' => (int) $row->items,
+                ];
+            }
         }
 
-        $paginator->getCollection()->transform(function (RequestModel $req) use ($user, $fallbackLatestByRequest, $delegatedPicsByRequest) {
+        $paginator->getCollection()->transform(function (RequestModel $req) use ($user, $fallbackLatestByRequest, $delegatedPicsByRequest, $picBreakdownByRequest) {
             $req->setAttribute('delegated_pics', $delegatedPicsByRequest[$req->id] ?? []);
+            $req->setAttribute('pic_breakdown', $picBreakdownByRequest[$req->id] ?? []);
             $req->setAttribute('available_actions', $this->statusService::allowedActions($req, $user));
             $req->setAttribute('request_total', $req->calculateTotal());
             // Penanda boolean: 1 = punya lampiran, 0 = tanpa lampiran.
@@ -328,6 +415,8 @@ SQL;
 
         return Inertia::render('Procurement/Requests/Index', [
             'items' => $paginator,
+            'picPivot' => $picPivot,
+            'picPivotTotals' => $picPivotTotals,
             'taxRates' => TaxRate::where('active', true)
                 ->orderBy('rate')->get(['id', 'name', 'rate']),
             'filters' => [
@@ -498,7 +587,15 @@ SQL;
     {
         $q = RequestModel::query();
         if ($owner === 'mine') {
-            $q->where('pic_id', $user->id);
+            $q->where(function ($qq) use ($user) {
+                $qq->where('requests.pic_id', $user->id)
+                    ->orWhereExists(function ($sub) use ($user) {
+                        $sub->from('request_items')
+                            ->whereRaw('request_items.request_id = requests.id')
+                            ->whereNull('request_items.deleted_at')
+                            ->where('request_items.pic_id', $user->id);
+                    });
+            });
         }
 
         $rows = $q->selectRaw('extraction_status, count(*) as total')
@@ -1278,20 +1375,19 @@ SQL;
         ]);
 
         $version = (int) $v['version'];
-        $createItem = (bool) ($v['create_item'] ?? false);
         unset($v['version'], $v['create_item']);
 
-        // Purchasing boleh mengisi nama item baru sendiri (pola sama dengan tambah vendor):
-        // bila create_item=true dan item belum tertaut master, item master dibuat otomatis.
-        if ($createItem && empty($v['item_id']) && trim((string) ($v['name_raw'] ?? '')) !== '') {
-            $master = app(ItemMasterService::class)->resolveOrCreate(
-                (string) $v['name_raw'],
+        // Setiap baris baru wajib tertaut master Item: nama dicocokkan (persis,
+        // alias, atau mirip) atau dibuatkan nomor item baru. Tanpa ini baris
+        // input manual tertinggal tanpa item_id dan hilang dari laporan master.
+        if (empty($v['item_id'])) {
+            $mapped = $this->autoMapToMaster(
+                $v['name_raw'] ?? null,
                 $v['unit_id'] ?? null,
+                $v['spec'] ?? null,
             );
-            $v['item_id'] = $master['item']->id;
-            if (empty($v['unit_id']) && $master['item']->unit_id) {
-                $v['unit_id'] = $master['item']->unit_id;
-            }
+            $v['item_id'] = $mapped['item_id'];
+            $v['unit_id'] = $mapped['unit_id'];
         }
 
         $item = DB::transaction(function () use ($request, $v, $version) {
@@ -1385,11 +1481,23 @@ SQL;
                 ->map(fn ($s) => ord($s) - 64)
                 ->all();
 
+            // Pastikan parent dan salinan split tertaut ke master Item.
+            $itemId = $item->item_id;
+            $unitId = $item->unit_id;
+            if (! $itemId) {
+                $mapped = $this->autoMapToMaster($item->name_raw, $unitId, $item->spec);
+                if ($mapped['item_id']) {
+                    $itemId = $mapped['item_id'];
+                    $unitId = $mapped['unit_id'];
+                    $item->update(['item_id' => $itemId, 'unit_id' => $unitId, 'needs_review' => false]);
+                }
+            }
+
             // Kalau baru assign "A" ke item asli, next = B (2), bukan A (1) lagi
             $next = $justAssignedA ? 2 : ($letters ? max($letters) + 1 : 1);
 
             $copy = $locked->items()->create([
-                'item_id' => $item->item_id,
+                'item_id' => $itemId,
                 'name_raw' => $item->name_raw,
                 'spec' => $item->spec,
                 'unit_id' => $item->unit_id,
@@ -1554,7 +1662,17 @@ SQL;
         }
 
         if ($detachSubItem) {
-            $v['item_id'] = null;
+            // Sub-item berganti nama berarti produk berbeda: lepas dari master lama,
+            // lalu cocokkan/buatkan master untuk nama barunya agar tautan tetap ada.
+            $mapped = $this->autoMapToMaster(
+                (string) $v['name_raw'],
+                $v['unit_id'] ?? $item->unit_id,
+                $v['spec'] ?? $item->spec,
+            );
+            $v['item_id'] = $mapped['item_id'];
+            if ($mapped['item_id']) {
+                $v['needs_review'] = false;
+            }
         }
 
         // Auto-create master item when user types a new item name and requests it
@@ -1564,17 +1682,17 @@ SQL;
             && ($v['name_raw'] ?? '') !== ''
             && ! array_key_exists('item_id', $v)
             && ! $itemIdBefore
-            && (bool) ($v['create_item'] ?? false)
         ) {
-            $masterService = app(ItemMasterService::class);
-            $result = $masterService->resolveOrCreate(
-                $v['name_raw'],
+            $mapped = $this->autoMapToMaster(
+                (string) $v['name_raw'],
                 $v['unit_id'] ?? $item->unit_id,
-                null,
-                $v['spec'] ?? $item->spec
+                $v['spec'] ?? $item->spec,
             );
-            $v['item_id'] = $result['item']->id;
-            $createdMasterItem = $result['item'];
+            if ($mapped['item_id']) {
+                $v['item_id'] = $mapped['item_id'];
+                $v['needs_review'] = false;
+                $createdMasterItem = Item::find($mapped['item_id']);
+            }
         }
 
         $effectiveAvailability = $v['availability'] ?? $item->availability;
@@ -1817,6 +1935,41 @@ SQL;
                 'status' => 'Request pada status ini tidak dapat diubah.',
             ]);
         }
+    }
+
+    /**
+     * Pastikan satu baris item selalu tertaut ke master Item.
+     *
+     * Nama dicocokkan lewat ItemMasterService (persis, alias, atau mirip 95%+);
+     * bila belum ada, master item baru dibuat dengan nomor ITM-###. Dipakai oleh
+     * tambah item, split sub-item, dan edit nama agar tidak ada baris yang
+     * tertinggal tanpa item_id.
+     *
+     * @return array{item_id: int|null, unit_id: int|null}
+     */
+    private function autoMapToMaster(?string $nameRaw, ?int $unitId, ?string $spec = null): array
+    {
+        $name = trim((string) $nameRaw);
+
+        if ($name === '') {
+            return ['item_id' => null, 'unit_id' => $unitId];
+        }
+
+        try {
+            $resolution = app(ItemMasterService::class)->resolveOrCreate($name, $unitId, null, $spec);
+        } catch (\Throwable $e) {
+            // Kegagalan mapping tidak boleh menggagalkan penyimpanan baris item;
+            // baris tetap tersimpan dengan needs_review dan bisa di-map ulang
+            // lewat `php artisan items:map-unmapped`.
+            report($e);
+
+            return ['item_id' => null, 'unit_id' => $unitId];
+        }
+
+        return [
+            'item_id' => $resolution['item']->id,
+            'unit_id' => $unitId ?? $resolution['item']->unit_id,
+        ];
     }
 
     /** Update atomik dengan optimistic lock pada kolom version. */

@@ -1,7 +1,7 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, ref, onUnmounted } from 'vue';
 
 const props = defineProps({
     stats: { type: Object, default: () => ({}) },
@@ -12,8 +12,26 @@ const props = defineProps({
 
 const search = ref('');
 
+const nowWIB = ref('');
+const startWIBClock = () => {
+    const update = () => {
+        nowWIB.value = new Date().toLocaleTimeString('id-ID', {
+            timeZone: 'Asia/Jakarta',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+        });
+    };
+    update();
+    const id = setInterval(update, 1000);
+    onUnmounted(() => clearInterval(id));
+};
+startWIBClock();
+
 const todayLabel = computed(() =>
     new Date().toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
         weekday: 'long',
         day: 'numeric',
         month: 'long',
@@ -61,7 +79,7 @@ const statusChip = (status) => chips[LABELS[status] ? LABELS[status][1] : 'netra
 
 const clock = (value) => {
     if (!value) return '—';
-    return new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.');
+    return new Date(value).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace(':', '.');
 };
 
 const filteredActivities = computed(() => {
@@ -101,6 +119,12 @@ const exportActivities = () => {
                 <h1 class="text-[26px] font-bold tracking-tight text-[#14201C]">Pergerakan hari ini</h1>
                 <span :class="['inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', chips.wait]">Log sistem</span>
                 <span class="text-[13.5px] text-[#55645D]">{{ todayLabel }} · semua PT/CV</span>
+                <span class="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-[#F7FAF9] px-3 py-1.5 text-sm font-mono font-medium text-[#0F5C4D] border border-[#CFD8D5]">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    {{ nowWIB }} WIB
+                </span>
             </div>
 
             <div

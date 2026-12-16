@@ -16,6 +16,14 @@ import VendorAutocomplete from '@/Components/VendorAutocomplete.vue';
 
 const props = defineProps({
     items: Object,
+    picPivot: {
+        type: Array,
+        default: () => [],
+    },
+    picPivotTotals: {
+        type: Object,
+        default: () => ({ requests: 0, items: 0 }),
+    },
     filters: Object,
     statuses: Array,
     pics: {
@@ -852,7 +860,7 @@ const refreshRow = async (requestId) => {
         await loadDetail(requestId);
     }
     router.reload({
-        only: ['items', 'counts'],
+        only: ['items', 'counts', 'picPivot'],
         preserveState: true,
         preserveScroll: true,
     });
@@ -2202,13 +2210,33 @@ const statusViewRows = computed(() => {
     }).filter((group) => group.count > 0 || (props.filters?.status && String(group.key) === String(props.filters.status)));
 });
 const picPivotRows = computed(() => {
+    // Gunakan agregasi server-side (seluruh filter) bila dikirim; fallback ke halaman aktif.
+    if (props.picPivot && props.picPivot.length) {
+        return props.picPivot.map(r => ({
+            name: r.name,
+            requests: r.requests,
+            items: r.items,
+        })).sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name));
+    }
+    // Fallback: halaman aktif (client-side, hanya untuk data lama / kompat).
     const groups = new Map();
     for (const row of (props.items?.data || [])) {
-        const name = row.pic?.name || 'Tanpa PIC';
-        const current = groups.get(name) || { name, requests: 0, items: 0 };
-        current.requests += 1;
-        current.items += Number(row.items_count || 0);
-        groups.set(name, current);
+        const breakdown = row.pic_breakdown || [];
+        if (breakdown.length) {
+            for (const b of breakdown) {
+                const name = b.name || ('PIC #' + b.id);
+                const current = groups.get(name) || { name, requests: 0, items: 0 };
+                current.requests += 1;
+                current.items += Number(b.items || 0);
+                groups.set(name, current);
+            }
+        } else {
+            const name = row.pic?.name || 'Tanpa PIC';
+            const current = groups.get(name) || { name, requests: 0, items: 0 };
+            current.requests += 1;
+            current.items += Number(row.items_count || 0);
+            groups.set(name, current);
+        }
     }
     return [...groups.values()].sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name));
 });
@@ -2803,7 +2831,6 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 </td>
                                                                 <td class="px-3 py-2">
                                                                     <div v-if="req.can?.update" class="flex items-center justify-end gap-3">
-                                                                        <button @click.stop="splitItem(req, it)" :disabled="splittingItemId === it.id" class="text-xs text-[#3457b2] hover:underline disabled:opacity-50" title="Pecah jadi sub-item (16.A, 16.B, ...)">+ Sub</button>
                                                                         <button v-if="it.sub_line" @click.stop="unsplitItem(req, it)" :disabled="unsplittingItemId === it.id" class="text-xs text-orange-600 hover:underline disabled:opacity-50" title="Kembalikan semua sub-item ke nomor tunggal">Reset Sub</button>
                                                                         <button @click.stop="openItemEdit(req, it)" class="text-xs text-[#0F5C4D] hover:underline">Edit</button>
                                                                         <button @click.stop="confirmDeleteItem(req, it)" class="text-xs text-red-600 hover:underline">Hapus</button>
@@ -3340,9 +3367,17 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
             <div v-else-if="viewMode === 'pivot'" class="overflow-x-auto mt-4">
                 <table class="w-full text-sm">
                     <thead><tr class="border-b border-[#e5e4df] bg-[#faf9f5]"><th class="text-left px-3 py-2">PIC</th><th class="text-right px-3 py-2">Jumlah Request</th><th class="text-right px-3 py-2">Jumlah Item</th></tr></thead>
-                    <tbody class="divide-y divide-[#e5e4df]"><tr v-for="row in picPivotRows" :key="row.name"><td class="px-3 py-2">{{ row.name }}</td><td class="px-3 py-2 text-right">{{ row.requests }}</td><td class="px-3 py-2 text-right">{{ row.items }}</td></tr><tr v-if="!picPivotRows.length"><td colspan="3" class="px-3 py-8 text-center text-[#6b6a68]">Tidak ada data pada halaman ini.</td></tr></tbody>
+                    <tbody class="divide-y divide-[#e5e4df]">
+                        <tr v-for="row in picPivotRows" :key="row.name"><td class="px-3 py-2">{{ row.name }}</td><td class="px-3 py-2 text-right">{{ row.requests }}</td><td class="px-3 py-2 text-right">{{ row.items }}</td></tr>
+                        <tr v-if="!picPivotRows.length"><td colspan="3" class="px-3 py-8 text-center text-[#6b6a68]">Tidak ada data.</td></tr>
+                        <tr v-if="picPivotRows.length && picPivotTotals" class="border-t-2 border-[#1f1e1d] font-semibold bg-[#faf9f5]">
+                            <td class="px-3 py-2">Total</td>
+                            <td class="px-3 py-2 text-right">{{ picPivotTotals.requests }}</td>
+                            <td class="px-3 py-2 text-right">{{ picPivotTotals.items }}</td>
+                        </tr>
+                    </tbody>
                 </table>
-                <p class="text-xs text-[#9b9994] mt-2">Ringkasan dihitung dari data halaman aktif.</p>
+                <p class="text-xs text-[#9b9994] mt-2">Ringkasan dihitung dari seluruh hasil filter aktif.</p>
             </div>
 
             <div v-else-if="viewMode === 'graph'" class="space-y-3 mt-4 max-w-3xl">

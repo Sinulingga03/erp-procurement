@@ -393,6 +393,7 @@ class RequestExtractionController extends Controller
             'header.customer_id' => ['required', 'exists:customers,id'],
             'header.company_id' => ['nullable', 'exists:companies,id'],
             'header.vessel_id' => ['nullable', 'exists:vessels,id'],
+            'header.pic_id' => ['nullable', 'exists:users,id'],
             'header.request_date' => ['required', 'date'],
             'header.ordered_by' => ['nullable', 'string', 'max:255'],
             'header.notes' => ['nullable', 'string'],
@@ -488,7 +489,13 @@ class RequestExtractionController extends Controller
             $resolvedNumber = $candidate;
         }
 
-        DB::transaction(function () use ($request, $v, $resolvedNumber, $conflictNote, $httpRequest) {
+        // Delegasi PIC hanya untuk peran yang berwenang (sama dengan guard di halaman review).
+        $canDelegate = $httpRequest->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false;
+        $newPicId = $canDelegate
+            ? (int) ($v['header']['pic_id'] ?? $request->pic_id)
+            : (int) $request->pic_id;
+
+        DB::transaction(function () use ($request, $v, $resolvedNumber, $conflictNote, $httpRequest, $newPicId) {
             // Kunci baris request + cek versi di dalam transaksi (atomik)
             $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
             if ((int) $locked->version !== (int) $v['version']) {
@@ -510,6 +517,7 @@ class RequestExtractionController extends Controller
                 'customer_id' => $v['header']['customer_id'],
                 'company_id' => $v['header']['company_id'] ?? $request->company_id,
                 'vessel_id' => $v['header']['vessel_id'] ?? null,
+                'pic_id' => $newPicId,
                 'request_date' => $v['header']['request_date'],
                 'ordered_by' => $v['header']['ordered_by'] ?? null,
                 'notes' => $v['header']['notes'] ?? null,
@@ -610,7 +618,7 @@ class RequestExtractionController extends Controller
             $request,
             $request,
             ['extraction_status' => 'needs_review'],
-            ['extraction_status' => 'in_pricing', 'number_confirmed_by_source' => 'manual'],
+            ['extraction_status' => 'in_pricing', 'number_confirmed_by_source' => 'manual', 'pic_id' => $newPicId],
             null
         );
 
