@@ -26,8 +26,8 @@ class CustomerPo extends Model
     ];
 
     protected $casts = [
-        'po_date' => 'date',
-        'delivery_due_date' => 'date',
+        'po_date' => 'date:Y-m-d',
+        'delivery_due_date' => 'date:Y-m-d',
         'total_amount' => 'decimal:2',
     ];
 

@@ -21,7 +21,7 @@ class VendorQuotationRevision extends Model
     ];
 
     protected $casts = [
-        'revision_date' => 'date',
+        'revision_date' => 'date:Y-m-d',
         'total_amount' => 'decimal:2',
     ];
 

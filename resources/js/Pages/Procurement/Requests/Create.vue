@@ -4,6 +4,7 @@ import SelectInput from '@/Components/SelectInput.vue';
 import { useForm } from '@inertiajs/vue3';
 import { usePage } from '@inertiajs/vue3';
 import { computed, watch, onMounted } from 'vue';
+import { getTodayWIB } from '@/utils/date';
 
 const props = defineProps({
     customers: { type: Array, default: () => [] },
@@ -14,7 +15,7 @@ const props = defineProps({
 });
 
 const form = useForm({
-    request_date: new Date().toISOString().substring(0, 10),
+    request_date: getTodayWIB(),
     customer_id: '',
     vessel_id: '',
     pic_id: '',

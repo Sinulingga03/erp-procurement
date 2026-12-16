@@ -24,7 +24,7 @@ class GoodsReceipt extends Model
     ];
 
     protected $casts = [
-        'receipt_date' => 'date',
+        'receipt_date' => 'date:Y-m-d',
     ];
 
     public function getActivitylogOptions(): LogOptions

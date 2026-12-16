@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import SelectInput from '@/Components/SelectInput.vue';
 import { useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { getTodayWIB } from '@/utils/date';
 
 const props = defineProps({
     vendorPos: { type: Array, default: () => [] },
@@ -14,8 +15,8 @@ const vendorPosOptions = computed(() => props.vendorPos.map(o => ({ value: o.id,
 
 const form = useForm({
     invoice_number: '',
-    invoice_date: new Date().toISOString().substring(0, 10),
-    received_date: new Date().toISOString().substring(0, 10),
+    invoice_date: getTodayWIB(),
+    received_date: getTodayWIB(),
     vendor_id: '',
     vendor_po_id: '',
     amount: 0,

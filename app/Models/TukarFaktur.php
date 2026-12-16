@@ -30,8 +30,8 @@ class TukarFaktur extends Model
     ];
 
     protected $casts = [
-        'tf_date' => 'date',
-        'due_date' => 'date',
+        'tf_date' => 'date:Y-m-d',
+        'due_date' => 'date:Y-m-d',
         'top_days' => 'integer',
         'total_amount' => 'decimal:2',
     ];

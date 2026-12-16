@@ -27,7 +27,7 @@ class VendorPo extends Model
     ];
 
     protected $casts = [
-        'po_date' => 'date',
+        'po_date' => 'date:Y-m-d',
         'top_days' => 'integer',
         'total_amount' => 'decimal:2',
     ];

@@ -23,7 +23,7 @@ class VendorPr extends Model
     ];
 
     protected $casts = [
-        'pr_date' => 'date',
+        'pr_date' => 'date:Y-m-d',
     ];
 
     public function getActivitylogOptions(): LogOptions

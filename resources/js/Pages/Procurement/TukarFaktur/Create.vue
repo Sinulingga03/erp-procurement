@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import SelectInput from '@/Components/SelectInput.vue';
 import { useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { getTodayWIB } from '@/utils/date';
 
 const props = defineProps({
     companies: { type: Array, default: () => [] },
@@ -18,9 +19,9 @@ const form = useForm({
     company_id: '',
     vendor_id: '',
     vendor_invoice_id: '',
-    tf_date: new Date().toISOString().substring(0, 10),
+    tf_date: getTodayWIB(),
     top_days: 0,
-    due_date: new Date().toISOString().substring(0, 10),
+    due_date: getTodayWIB(),
     total_amount: 0,
     po_sillo: '',
     do_sillo: '',

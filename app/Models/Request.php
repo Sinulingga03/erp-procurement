@@ -50,7 +50,7 @@ class Request extends Model
     }
 
     protected $casts = [
-        'request_date' => 'date',
+        'request_date' => 'date:Y-m-d',
         'extraction_status' => 'string',
         'markup_pct' => 'decimal:2',
         'version' => 'integer',

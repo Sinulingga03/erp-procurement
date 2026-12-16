@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import SelectInput from '@/Components/SelectInput.vue';
 import { useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { getTodayWIB } from '@/utils/date';
 
 const props = defineProps({
     items: { type: Array, default: () => [] },
@@ -13,7 +14,7 @@ const vendorPosOptions = computed(() => props.vendorPos.map(o => ({ value: o.id,
 const itemsOptions = computed(() => props.items.map(o => ({ value: o.id, label: o.code ? `${o.code} - ${o.name}` : (o.name || o.id) })));
 
 const form = useForm({
-    receipt_date: new Date().toISOString().substring(0, 10),
+    receipt_date: getTodayWIB(),
     vendor_po_id: '',
     vendor_delivery_note_number: '',
     notes: '',

@@ -25,7 +25,7 @@ class Quotation extends Model
     ];
 
     protected $casts = [
-        'quotation_date' => 'date',
+        'quotation_date' => 'date:Y-m-d',
     ];
 
     public function getActivitylogOptions(): LogOptions

@@ -3,6 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import SelectInput from '@/Components/SelectInput.vue';
 import { useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { getTodayWIB } from '@/utils/date';
 
 const props = defineProps({
     companies: { type: Array, default: () => [] },
@@ -19,7 +20,7 @@ const customerPosOptions = computed(() => props.customerPos.map(o => ({ value: o
 const itemsOptions = computed(() => props.items.map(o => ({ value: o.id, label: o.code ? `${o.code} - ${o.name}` : (o.name || o.id) })));
 
 const form = useForm({
-    po_date: new Date().toISOString().substring(0, 10),
+    po_date: getTodayWIB(),
     company_id: '',
     vendor_id: '',
     vendor_quotation_id: '',

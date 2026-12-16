@@ -25,8 +25,8 @@ class VendorInvoice extends Model
     ];
 
     protected $casts = [
-        'invoice_date' => 'date',
-        'received_date' => 'date',
+        'invoice_date' => 'date:Y-m-d',
+        'received_date' => 'date:Y-m-d',
         'amount' => 'decimal:2',
     ];
 

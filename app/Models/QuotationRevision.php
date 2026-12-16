@@ -34,7 +34,7 @@ class QuotationRevision extends Model
         ];
 
         protected $casts = [
-            'revision_date' => 'date',
+            'revision_date' => 'date:Y-m-d',
             'changes_summary' => 'array',
             'tax_mode' => 'string',
             'tax_rate_snapshot' => 'decimal:4',

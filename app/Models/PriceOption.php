@@ -34,7 +34,7 @@ class PriceOption extends Model
         'price_includes_tax' => 'boolean',
         'lead_time_days' => 'integer',
         'lead_time_unit' => 'string',
-        'valid_until' => 'date',
+        'valid_until' => 'date:Y-m-d',
         'is_selected' => 'boolean',
     ];
 

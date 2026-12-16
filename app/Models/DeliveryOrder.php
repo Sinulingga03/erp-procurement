@@ -32,7 +32,7 @@ class DeliveryOrder extends Model
     ];
 
     protected $casts = [
-        'do_date' => 'date',
+        'do_date' => 'date:Y-m-d',
         'is_manual_number' => 'boolean',
     ];
 

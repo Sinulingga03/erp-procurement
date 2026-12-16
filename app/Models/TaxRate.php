@@ -17,7 +17,7 @@ class TaxRate extends Model
     protected $casts = [
         'rate' => 'decimal:4',
         'active' => 'boolean',
-        'valid_from' => 'date',
-        'valid_to' => 'date',
+        'valid_from' => 'date:Y-m-d',
+        'valid_to' => 'date:Y-m-d',
     ];
 }
