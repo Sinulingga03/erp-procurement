@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\Quotation;
 use App\Models\Request as RequestModel;
-use Carbon\Carbon;
+use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -42,6 +44,12 @@ class DashboardController extends Controller
             : 0;
 
         $rows = $this->activityRows();
+        
+        // Audit logs hari ini dengan detail lengkap
+        $auditLogs = $this->todayAuditLogs();
+        
+        // Grafik kinerja karyawan hari ini
+        $employeeStats = $this->todayEmployeeStats();
 
         // Due invoices (hanya untuk role it-admin)
         $dueInvoices = $showTukarFaktur
@@ -67,6 +75,8 @@ class DashboardController extends Controller
                 'unsignedDOs' => $unsignedDOsCount,
             ],
             'activities' => $rows,
+            'auditLogs' => $auditLogs,
+            'employeeStats' => $employeeStats,
             'dueInvoices' => $dueInvoices,
             'showTukarFaktur' => $showTukarFaktur,
         ]);
@@ -297,5 +307,69 @@ class DashboardController extends Controller
             'reason' => null,
             'actor_name' => $activity->causer?->name ?? 'Sistem',
         ]);
+    }
+
+    private function todayAuditLogs()
+    {
+        return AuditLog::with(['user', 'request'])
+            ->whereDate('created_at', today())
+            ->latest('created_at')
+            ->limit(50)
+            ->get()
+            ->map(fn ($log) => [
+                'id' => $log->id,
+                'created_at' => $log->created_at,
+                'user_name' => $log->user?->name ?? 'Sistem',
+                'action' => $log->action,
+                'request_number' => $log->request?->request_number ?? '—',
+                'reason' => $log->reason,
+                'old_values' => $log->old_values,
+                'new_values' => $log->new_values,
+            ]);
+    }
+
+    private function todayEmployeeStats()
+    {
+        $today = today();
+
+        // Audit logs per user hari ini
+        $auditByUser = AuditLog::whereDate('created_at', $today)
+            ->select('user_id')
+            ->selectRaw("count(*) as total, sum(case when action like 'status.%' then 1 else 0 end) as status_count")
+            ->groupBy('user_id')
+            ->get()
+            ->keyBy('user_id');
+
+        // Status histories per user hari ini
+        $statusByUser = DB::table('status_histories')
+            ->whereDate('created_at', $today)
+            ->select('changed_by as user_id')
+            ->selectRaw('count(*) as total')
+            ->groupBy('changed_by')
+            ->get()
+            ->keyBy('user_id');
+
+        // Gabungkan dan ambil nama user
+        $allUserIds = collect(array_unique(array_merge(
+            $auditByUser->keys()->toArray(),
+            $statusByUser->keys()->toArray()
+        )));
+
+        $users = User::whereIn('id', $allUserIds)->get()->keyBy('id');
+
+        return $allUserIds->map(function ($uid) use ($auditByUser, $statusByUser, $users) {
+            $audit = $auditByUser->get($uid);
+            $status = $statusByUser->get($uid);
+            $user = $users->get($uid);
+
+            return [
+                'user_id' => $uid,
+                'name' => $user?->name ?? 'User #'.$uid,
+                'audit_count' => (int) ($audit?->total ?? 0),
+                'status_transitions' => (int) ($audit?->status_count ?? 0),
+                'status_histories' => (int) ($status?->total ?? 0),
+                'total_activities' => (int) ($audit?->total ?? 0) + (int) ($status?->total ?? 0),
+            ];
+        })->sortByDesc('total_activities')->values();
     }
 }

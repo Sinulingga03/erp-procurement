@@ -6,11 +6,14 @@ import { computed, ref, onUnmounted } from 'vue';
 const props = defineProps({
     stats: { type: Object, default: () => ({}) },
     activities: { type: Array, default: () => [] },
+    auditLogs: { type: Array, default: () => [] },
+    employeeStats: { type: Array, default: () => [] },
     dueInvoices: { type: Array, default: () => [] },
     showTukarFaktur: { type: Boolean, default: false },
 });
 
 const search = ref('');
+const auditSearch = ref('');
 
 const nowWIB = ref('');
 const startWIBClock = () => {
@@ -82,11 +85,28 @@ const clock = (value) => {
     return new Date(value).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace(':', '.');
 };
 
+const dateTime = (value) => {
+    if (!value) return '—';
+    const d = new Date(value);
+    return d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
+           d.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+};
+
 const filteredActivities = computed(() => {
     const q = search.value.trim().toLowerCase();
     if (!q) return props.activities;
     return props.activities.filter((row) =>
         [row.document_number, row.vessel_name, row.company_code, row.pic_name, row.actor_name, row.reason, statusText(row.status)]
+            .filter(Boolean)
+            .some((cell) => String(cell).toLowerCase().includes(q))
+    );
+});
+
+const filteredAuditLogs = computed(() => {
+    const q = auditSearch.value.trim().toLowerCase();
+    if (!q) return props.auditLogs;
+    return props.auditLogs.filter((log) =>
+        [log.user_name, log.action, log.request_number, log.reason, JSON.stringify(log.old_values), JSON.stringify(log.new_values)]
             .filter(Boolean)
             .some((cell) => String(cell).toLowerCase().includes(q))
     );
@@ -108,6 +128,36 @@ const exportActivities = () => {
     const q = search.value.trim();
     window.location.href = route('dashboard.activities.export', q ? { q } : {});
 };
+
+const actionLabel = (action) => {
+    const map = {
+        'status.transition': 'Ganti Status',
+        'request.pic_changed': 'Ganti PIC',
+        'extraction.confirmed': 'Konfirmasi Ekstraksi',
+        'request.items.pic_assigned': 'Assign PIC Item',
+        'price_option.created': 'Buat Price Option',
+        'request.header.updated': 'Update Header',
+        'price_option.selected': 'Pilih Price Option',
+        'request.item.deleted': 'Hapus Item',
+    };
+    return map[action] ?? action;
+};
+
+const formatJson = (val) => {
+    if (!val) return '—';
+    try {
+        const parsed = typeof val === 'string' ? JSON.parse(val) : val;
+        return JSON.stringify(parsed, null, 2);
+    } catch {
+        return String(val);
+    }
+};
+
+// SVG Bar Chart helpers
+const maxEmployeeTotal = computed(() => Math.max(...props.employeeStats.map(e => e.total_activities), 1));
+const chartHeight = 220;
+const barMaxHeight = chartHeight - 30; // leave space for labels
+const barWidth = 40;
 </script>
 
 <template>
@@ -145,6 +195,42 @@ const exportActivities = () => {
                     </div>
                 </div>
             </div>
+
+            <!-- Employee Performance Chart -->
+            <section v-if="employeeStats.length > 0" class="mt-6 rounded-xl border border-[#DDE4DF] bg-white p-5">
+                <h2 class="mb-4 text-base font-bold text-[#14201C]">Kinerja Karyawan Hari Ini</h2>
+                <div class="flex items-end gap-2 h-[220px] overflow-x-auto pb-4" style="min-width: max(100%, {{ employeeStats.length * 70 }}px)">
+                    <template v-for="emp in employeeStats" :key="emp.user_id">
+                        <div class="flex flex-col items-center gap-1 min-w-[70px]">
+                            <div class="relative w-full h-full flex items-end justify-center" style="height: 220px">
+                                <div
+                                    v-for="layer in [
+                                        { key: 'audit', val: emp.audit_count, color: '#0F5C4D', label: 'Audit' },
+                                        { key: 'status', val: emp.status_transitions, color: '#17406E', label: 'Status' },
+                                        { key: 'histories', val: emp.status_histories, color: '#6B3F05', label: 'Histories' }
+                                    ]"
+                                    :key="layer.key"
+                                    class="absolute bottom-0"
+                                    :style="{
+                                        width: barWidth + 'px',
+                                        height: (layer.val / maxEmployeeTotal * barMaxHeight) + 'px',
+                                        backgroundColor: layer.color,
+                                        borderRadius: '4px 4px 0 0',
+                                    }"
+                                    :title="layer.label + ': ' + layer.val"
+                                ></div>
+                            </div>
+                            <div class="w-[70px] text-center text-[11px] text-[#55645D] truncate" :title="emp.name">{{ emp.name }}</div>
+                            <div class="w-[70px] text-center text-[11px] font-semibold text-[#14201C] tabular-nums">{{ emp.total_activities }}</div>
+                        </div>
+                    </template>
+                </div>
+                <div class="flex items-center gap-4 mt-2 text-[11px] text-[#55645D]">
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#0F5C4D"></span> Audit Logs</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#17406E"></span> Status Transitions</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#6B3F05"></span> Status Histories</span>
+                </div>
+            </section>
 
             <div
                 class="mt-4 grid items-start gap-4"
@@ -205,6 +291,56 @@ const exportActivities = () => {
                                 <tr v-if="filteredActivities.length === 0">
                                     <td colspan="8" class="px-4 py-10 text-center text-[13.5px] text-[#55645D]">
                                         Belum ada aktivitas tercatat.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Audit Logs Detail -->
+                <section class="overflow-hidden rounded-xl border border-[#DDE4DF] bg-white">
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+                        <h2 class="text-base font-bold text-[#14201C]">Activity Log Detail (Hari Ini)</h2>
+                        <input
+                            v-model="auditSearch"
+                            type="search"
+                            placeholder="Cari user / action / request / alasan"
+                            class="w-64 rounded-lg border border-[#BFCBC4] bg-white px-3 py-2 text-[13px] text-[#14201C] placeholder:text-[#8A968F] focus:border-[#0F5C4D] focus:outline-none"
+                        />
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[900px] border-collapse">
+                            <thead>
+                                <tr class="bg-[#F8FAF8] text-left text-xs text-[#55645D]">
+                                    <th class="px-4 py-3 font-semibold">Waktu</th>
+                                    <th class="px-4 py-3 font-semibold">User</th>
+                                    <th class="px-4 py-3 font-semibold">Aksi</th>
+                                    <th class="px-4 py-3 font-semibold">Request</th>
+                                    <th class="px-4 py-3 font-semibold">Alasan</th>
+                                    <th class="px-4 py-3 font-semibold">Old Values</th>
+                                    <th class="px-4 py-3 font-semibold">New Values</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr
+                                    v-for="log in filteredAuditLogs"
+                                    :key="log.id"
+                                    class="border-t border-[#E8EDE9] text-[12.5px] text-[#14201C]"
+                                >
+                                    <td class="px-4 py-3 tabular-nums whitespace-nowrap">{{ dateTime(log.created_at) }}</td>
+                                    <td class="px-4 py-3 font-medium">{{ log.user_name }}</td>
+                                    <td class="px-4 py-3">
+                                        <span class="inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium bg-[#E8F0E9] text-[#0F5C4D]">{{ actionLabel(log.action) }}</span>
+                                    </td>
+                                    <td class="px-4 py-3 tabular-nums">{{ log.request_number }}</td>
+                                    <td class="px-4 py-3 text-[#55645D]">{{ log.reason ?? '—' }}</td>
+                                    <td class="px-4 py-3 font-mono text-[11px] text-[#55645D] max-w-xs overflow-hidden">{{ formatJson(log.old_values) }}</td>
+                                    <td class="px-4 py-3 font-mono text-[11px] text-[#55645D] max-w-xs overflow-hidden">{{ formatJson(log.new_values) }}</td>
+                                </tr>
+                                <tr v-if="filteredAuditLogs.length === 0">
+                                    <td colspan="7" class="px-4 py-10 text-center text-[13.5px] text-[#55645D]">
+                                        Belum ada audit log hari ini.
                                     </td>
                                 </tr>
                             </tbody>
