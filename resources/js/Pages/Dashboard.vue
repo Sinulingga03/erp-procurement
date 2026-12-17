@@ -153,7 +153,27 @@ const formatJson = (val) => {
     }
 };
 
-// SVG Bar Chart helpers
+const computeStacks = () => {
+    return props.employeeStats.map(emp => {
+        const segments = [
+            { key: 'audit', val: emp.audit_count, color: '#0F5C4D', label: 'Audit' },
+            { key: 'status', val: emp.status_transitions, color: '#17406E', label: 'Status' },
+            { key: 'histories', val: emp.status_histories, color: '#6B3F05', label: 'Histories' },
+        ];
+        let bottom = 0;
+        return {
+            name: emp.name,
+            total: emp.total_activities,
+            segments: segments.map(s => {
+                const height = s.val / maxEmployeeTotal.value * barMaxHeight;
+                const res = { ...s, height, bottom };
+                bottom += height;
+                return res;
+            }),
+        };
+    });
+};
+
 const maxEmployeeTotal = computed(() => Math.max(...props.employeeStats.map(e => e.total_activities), 1));
 const chartHeight = 220;
 const barMaxHeight = chartHeight - 30; // leave space for labels
@@ -200,28 +220,25 @@ const barWidth = 40;
             <section v-if="employeeStats.length > 0" class="mt-6 rounded-xl border border-[#DDE4DF] bg-white p-5">
                 <h2 class="mb-4 text-base font-bold text-[#14201C]">Kinerja Karyawan Hari Ini</h2>
                 <div class="flex items-end gap-2 h-[220px] overflow-x-auto pb-4" style="min-width: max(100%, {{ employeeStats.length * 70 }}px)">
-                    <template v-for="emp in employeeStats" :key="emp.user_id">
+                    <template v-for="emp in computeStacks()" :key="emp.name">
                         <div class="flex flex-col items-center gap-1 min-w-[70px]">
                             <div class="relative w-full h-full flex items-end justify-center" style="height: 220px">
                                 <div
-                                    v-for="layer in [
-                                        { key: 'audit', val: emp.audit_count, color: '#0F5C4D', label: 'Audit' },
-                                        { key: 'status', val: emp.status_transitions, color: '#17406E', label: 'Status' },
-                                        { key: 'histories', val: emp.status_histories, color: '#6B3F05', label: 'Histories' }
-                                    ]"
-                                    :key="layer.key"
+                                    v-for="seg in emp.segments"
+                                    :key="seg.key"
                                     class="absolute bottom-0"
                                     :style="{
                                         width: barWidth + 'px',
-                                        height: (layer.val / maxEmployeeTotal * barMaxHeight) + 'px',
-                                        backgroundColor: layer.color,
+                                        height: seg.height + 'px',
+                                        bottom: seg.bottom + 'px',
+                                        backgroundColor: seg.color,
                                         borderRadius: '4px 4px 0 0',
                                     }"
-                                    :title="layer.label + ': ' + layer.val"
+                                    :title="seg.label + ': ' + seg.val"
                                 ></div>
                             </div>
                             <div class="w-[70px] text-center text-[11px] text-[#55645D] truncate" :title="emp.name">{{ emp.name }}</div>
-                            <div class="w-[70px] text-center text-[11px] font-semibold text-[#14201C] tabular-nums">{{ emp.total_activities }}</div>
+                            <div class="w-[70px] text-center text-[11px] font-semibold text-[#14201C] tabular-nums">{{ emp.total }}</div>
                         </div>
                     </template>
                 </div>
