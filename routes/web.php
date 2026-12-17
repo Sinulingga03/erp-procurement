@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\SilloController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LogsController;
 use App\Http\Controllers\InertiaPageBootController;
 use App\Http\Controllers\MasterData\CompanyController;
 use App\Http\Controllers\MasterData\UnitController;
@@ -61,6 +62,9 @@ Route::get('/dashboard/activities/export', [DashboardController::class, 'exportA
 Route::middleware('auth')->group(function () {
     // Role internal yang boleh melihat modul dokumen/print (bukan user tanpa role).
     $staff = StaffRoles::middleware();
+
+    Route::get('/logs', [LogsController::class, 'index'])->middleware($staff)->name('logs.index');
+    Route::get('/logs/export', [LogsController::class, 'export'])->middleware($staff)->name('logs.export');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');

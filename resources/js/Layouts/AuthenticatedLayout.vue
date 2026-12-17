@@ -17,6 +17,7 @@ const expandedGroups = ref({
 
 const navigation = [
     { name: 'Dashboard', route: 'dashboard' },
+    { name: 'Activity Logs', route: 'logs.index' },
     {
         name: 'Master Data',
         key: 'master-data',

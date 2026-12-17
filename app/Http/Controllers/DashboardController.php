@@ -23,10 +23,13 @@ class DashboardController extends Controller
     public function __invoke()
     {
         $user = request()->user();
-        $today = now()->toDateString();
+        $dateRange = request()->input('range', 'today'); // today, yesterday, 7days, 30days
+        [$startDate, $endDate] = $this->parseDateRange($dateRange);
+        
         $showTukarFaktur = $user?->hasRole('it-admin') ?? false;
 
         // Stats
+        $today = now()->toDateString();
         $requestsQuery = DB::table('requests')->whereNull('deleted_at');
         $activeRequests = (clone $requestsQuery)->whereNotIn('status', ['completed', 'complete', 'cancelled'])->count();
         $pendingReceipts = $showTukarFaktur
@@ -43,13 +46,13 @@ class DashboardController extends Controller
                 ->whereNull('signed_do_path')->whereNotIn('status', ['cancelled'])->count()
             : 0;
 
-        $rows = $this->activityRows();
+        $rows = $this->activityRows($startDate, $endDate);
         
-        // Audit logs hari ini dengan detail lengkap
-        $auditLogs = $this->todayAuditLogs();
+        // Audit logs dengan date range
+        $auditLogs = $this->auditLogsByDateRange($startDate, $endDate);
         
-        // Grafik kinerja karyawan hari ini
-        $employeeStats = $this->todayEmployeeStats();
+        // Grafik kinerja karyawan dengan date range
+        $employeeStats = $this->employeeStatsByDateRange($startDate, $endDate);
 
         // Due invoices (hanya untuk role it-admin)
         $dueInvoices = $showTukarFaktur
@@ -79,12 +82,15 @@ class DashboardController extends Controller
             'employeeStats' => $employeeStats,
             'dueInvoices' => $dueInvoices,
             'showTukarFaktur' => $showTukarFaktur,
+            'dateRange' => $dateRange,
         ]);
     }
 
     public function exportActivities()
     {
-        $rows = $this->activityRows();
+        $range = request()->input('range', 'today');
+        [$startDate, $endDate] = $this->parseDateRange($range);
+        $rows = $this->activityRows($startDate, $endDate);
 
         $q = request()->input('q');
         if ($q) {
@@ -182,52 +188,16 @@ class DashboardController extends Controller
         ]);
     }
 
-    private function activityRows()
+    private function activityRows($startDate, $endDate)
     {
-        return $this->requestStatusRows()
-            ->concat($this->quotationActivityRows())
+        return $this->requestStatusRows($startDate, $endDate)
+            ->concat($this->quotationActivityRows($startDate, $endDate))
             ->sortByDesc('created_at')
             ->take(30)
             ->values();
     }
 
-    private function statusLabel(string $key): string
-    {
-        $labels = [
-            'draft' => 'Draft',
-            'extracting' => 'Ekstraksi PDF',
-            'needs_review' => 'Perlu Review',
-            'in_pricing' => 'Input Harga',
-            'submitted' => 'Diajukan',
-            'returned' => 'Dikembalikan (Revisi)',
-            'unapprove' => 'Tolak Setuju (Kembali ke Input Harga)',
-            'approved' => 'Disetujui',
-            'sent' => 'Dikirim',
-            'revision' => 'Revisi',
-            'rejected' => 'Ditolak',
-            'in_quotation' => 'Proses Quotation',
-            'po_received' => 'PO Diterima',
-            'complete' => 'Selesai',
-            'completed' => 'Selesai',
-            'cancelled' => 'Dibatalkan',
-            'scheduled_payment' => 'Terjadwal Bayar',
-            'paid' => 'Lunas',
-            'printed' => 'Dicetak',
-            'in_progress' => 'Diproses',
-            'delivered' => 'Terkirim',
-            'created' => 'Dibuat',
-            'updated' => 'Diperbarui',
-            'deleted' => 'Dihapus',
-        ];
-
-        return $labels[$key] ?? $key;
-    }
-
-    /**
-     * Perubahan status request dibaca dari status_histories agar alasan
-     * penolakan dan aktor yang mengembalikan selalu ikut tampil.
-     */
-    private function requestStatusRows()
+    private function requestStatusRows($startDate, $endDate)
     {
         return DB::table('status_histories')
             ->join('requests', 'status_histories.model_id', '=', 'requests.id')
@@ -237,6 +207,7 @@ class DashboardController extends Controller
             ->leftJoin('customers', 'requests.customer_id', '=', 'customers.id')
             ->where('status_histories.model_type', RequestModel::class)
             ->whereNull('requests.deleted_at')
+            ->whereBetween('status_histories.created_at', [$startDate, $endDate])
             ->orderByDesc('status_histories.id')
             ->limit(30)
             ->get([
@@ -264,25 +235,12 @@ class DashboardController extends Controller
             ]);
     }
 
-    /**
-     * Status kunci untuk chip dashboard:
-     *  - submitted → returned    : approval ditolak, request dikembalikan untuk revisi
-     *  - approved  → in_pricing  : persetujuan dibatalkan, kembali ke input harga
-     */
-    private function displayStatus(?string $from, ?string $to): string
-    {
-        if ($to === 'in_pricing' && $from === 'approved') {
-            return 'unapprove';
-        }
-
-        return (string) ($to ?: 'activity');
-    }
-
-    private function quotationActivityRows()
+    private function quotationActivityRows($startDate, $endDate)
     {
         $activities = Activity::query()
             ->with('causer')
             ->where('subject_type', Quotation::class)
+            ->whereBetween('created_at', [$startDate, $endDate])
             ->latest('created_at')
             ->limit(15)
             ->get();
@@ -309,10 +267,21 @@ class DashboardController extends Controller
         ]);
     }
 
-    private function todayAuditLogs()
+    private function parseDateRange(string $range): array
+    {
+        $today = today()->startOfDay();
+        return match ($range) {
+            'yesterday' => [$today->copy()->subDay()->toDateTimeString(), $today->copy()->subDay()->endOfDay()->toDateTimeString()],
+            '7days' => [$today->copy()->subDays(6)->toDateTimeString(), $today->endOfDay()->toDateTimeString()],
+            '30days' => [$today->copy()->subDays(29)->toDateTimeString(), $today->endOfDay()->toDateTimeString()],
+            default => [$today->toDateTimeString(), $today->endOfDay()->toDateTimeString()], // today
+        };
+    }
+
+    private function auditLogsByDateRange(string $startDate, string $endDate)
     {
         return AuditLog::with(['user', 'request'])
-            ->whereDate('created_at', today())
+            ->whereBetween('created_at', [$startDate, $endDate])
             ->latest('created_at')
             ->limit(50)
             ->get()
@@ -328,28 +297,25 @@ class DashboardController extends Controller
             ]);
     }
 
-    private function todayEmployeeStats()
+    private function employeeStatsByDateRange(string $startDate, string $endDate)
     {
-        $today = today();
-
-        // Audit logs per user hari ini
-        $auditByUser = AuditLog::whereDate('created_at', $today)
+        // Audit logs per user
+        $auditByUser = AuditLog::whereBetween('created_at', [$startDate, $endDate])
             ->select('user_id')
             ->selectRaw("count(*) as total, sum(case when action like 'status.%' then 1 else 0 end) as status_count")
             ->groupBy('user_id')
             ->get()
             ->keyBy('user_id');
 
-        // Status histories per user hari ini
+        // Status histories per user
         $statusByUser = DB::table('status_histories')
-            ->whereDate('created_at', $today)
+            ->whereBetween('created_at', [$startDate, $endDate])
             ->select('changed_by as user_id')
             ->selectRaw('count(*) as total')
             ->groupBy('changed_by')
             ->get()
             ->keyBy('user_id');
 
-        // Gabungkan dan ambil nama user
         $allUserIds = collect(array_unique(array_merge(
             $auditByUser->keys()->toArray(),
             $statusByUser->keys()->toArray()
@@ -371,5 +337,30 @@ class DashboardController extends Controller
                 'total_activities' => (int) ($audit?->total ?? 0) + (int) ($status?->total ?? 0),
             ];
         })->sortByDesc('total_activities')->values();
+    }
+
+    private function displayStatus(?string $from, ?string $to): string
+    {
+        if ($to === 'in_pricing' && $from === 'approved') {
+            return 'unapprove';
+        }
+
+        return (string) ($to ?: 'activity');
+    }
+
+    private function statusLabel(string $key): string
+    {
+        $labels = [
+            'draft' => 'Draft', 'extracting' => 'Ekstraksi PDF', 'needs_review' => 'Perlu Review',
+            'in_pricing' => 'Input Harga', 'submitted' => 'Diajukan', 'returned' => 'Dikembalikan (Revisi)',
+            'unapprove' => 'Tolak Setuju (Kembali ke Input Harga)', 'approved' => 'Disetujui', 'sent' => 'Dikirim',
+            'revision' => 'Revisi', 'rejected' => 'Ditolak', 'in_quotation' => 'Proses Quotation',
+            'po_received' => 'PO Diterima', 'complete' => 'Selesai', 'completed' => 'Selesai',
+            'cancelled' => 'Dibatalkan', 'scheduled_payment' => 'Terjadwal Bayar', 'paid' => 'Lunas',
+            'printed' => 'Dicetak', 'in_progress' => 'Diproses', 'delivered' => 'Terkirim',
+            'created' => 'Dibuat', 'updated' => 'Diperbarui', 'deleted' => 'Dihapus',
+        ];
+
+        return $labels[$key] ?? $key;
     }
 }
