@@ -192,6 +192,7 @@ class PrintController extends Controller
             'company',
             'pic',
             'currentRevision.items.item.unit',
+            'currentRevision.items.priceOption',
         ])->findOrFail($request->route('quotation'));
 
         return Inertia::render('Print/Quotation', [
@@ -414,7 +415,8 @@ class PrintController extends Controller
                 'remark' => $remarkText,
                 'category' => $item->item?->category ?? 'Lainnya',
                 'options' => $options->map(function ($opt) use ($item, $markupRate, $req) {
-                    $gross = (float) ($opt->cost_price ?? 0) * $markupRate;
+                    $baseCost = (float) ($opt->cost_price ?? 0);
+                    $gross = $baseCost * $markupRate;
                     $discountPct = (float) ($opt->discount_pct ?? 0);
                     $discountAmount = $gross * ($discountPct / 100);
                     $gross -= $discountAmount;
@@ -435,6 +437,7 @@ class PrintController extends Controller
                         'label' => $opt->label ?? '',
                         'brand' => $opt->brand ?? '-',
                         'availability' => $opt->availability ?? '-',
+                        'base_cost' => round($baseCost, 2),
                         'cost_price' => round($gross, 2),
                         'discount_pct' => $discountPct,
                         'discount' => round($discountAmount, 2),

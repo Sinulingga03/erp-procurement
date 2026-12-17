@@ -300,15 +300,16 @@
                 <table class="cmp">
                     <thead>
                         <tr>
-                            <th style="width: 18%;">Vendor</th>
-                            <th style="width: 10%;">Merek</th>
-                            <th style="width: 11%;">Status</th>
-                            <th class="center" style="width: 11%;">Harga Satuan</th>
-                            <th class="center" style="width: 6%;">Diskon</th>
-                            <th class="center" style="width: 6%;">Pajak</th>
-                            <th class="center" style="width: 12%;">Total (Qty)</th>
-                            <th class="center" style="width: 8%;">Variance</th>
-                            <th>Catatan</th>
+                            <th style="width: 15%;">Vendor</th>
+                            <th style="width: 8%;">Merek</th>
+                            <th style="width: 9%;">Status</th>
+                            <th class="center" style="width: 10%;">Harga Pokok</th>
+                            <th class="center" style="width: 10%;">Harga Satuan</th>
+                            <th class="center" style="width: 5%;">Diskon</th>
+                            <th class="center" style="width: 5%;">Pajak</th>
+                            <th class="center" style="width: 11%;">Total (Qty)</th>
+                            <th class="center" style="width: 7%;">Variance</th>
+                            <th style="width: 20%;">Catatan</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -332,6 +333,7 @@
                                     @endphp
                                     {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
                                 </td>
+                                <td class="center">{{ number_format((float) ($opt['base_cost'] ?? 0), 0, ',', '.') }}</td>
                                 <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
                                 <td class="center">
                                     @if((float) ($opt['discount_pct'] ?? 0) > 0)
@@ -392,7 +394,7 @@
     <table class="cmp">
         <tbody>
             <tr class="subtotal-row">
-                <td colspan="6">Subtotal {{ $category }} ({{ count($catItems) }} items)</td>
+                <td colspan="7">Subtotal {{ $category }} ({{ count($catItems) }} items)</td>
                 <td class="center" style="font-size: 9px;">{{ number_format($sectionTotal, 0, ',', '.') }}</td>
                 <td colspan="2"></td>
             </tr>
@@ -410,7 +412,7 @@
 <table class="cmp" style="margin-top: 10px;">
     <tbody>
         <tr class="grand-row">
-            <td colspan="6">GRAND TOTAL ({{ $summary['total_items'] }} items)</td>
+            <td colspan="7">GRAND TOTAL ({{ $summary['total_items'] }} items)</td>
             <td class="center" style="font-size: 12px;">{{ number_format($summary['total_value'], 0, ',', '.') }}</td>
             <td colspan="2"></td>
         </tr>

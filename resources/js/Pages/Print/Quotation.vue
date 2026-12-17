@@ -17,6 +17,7 @@ const items = (currentRev?.items || []).map((qi, i) => ({
     description: qi.item?.name || qi.item?.code || '-',
     unit: qi.item?.unit?.code || '-',
     qty: qi.quantity ?? 0,
+    costPrice: qi.price_option?.cost_price ?? 0,
     price: qi.unit_price ?? 0,
     total: qi.total_price ?? 0,
     remark: (qi.remark || '').toString().trim(),

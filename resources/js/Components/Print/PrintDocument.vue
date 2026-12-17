@@ -17,7 +17,7 @@ const props = defineProps({
     metaLeft: { type: Array, default: () => [] }, // [{ label, value, bold? }]
     metaRight: { type: Array, default: () => [] },
     // Items table
-    items: { type: Array, default: () => [] }, // [{ no, description, unit, qty, price, total, remark? }]
+    items: { type: Array, default: () => [] }, // [{ no, description, unit, qty, costPrice, price, total, remark? }]
     // Optional remark column; only rendered when label is provided (remarks with print_on_quotation = 1)
     remarkLabel: { type: String, default: '' },
     // Force every text in the sheet to pure black (no green/gray accents)
@@ -185,13 +185,14 @@ onMounted(() => {
                 <table class="w-full border-collapse border border-gray-300 text-sm" style="table-layout: fixed;">
                     <thead class="bg-green-700 text-white">
                         <tr>
-                            <th class="border border-gray-300 px-3 py-2 text-center whitespace-nowrap" :style="{ width: remarkLabel ? '5%' : '6%' }">No</th>
-                            <th class="border border-gray-300 px-3 py-2" :style="{ width: remarkLabel ? '27%' : '38%' }">Uraian / Deskripsi</th>
-                            <th v-if="remarkLabel" class="border border-gray-300 px-3 py-2" style="width: 20%">{{ remarkLabel }}</th>
-                            <th class="border border-gray-300 px-3 py-2 text-center whitespace-nowrap" :style="{ width: remarkLabel ? '9%' : '10%' }">Satuan</th>
-                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '7%' : '9%' }">Qty</th>
-                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '15%' : '18%' }">Harga Satuan</th>
-                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '17%' : '19%' }">Jumlah</th>
+                            <th class="border border-gray-300 px-3 py-2 text-center whitespace-nowrap" :style="{ width: remarkLabel ? '4%' : '5%' }">No</th>
+                            <th class="border border-gray-300 px-3 py-2" :style="{ width: remarkLabel ? '23%' : '32%' }">Uraian / Deskripsi</th>
+                            <th v-if="remarkLabel" class="border border-gray-300 px-3 py-2" style="width: 18%">{{ remarkLabel }}</th>
+                            <th class="border border-gray-300 px-3 py-2 text-center whitespace-nowrap" :style="{ width: remarkLabel ? '8%' : '9%' }">Satuan</th>
+                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '7%' : '8%' }">Qty</th>
+                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '11%' : '12%' }">Harga Pokok</th>
+                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '11%' : '12%' }">Harga Jual</th>
+                            <th class="border border-gray-300 px-3 py-2 text-right" :style="{ width: remarkLabel ? '13%' : '14%' }">Jumlah</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -201,21 +202,22 @@ onMounted(() => {
                             <td v-if="remarkLabel" class="border border-gray-300 px-3 py-2 break-words">{{ item.remark || '-' }}</td>
                             <td class="border border-gray-300 px-3 py-2 text-center">{{ item.unit }}</td>
                             <td class="border border-gray-300 px-3 py-2 text-right">{{ item.qty }}</td>
+                            <td class="border border-gray-300 px-3 py-2 text-right">{{ formatCurrency(item.costPrice) }}</td>
                             <td class="border border-gray-300 px-3 py-2 text-right">{{ formatCurrency(item.price) }}</td>
                             <td class="border border-gray-300 px-3 py-2 text-right font-medium">{{ formatCurrency(item.total) }}</td>
                         </tr>
                     </tbody>
                     <tfoot class="bg-gray-50">
                         <tr>
-                            <td class="border border-gray-300 px-3 py-2 text-right font-bold" :colspan="remarkLabel ? 6 : 5">Subtotal</td>
+                            <td class="border border-gray-300 px-3 py-2 text-right font-bold" :colspan="remarkLabel ? 7 : 6">Subtotal</td>
                             <td class="border border-gray-300 px-3 py-2 text-right font-bold">{{ formatCurrency(totals.subtotal || totals.total) }}</td>
                         </tr>
                         <tr v-if="totals.taxRate && totals.taxAmount">
-                            <td class="border border-gray-300 px-3 py-2 text-right font-bold" :colspan="remarkLabel ? 6 : 5">PPN ({{ totals.taxRate }}%)</td>
+                            <td class="border border-gray-300 px-3 py-2 text-right font-bold" :colspan="remarkLabel ? 7 : 6">PPN ({{ totals.taxRate }}%)</td>
                             <td class="border border-gray-300 px-3 py-2 text-right font-bold">{{ formatCurrency(totals.taxAmount) }}</td>
                         </tr>
                         <tr>
-                            <td class="border border-r-0 bg-slate-100 font-bold text-right py-2 px-3" :colspan="remarkLabel ? 6 : 5">TOTAL {{ totals.taxAmount ? 'AKUMULASI TAGIHAN (RP)' : '' }}</td>
+                            <td class="border border-r-0 bg-slate-100 font-bold text-right py-2 px-3" :colspan="remarkLabel ? 7 : 6">TOTAL {{ totals.taxAmount ? 'AKUMULASI TAGIHAN (RP)' : '' }}</td>
                             <td class="border border-l-0 bg-slate-100 font-bold text-right py-2 px-3 text-green-800">{{ formatCurrency(totals.total) }}</td>
                         </tr>
                     </tfoot>
