@@ -265,6 +265,24 @@ SQL;
             ->values()
             ->all();
 
+        // Status breakdown per PIC: hitung request per (PIC, extraction_status).
+        // Request tanpa item (item_count=0) tetap dihitung via requests.pic_id.
+        $statusBreakdown = DB::table($picAssignments, 'pa')
+            ->join('requests', 'requests.id', '=', 'pa.request_id')
+            ->selectRaw('coalesce(pa.pic_id, requests.pic_id) as pic_id, requests.extraction_status as status, count(distinct pa.request_id) as request_count')
+            ->groupBy(DB::raw('coalesce(pa.pic_id, requests.pic_id)'), 'requests.extraction_status')
+            ->get()
+            ->groupBy('pic_id')
+            ->map(fn ($rows) => $rows->mapWithKeys(fn ($r) => [$r->status => (int) $r->request_count])->all())
+            ->all();
+
+        // Merge status breakdown into picPivot
+        foreach ($picPivot as &$p) {
+            $pid = $p['id'] === 0 ? null : $p['id'];
+            $p['statuses'] = $statusBreakdown[$pid] ?? [];
+        }
+        unset($p);
+
         // Totals untuk footer pivot (distinct requests + item count).
         $picPivotTotals = [
             'requests' => $applyFilters(RequestModel::query())->count(),
@@ -1845,7 +1863,7 @@ SQL;
     public function transition(Request $httpRequest, RequestModel $request)
     {
         $v = $httpRequest->validate([
-            'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove',
+            'action' => 'required|in:price,submit,approve,return,send,complete,cancel,unapprove,uncancel',
             'reason' => 'nullable|string|max:500',
             'version' => 'nullable|integer',
         ]);

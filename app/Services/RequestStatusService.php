@@ -80,9 +80,16 @@ class RequestStatusService
             'pic_owner_only' => true,
             'require_reason' => true,
         ],
+        'uncancel' => [
+            'label' => 'Kembalikan dari Dibatalkan',
+            'from' => ['cancelled'],
+            'to' => 'returned',
+            'roles' => ['super-admin', 'admin-procurement', 'manajemen-purchasing', 'it-admin'],
+            'require_reason' => true,
+        ],
     ];
 
-    public const TERMINAL_STATUSES = ['complete', 'cancelled'];
+    public const TERMINAL_STATUSES = ['complete'];
 
     /** Matriks status-ke-status, diturunkan dari MATRIX. */
     public const ALLOWED_TRANSITIONS = [
@@ -93,8 +100,8 @@ class RequestStatusService
         'returned' => ['in_pricing', 'cancelled'],
         'approved' => ['sent', 'in_pricing', 'cancelled'],
         'sent' => ['complete', 'cancelled'],
+        'cancelled' => ['returned'],
         'complete' => [],
-        'cancelled' => [],
     ];
 
     public function __construct(private readonly AuditLogger $audit) {}

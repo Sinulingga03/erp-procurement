@@ -34,13 +34,29 @@ class RequestPolicy
 
     public function update(User $user, Request $request): bool
     {
-        // Pemilik request (PIC) dapat mengubah miliknya; admin dapat mengubah semua.
-        // Manajemen purchasing hanya boleh mengubah request yang menjadi PIC-nya.
-        if ($user->hasAnyRole(['super-admin', 'admin-procurement', 'it-admin'])) {
+        // admin-procurement: read-only, tidak boleh edit request.
+        if ($user->hasRole('admin-procurement')) {
+            return false;
+        }
+
+        // Super-admin dan it-admin: full access.
+        if ($user->hasAnyRole(['super-admin', 'it-admin'])) {
             return true;
         }
 
-        return $request->pic_id === $user->id;
+        // Manajemen purchasing hanya boleh mengubah request yang menjadi PIC-nya.
+        if ($user->hasRole('manajemen-purchasing')) {
+            return $request->pic_id === $user->id;
+        }
+
+        // PIC purchasing (dan role lain): boleh edit jika user adalah PIC request
+        // ATAU PIC pada salah satu item (delegasi baris).
+        if ($request->pic_id === $user->id) {
+            return true;
+        }
+
+        // Cek delegasi PIC pada item
+        return $request->items()->where('pic_id', $user->id)->exists();
     }
 
     /**
@@ -69,6 +85,18 @@ class RequestPolicy
 
     public function transition(User $user, Request $request, string $action): bool
     {
+        // admin-procurement: boleh price (confirm ekstraksi), return (tolak harga), unapprove (tolak setuju), uncancel (kembalikan dari dibatalkan).
+        if ($user->hasRole('admin-procurement')) {
+            return in_array($action, ['price', 'return', 'unapprove', 'uncancel'], true);
+        }
+
+        // it-admin, super-admin, manajemen-purchasing: boleh uncancel
+        if ($user->hasAnyRole(['it-admin', 'super-admin', 'manajemen-purchasing'])) {
+            if ($action === 'uncancel') {
+                return true;
+            }
+        }
+
         return RequestStatusService::canPerform($request, $user, $action);
     }
 }

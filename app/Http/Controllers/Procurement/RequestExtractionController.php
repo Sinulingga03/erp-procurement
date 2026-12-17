@@ -113,10 +113,10 @@ class RequestExtractionController extends Controller
             'units' => Unit::orderBy('name')->get(['id', 'name']),
             'customers' => Customer::orderBy('name')->get(['id', 'name']),
             'vessels' => Vessel::orderBy('name')->get(['id', 'name', 'code', 'customer_id']),
-            'canDelegate' => request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false,
-            'picOptions' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? User::orderBy('name')->get(['id', 'name']) : [],
-            'requestNumberOwners' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? RequestModel::whereNotNull('request_number')->with('pic:id,name')->get(['id', 'customer_id', 'request_number', 'pic_id']) : [],
-            'extractedDuplicateOwner' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing']) ?? false) ? $extractedDuplicateOwner : null,
+            'canDelegate' => request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing', 'admin-procurement']) ?? false,
+            'picOptions' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing', 'admin-procurement']) ?? false) ? User::orderBy('name')->get(['id', 'name']) : [],
+            'requestNumberOwners' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing', 'admin-procurement']) ?? false) ? RequestModel::whereNotNull('request_number')->with('pic:id,name')->get(['id', 'customer_id', 'request_number', 'pic_id']) : [],
+            'extractedDuplicateOwner' => (request()->user()?->hasAnyRole(['super-admin', 'manajemen-purchasing', 'admin-procurement']) ?? false) ? $extractedDuplicateOwner : null,
             'currentPicId' => $request->pic_id,
             'requestCustomerId' => $request->customer_id,
             'requestNumber' => $request->request_number,
@@ -385,7 +385,11 @@ class RequestExtractionController extends Controller
     /** Konfirmasi review → simpan item, ubah status ke in_pricing lewat service transisi */
     public function confirm(Request $httpRequest, RequestModel $request)
     {
-        $this->authorize('update', $request);
+        // Izinkan admin-procurement mendelegasikan PIC saat konfirmasi ekstraksi
+        // (changeOwner policy sudah allow admin-procurement), selain itu perlu update.
+        if (! $httpRequest->user()->can('update', $request) && ! $httpRequest->user()->can('changeOwner', $request)) {
+            abort(403);
+        }
 
         // Versi client wajib untuk pengecekan optimistic lock
         $v = $httpRequest->validate([

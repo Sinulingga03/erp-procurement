@@ -199,7 +199,8 @@ const submitReview = () => {
 };
 
 const needsNumberConfirmation = computed(() => Boolean(props.request.number_needs_confirmation));
-const canEdit = computed(() => props.can?.update !== false);
+const canEditItems = computed(() => props.can?.update !== false);
+const canConfirm = computed(() => canEditItems.value || props.canDelegate);
 const missingRequirements = computed(() => {
     const missing = [];
     if (reviewItems.value.length === 0) missing.push('tambah minimal satu item');
@@ -233,13 +234,13 @@ const errors = computed(() => page.props.errors || {});
                 </div>
                 <div class="flex items-center gap-2">
                     <a :href="route('requests.index')" class="px-3 py-1.5 text-sm font-medium text-[#6b6a68] hover:text-[#1f1e1d]">Batal</a>
-                    <PrimaryButton v-if="canEdit" :disabled="confirmDisabled" @click="submitReview">
+                    <PrimaryButton v-if="canConfirm" :disabled="confirmDisabled" @click="submitReview">
                         {{ submitting ? 'Menyimpan...' : 'Konfirmasi & Lanjut Input Harga' }}
                     </PrimaryButton>
-                    <p v-if="canEdit && missingRequirements.length" class="text-xs text-amber-700 text-right">
+                    <p v-if="canConfirm && missingRequirements.length" class="text-xs text-amber-700 text-right">
                         Lengkapi dulu: {{ missingRequirements.join(', ') }}.
                     </p>
-                    <span v-if="!canEdit" class="text-xs text-[#6b6a68]">Mode lihat — hanya PIC pemilik request yang bisa mengonfirmasi.</span>
+                    <span v-if="!canConfirm" class="text-xs text-[#6b6a68]">Mode lihat — hanya PIC pemilik request yang bisa mengonfirmasi.</span>
                 </div>
             </div>
         </template>
@@ -362,7 +363,7 @@ const errors = computed(() => page.props.errors || {});
                     <div>
                         <h3 class="text-sm font-bold text-[#1f1e1d] uppercase tracking-wide">Item Hasil Ekstraksi ({{ reviewItems.length }})</h3>
                     </div>
-                    <button type="button" @click="addItemRow" class="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
+                    <button type="button" v-if="canEditItems" @click="addItemRow" class="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
                         + Tambah Baris Item
                     </button>
                 </div>
@@ -408,13 +409,13 @@ const errors = computed(() => page.props.errors || {});
                 </div>
 
                 <div class="flex justify-end pt-4 border-t border-[#e5e4df]">
-                    <PrimaryButton v-if="canEdit" :disabled="confirmDisabled" @click="submitReview">
+                    <PrimaryButton v-if="canConfirm" :disabled="confirmDisabled" @click="submitReview">
                         {{ submitting ? 'Menyimpan...' : 'Konfirmasi & Lanjut Input Harga' }}
                     </PrimaryButton>
-                    <p v-if="canEdit && missingRequirements.length" class="text-xs text-amber-700 text-right">
+                    <p v-if="canConfirm && missingRequirements.length" class="text-xs text-amber-700 text-right">
                         Lengkapi dulu: {{ missingRequirements.join(', ') }}.
                     </p>
-                    <span v-if="!canEdit" class="text-xs text-[#6b6a68]">Mode lihat — hanya PIC pemilik request yang bisa mengonfirmasi.</span>
+                    <span v-if="!canConfirm" class="text-xs text-[#6b6a68]">Mode lihat — hanya PIC pemilik request yang bisa mengonfirmasi.</span>
                 </div>
             </div>
             </div>

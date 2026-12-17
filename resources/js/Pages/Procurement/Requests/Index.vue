@@ -66,6 +66,7 @@ const props = defineProps({
 });
 
 const page = usePage();
+const isAdminProcurement = computed(() => (page.props.auth?.user?.roles ?? []).includes('admin-procurement'));
 
 // Cache master-data lokal: Inertia mengosongkan props lazy pada navigasi status/filter.
 const masterData = ref({ customers: [], companies: [], vessels: [], masterItems: [], units: [], vendors: [], pics: [] });
@@ -1404,8 +1405,8 @@ const transitions = {
     returned: ['price', 'cancel'],
     approved: ['send', 'cancel'],
     sent: ['complete', 'cancel'],
+    cancelled: ['uncancel'],
     complete: [],
-    cancelled: [],
 };
 
 const actionLabels = {
@@ -1417,16 +1418,20 @@ const actionLabels = {
     complete: 'Selesai',
     cancel: 'Batalkan',
     unapprove: 'Tolak Setuju (Kembali ke Input Harga)',
+    uncancel: 'Kembalikan dari Dibatalkan',
 };
 
 const canTransition = (request, action) => {
+    if (isAdminProcurement.value) {
+        return ['price', 'return', 'unapprove', 'uncancel'].includes(action);
+    }
     const fromServer = request.available_actions;
     if (fromServer && fromServer.length) return fromServer.includes(action);
     return (transitions[request.extraction_status] || []).includes(action);
 };
 
 const actionVariant = (action) => {
-    if (['approve', 'send', 'complete'].includes(action)) return 'primary';
+    if (['approve', 'send', 'complete', 'uncancel'].includes(action)) return 'primary';
     if (['return', 'cancel', 'unapprove'].includes(action)) return 'danger';
     return 'secondary';
 };
@@ -1438,7 +1443,7 @@ const openStatusModal = (request, action) => {
     showStatusModal.value = true;
 };
 
-const needsReason = (action) => ['return', 'cancel', 'unapprove'].includes(action);
+const needsReason = (action) => ['return', 'cancel', 'unapprove', 'uncancel'].includes(action);
 
 const executeTransition = () => {
     if (!pendingTransition.value || processingTransition.value) return;
@@ -2255,6 +2260,7 @@ const picPivotRows = computed(() => {
             name: r.name,
             requests: r.requests,
             items: r.items,
+            statuses: r.statuses || {},
         })).sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name));
     }
     // Fallback: halaman aktif (client-side, hanya untuk data lama / kompat).
@@ -2264,16 +2270,20 @@ const picPivotRows = computed(() => {
         if (breakdown.length) {
             for (const b of breakdown) {
                 const name = b.name || ('PIC #' + b.id);
-                const current = groups.get(name) || { name, requests: 0, items: 0 };
+                const current = groups.get(name) || { name, requests: 0, items: 0, statuses: {} };
                 current.requests += 1;
                 current.items += Number(b.items || 0);
+                const st = row.extraction_status;
+                if (st) current.statuses[st] = (current.statuses[st] || 0) + 1;
                 groups.set(name, current);
             }
         } else {
             const name = row.pic?.name || 'Tanpa PIC';
-            const current = groups.get(name) || { name, requests: 0, items: 0 };
+            const current = groups.get(name) || { name, requests: 0, items: 0, statuses: {} };
             current.requests += 1;
             current.items += Number(row.items_count || 0);
+            const st = row.extraction_status;
+            if (st) current.statuses[st] = (current.statuses[st] || 0) + 1;
             groups.set(name, current);
         }
     }
@@ -2690,7 +2700,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 <h4 class="font-semibold text-[#1f1e1d]">Item</h4>
                                                 <div class="flex flex-wrap items-center gap-2">
                                                     <button
-                                                        v-if="req.can?.update && (detailFor(req).can_delegate ?? false)"
+                                                        v-if="req.can?.change_owner && (detailFor(req).can_delegate ?? false)"
                                                         @click="openBulkAssign(req)"
                                                         class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#4b6a62] text-[#4b6a62] hover:bg-[#f4f9f7] transition"
                                                     >
@@ -2854,7 +2864,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <button
                                                                         v-else-if="it.pic_id && Number(it.pic_id) !== Number(req.pic_id)"
                                                                         type="button"
-                                                                        :disabled="!req.can?.update"
+                                                                        :disabled="!req.can?.change_owner"
                                                                         class="inline-flex items-center rounded-full bg-[#eef4ff] px-2 py-0.5 text-[11px] font-medium text-[#3457b2] hover:bg-[#dce8ff] disabled:cursor-default"
                                                                         title="Klik untuk ganti PIC"
                                                                         @click.stop="inlinePicEditItemId = it.id; inlinePicDraft = it.pic_id"
@@ -2862,7 +2872,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <button
                                                                         v-else
                                                                         type="button"
-                                                                        :disabled="!req.can?.update"
+                                                                        :disabled="!req.can?.change_owner"
                                                                         class="text-xs text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] disabled:cursor-default"
                                                                         title="Klik untuk delegasi PIC baris ini"
                                                                         @click.stop="inlinePicEditItemId = it.id; inlinePicDraft = null"
@@ -3357,7 +3367,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 >
                                                     Hapus Request
                                                 </button>
-                                                <template v-for="action in ['review', 'price', 'submit', 'approve', 'return', 'unapprove', 'send', 'complete', 'cancel']" :key="action">
+                                                <template v-for="action in ['review', 'price', 'submit', 'approve', 'return', 'unapprove', 'send', 'complete', 'cancel', 'uncancel']" :key="action">
                                                     <button
                                                         v-if="canTransition(req, action)"
                                                         @click="openStatusModal(req, action)"
@@ -3405,14 +3415,27 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 
             <div v-else-if="viewMode === 'pivot'" class="overflow-x-auto mt-4">
                 <table class="w-full text-sm">
-                    <thead><tr class="border-b border-[#e5e4df] bg-[#faf9f5]"><th class="text-left px-3 py-2">PIC</th><th class="text-right px-3 py-2">Jumlah Request</th><th class="text-right px-3 py-2">Jumlah Item</th></tr></thead>
+                    <thead><tr class="border-b border-[#e5e4df] bg-[#faf9f5]"><th class="text-left px-3 py-2">PIC</th><th class="text-right px-3 py-2">Jumlah Request</th><th class="text-right px-3 py-2">Jumlah Item</th><th class="text-left px-3 py-2">Status</th></tr></thead>
                     <tbody class="divide-y divide-[#e5e4df]">
-                        <tr v-for="row in picPivotRows" :key="row.name"><td class="px-3 py-2">{{ row.name }}</td><td class="px-3 py-2 text-right">{{ row.requests }}</td><td class="px-3 py-2 text-right">{{ row.items }}</td></tr>
-                        <tr v-if="!picPivotRows.length"><td colspan="3" class="px-3 py-8 text-center text-[#6b6a68]">Tidak ada data.</td></tr>
+                        <tr v-for="row in picPivotRows" :key="row.name">
+                            <td class="px-3 py-2">{{ row.name }}</td>
+                            <td class="px-3 py-2 text-right">{{ row.requests }}</td>
+                            <td class="px-3 py-2 text-right">{{ row.items }}</td>
+                            <td class="px-3 py-2">
+                                <div class="flex flex-wrap gap-1">
+                                    <span v-for="(count, status) in row.statuses" :key="status" :class="['inline-flex items-center px-2 py-0.5 rounded text-xs font-medium', getBadgeClass(status)]">
+                                        {{ statusLabel(status) }} {{ count }}
+                                    </span>
+                                    <span v-if="!Object.keys(row.statuses).length" class="text-xs text-[#9b9994]">—</span>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr v-if="!picPivotRows.length"><td colspan="4" class="px-3 py-8 text-center text-[#6b6a68]">Tidak ada data.</td></tr>
                         <tr v-if="picPivotRows.length && picPivotTotals" class="border-t-2 border-[#1f1e1d] font-semibold bg-[#faf9f5]">
                             <td class="px-3 py-2">Total</td>
                             <td class="px-3 py-2 text-right">{{ picPivotTotals.requests }}</td>
                             <td class="px-3 py-2 text-right">{{ picPivotTotals.items }}</td>
+                            <td class="px-3 py-2 text-[#6b6a68] text-xs">Ringkasan seluruh filter aktif</td>
                         </tr>
                     </tbody>
                 </table>

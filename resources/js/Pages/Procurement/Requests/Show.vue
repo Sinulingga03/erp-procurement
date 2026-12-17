@@ -143,8 +143,29 @@ const getBadgeClass = (status) => {
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                         Cetak
                     </a>
-                    <a :href="route('requests.edit', request.id)" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">Edit</a>
-                    <button v-if="canChangeNumber" @click="openChangeNumberModal" class="px-3 py-1.5 text-sm font-medium text-white bg-[#F59E0B] rounded-lg hover:bg-[#D97706] transition flex items-center gap-1.5">
+                    <a
+                        :href="route('print.request-quotation', request.id)"
+                        target="_blank"
+                        class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#0F5C4D] text-[#0F5C4D] hover:bg-[#ecf7f5] transition"
+                    >
+                        Cetak Quotation A4
+                    </a>
+                    <a
+                        :href="route('print.request-rfq', request.id)"
+                        target="_blank"
+                        class="px-3 py-1.5 text-sm font-medium rounded-lg border border-[#4b6a62] text-[#4b6a62] hover:bg-[#f4f9f7] transition"
+                    >
+                        Preview RFQ
+                    </a>
+                    <a
+                        :href="route('print.request-rfq', request.id) + '?format=pdf'"
+                        target="_blank"
+                        class="px-3 py-1.5 text-sm font-medium rounded-lg bg-[#0F5C4D] text-white hover:bg-[#0d4d41] transition"
+                    >
+                        Unduh PDF RFQ
+                    </a>
+                    <a v-if="canManageAttachments" :href="route('requests.edit', request.id)" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">Edit</a>
+                    <button v-if="canManageAttachments && canChangeNumber" @click="openChangeNumberModal" class="px-3 py-1.5 text-sm font-medium text-white bg-[#F59E0B] rounded-lg hover:bg-[#D97706] transition flex items-center gap-1.5">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                         Ganti Nomor
                     </button>
