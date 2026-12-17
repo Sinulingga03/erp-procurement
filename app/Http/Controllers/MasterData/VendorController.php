@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers\MasterData;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Vendor;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class VendorController extends Controller
 {
@@ -21,9 +21,9 @@ class VendorController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('npwp', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('npwp', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
@@ -74,7 +74,8 @@ class VendorController extends Controller
 
     public function show(Vendor $vendor): Response
     {
-        $vendor->load(['vendorPos' => fn($q) => $q->latest()->limit(5), 'vendorInvoices' => fn($q) => $q->latest()->limit(5)]);
+        $vendor->load(['vendorPos' => fn ($q) => $q->latest()->limit(5), 'vendorInvoices' => fn ($q) => $q->latest()->limit(5)]);
+
         return Inertia::render('MasterData/Vendors/Show', [
             'vendor' => $vendor,
         ]);
@@ -90,7 +91,7 @@ class VendorController extends Controller
     public function update(Request $request, Vendor $vendor)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:20|unique:vendors,code,' . $vendor->id,
+            'code' => 'required|string|max:20|unique:vendors,code,'.$vendor->id,
             'name' => 'required|string|max:255',
             'address' => 'nullable|string',
             'npwp' => 'nullable|string|max:50',
@@ -117,6 +118,7 @@ class VendorController extends Controller
     public function destroy(Vendor $vendor)
     {
         $vendor->delete();
+
         return redirect()->route('vendors.index')->with('success', 'Vendor berhasil dihapus (soft delete).');
     }
 }

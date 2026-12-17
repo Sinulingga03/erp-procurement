@@ -29,7 +29,7 @@ return new class extends Migration
                     ->where('id', $row->source_attachment_id)
                     ->update([
                         'attachable_type' => 'App\\Models\\Request',
-                        'attachable_id'   => $row->id,
+                        'attachable_id' => $row->id,
                     ]);
             }
         }

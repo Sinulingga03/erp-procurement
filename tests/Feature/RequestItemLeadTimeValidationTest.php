@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\RequestItem;
 use PHPUnit\Framework\Attributes\Test;
 
 class RequestItemLeadTimeValidationTest extends RequestItemInlineEditTest

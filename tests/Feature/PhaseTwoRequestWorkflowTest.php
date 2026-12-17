@@ -4,10 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Customer;
 use App\Models\Item;
-use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
-use App\Models\RequestItem;
-use App\Models\RequestRemarkColumn;
 use App\Models\StatusHistory;
 use App\Models\User;
 use App\Models\Vessel;
@@ -20,10 +17,15 @@ class PhaseTwoRequestWorkflowTest extends TestCase
     use DatabaseTransactions;
 
     private User $admin;
+
     private User $picA;
+
     private User $picB;
+
     private Customer $customer;
+
     private Vessel $vessel;
+
     private Item $item;
 
     protected function setUp(): void
@@ -50,15 +52,15 @@ class PhaseTwoRequestWorkflowTest extends TestCase
     private function makeRequest(User $pic, array $attributes = []): RequestModel
     {
         return RequestModel::create(array_merge([
-            'request_number'    => 'REQ-TEST-' . uniqid(),
-            'customer_id'       => $this->customer->id,
-            'vessel_id'         => $this->vessel->id,
-            'pic_id'            => $pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'REQ-TEST-'.uniqid(),
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'in_pricing',
-            'version'           => 1,
-            'notes'             => 'Test request',
+            'version' => 1,
+            'notes' => 'Test request',
         ], $attributes));
     }
 
@@ -105,7 +107,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         // PIC A tries to update header
         $this->actingAs($this->picA)
             ->patch(route('requests.header.update', $reqB), [
-                'notes'   => 'Hacked by PIC A',
+                'notes' => 'Hacked by PIC A',
                 'version' => $reqB->version,
             ])
             ->assertForbidden();
@@ -113,8 +115,8 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         // PIC A tries to update request via resource update
         $this->actingAs($this->picA)
             ->put(route('requests.update', $reqB), [
-                'customer_id'  => $this->customer->id,
-                'pic_id'       => $this->picA->id,
+                'customer_id' => $this->customer->id,
+                'pic_id' => $this->picA->id,
                 'request_date' => now()->toDateString(),
             ])
             ->assertForbidden();
@@ -127,7 +129,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
 
         $this->actingAs($this->admin)
             ->patch(route('requests.header.update', $reqB), [
-                'notes'   => 'Updated by Admin',
+                'notes' => 'Updated by Admin',
                 'version' => $reqB->version,
             ])
             ->assertSessionHas('success');
@@ -143,7 +145,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         // Client sends stale version 2
         $response = $this->actingAs($this->picA)
             ->patch(route('requests.header.update', $req), [
-                'notes'   => 'Stale update',
+                'notes' => 'Stale update',
                 'version' => 2,
             ]);
 
@@ -153,7 +155,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         // Client sends current version 3
         $this->actingAs($this->picA)
             ->patch(route('requests.header.update', $req), [
-                'notes'   => 'Fresh update',
+                'notes' => 'Fresh update',
                 'version' => 3,
             ])
             ->assertSessionHas('success');
@@ -169,9 +171,9 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         // Add item
         $this->actingAs($this->picA)
             ->post(route('requests.items.store', $req), [
-                'item_id'  => $this->item->id,
+                'item_id' => $this->item->id,
                 'quantity' => 10,
-                'version'  => 1,
+                'version' => 1,
             ])
             ->assertSessionHas('success');
 
@@ -184,7 +186,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         $this->actingAs($this->picA)
             ->patch(route('requests.items.update', [$req, $item]), [
                 'quantity' => 15,
-                'version'  => 2,
+                'version' => 2,
             ])
             ->assertSessionHas('success');
 
@@ -195,7 +197,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         $this->actingAs($this->picA)
             ->delete(route('requests.items.destroy', [$req, $item]), [
                 'version' => 2, // stale!
-                'reason'  => 'Test stale version delete',
+                'reason' => 'Test stale version delete',
             ])
             ->assertSessionHasErrors('version');
 
@@ -203,7 +205,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         $this->actingAs($this->picA)
             ->delete(route('requests.items.destroy', [$req, $item]), [
                 'version' => 3,
-                'reason'  => 'Hapus item saat pengujian',
+                'reason' => 'Hapus item saat pengujian',
             ])
             ->assertSessionHas('success');
 
@@ -216,10 +218,10 @@ class PhaseTwoRequestWorkflowTest extends TestCase
     {
         $req = $this->makeRequest($this->picA, ['extraction_status' => 'in_pricing']);
         $req->items()->create([
-            'item_id'      => $this->item->id,
-            'quantity'     => 5,
+            'item_id' => $this->item->id,
+            'quantity' => 5,
             'needs_review' => false,
-            'line_no'      => 1,
+            'line_no' => 1,
         ]);
 
         // PIC submits
@@ -266,17 +268,17 @@ class PhaseTwoRequestWorkflowTest extends TestCase
     {
         $req = $this->makeRequest($this->picA, ['version' => 1]);
         $item = $req->items()->create([
-            'item_id'      => $this->item->id,
-            'quantity'     => 2,
+            'item_id' => $this->item->id,
+            'quantity' => 2,
             'needs_review' => false,
-            'line_no'      => 1,
+            'line_no' => 1,
         ]);
 
         // Add custom remark column
         $this->actingAs($this->picA)
             ->post(route('requests.remark-columns.store', $req), [
                 'column_name' => 'Drawing No',
-                'version'     => 1,
+                'version' => 1,
             ])
             ->assertSessionHas('success');
 
@@ -288,7 +290,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         $this->actingAs($this->picA)
             ->post(route('requests.items.remarks.update', [$req, $item]), [
                 'column_id' => $col->id,
-                'value'     => 'DWG-9981-A',
+                'value' => 'DWG-9981-A',
             ])
             ->assertSessionHas('success');
 
@@ -302,7 +304,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         $this->actingAs($this->picA)
             ->patch(route('requests.remark-columns.update', [$req, $col]), [
                 'print_on_quotation' => false,
-                'version'            => 2,
+                'version' => 2,
             ])
             ->assertSessionHas('success');
 
@@ -313,7 +315,7 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         $this->actingAs($this->picA)
             ->patch(route('requests.remark-columns.update', [$req, $col]), [
                 'print_on_quotation' => true,
-                'version'            => 3,
+                'version' => 3,
             ])
             ->assertSessionHas('success');
 
@@ -326,20 +328,20 @@ class PhaseTwoRequestWorkflowTest extends TestCase
     {
         $req = $this->makeRequest($this->picA, ['version' => 1]);
         $item = $req->items()->create([
-            'item_id'      => $this->item->id,
-            'quantity'     => 2,
+            'item_id' => $this->item->id,
+            'quantity' => 2,
             'needs_review' => false,
-            'line_no'      => 1,
+            'line_no' => 1,
         ]);
 
         // Add option A (first option auto-selected)
         $this->actingAs($this->picA)
             ->post(route('requests.items.price-options.store', [$req, $item]), [
-                'kind'       => 'vendor',
-                'label'      => 'Vendor Alpha',
-                'brand'      => 'Merk X',
+                'kind' => 'vendor',
+                'label' => 'Vendor Alpha',
+                'brand' => 'Merk X',
                 'cost_price' => 1250000,
-                'version'    => 1,
+                'version' => 1,
             ])
             ->assertSessionHas('success');
 
@@ -350,12 +352,12 @@ class PhaseTwoRequestWorkflowTest extends TestCase
         // Add option B
         $this->actingAs($this->picA)
             ->post(route('requests.items.price-options.store', [$req, $item]), [
-                'kind'       => 'vendor',
-                'label'      => 'Vendor Beta',
-                'brand'      => 'Merk Y',
+                'kind' => 'vendor',
+                'label' => 'Vendor Beta',
+                'brand' => 'Merk Y',
                 'cost_price' => 1200000,
-                'is_selected'=> false,
-                'version'    => 2,
+                'is_selected' => false,
+                'version' => 2,
             ])
             ->assertSessionHas('success');
 

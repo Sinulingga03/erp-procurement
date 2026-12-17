@@ -26,7 +26,7 @@ return new class extends Migration
         foreach ($rows as $row) {
             DB::table('requests')
                 ->where('id', $row->id)
-                ->update(['unique_request_key' => $row->customer_id . ':' . $row->request_number]);
+                ->update(['unique_request_key' => $row->customer_id.':'.$row->request_number]);
         }
 
         Schema::table('requests', function (Blueprint $table) {

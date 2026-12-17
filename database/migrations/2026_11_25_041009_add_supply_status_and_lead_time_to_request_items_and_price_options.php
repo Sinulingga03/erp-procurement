@@ -9,16 +9,16 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('request_items', function (Blueprint $table) {
-            if (!Schema::hasColumn('request_items', 'availability')) {
+            if (! Schema::hasColumn('request_items', 'availability')) {
                 $table->string('availability', 20)->nullable()->after('notes');
             }
-            if (!Schema::hasColumn('request_items', 'lead_time')) {
+            if (! Schema::hasColumn('request_items', 'lead_time')) {
                 $table->string('lead_time', 100)->nullable()->after('availability');
             }
         });
 
         Schema::table('price_options', function (Blueprint $table) {
-            if (!Schema::hasColumn('price_options', 'availability')) {
+            if (! Schema::hasColumn('price_options', 'availability')) {
                 $table->string('availability', 20)->nullable()->after('brand');
             }
         });

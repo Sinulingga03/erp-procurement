@@ -41,23 +41,41 @@ class CreateAndStoreAllProcurementTest extends TestCase
     use DatabaseTransactions;
 
     protected User $user;
+
     protected Company $company;
+
     protected Customer $customer;
+
     protected Vessel $vessel;
+
     protected Item $item;
+
     protected Unit $unit;
+
     protected Vendor $vendor;
+
     protected Request $request;
+
     protected Quotation $quotation;
+
     protected CustomerPo $customerPo;
+
     protected VendorPr $vendorPr;
+
     protected VendorQuotation $vendorQuotation;
+
     protected VendorPo $vendorPo;
+
     protected VendorInvoice $vendorInvoice;
+
     protected TukarFaktur $tukarFaktur;
+
     protected GoodsReceipt $goodsReceipt;
+
     protected DeliveryOrder $deliveryOrder;
+
     protected Delivery $delivery;
+
     protected CustomerInvoice $customerInvoice;
 
     protected function setUp(): void
@@ -65,7 +83,7 @@ class CreateAndStoreAllProcurementTest extends TestCase
         parent::setUp();
 
         $this->user = User::where('email', 'doski@sillo.group')->first();
-        if (!$this->user) {
+        if (! $this->user) {
             $this->user = User::factory()->create(['email' => 'doski@sillo.group']);
             $this->user->assignRole('super-admin');
         }
@@ -87,212 +105,212 @@ class CreateAndStoreAllProcurementTest extends TestCase
         // Request
         $this->request = Request::create([
             'request_number' => 'REQ-TEST-001',
-            'customer_id'    => $this->customer->id,
-            'vessel_id'      => $this->vessel->id,
-            'pic_id'         => $this->user->id,
-            'request_date'   => now()->toDateString(),
-            'status'         => 'draft',
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->user->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
         ]);
         RequestItem::create([
             'request_id' => $this->request->id,
-            'item_id'    => $this->item->id,
-            'quantity'   => 10,
-            'specs'      => 'Test spec',
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'specs' => 'Test spec',
         ]);
 
         // Quotation
         $this->quotation = Quotation::create([
             'quotation_number' => 'QT-TEST-001',
-            'company_id'       => $this->company->id,
-            'request_id'       => $this->request->id,
-            'pic_id'           => $this->user->id,
-            'quotation_date'   => now()->toDateString(),
-            'status'           => 'draft',
+            'company_id' => $this->company->id,
+            'request_id' => $this->request->id,
+            'pic_id' => $this->user->id,
+            'quotation_date' => now()->toDateString(),
+            'status' => 'draft',
             'current_revision' => 1,
         ]);
         $rev = QuotationRevision::create([
-            'quotation_id'    => $this->quotation->id,
+            'quotation_id' => $this->quotation->id,
             'revision_number' => 1,
-            'company_id'      => $this->company->id,
-            'pic_id'          => $this->user->id,
-            'revision_date'   => now()->toDateString(),
+            'company_id' => $this->company->id,
+            'pic_id' => $this->user->id,
+            'revision_date' => now()->toDateString(),
             'revision_reason' => 'Initial',
-            'status'          => 'draft',
+            'status' => 'draft',
         ]);
         QuotationItem::create([
             'quotation_revision_id' => $rev->id,
-            'item_id'               => $this->item->id,
-            'quantity'              => 10,
-            'unit_price'            => 50000,
-            'total_price'           => 500000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 50000,
+            'total_price' => 500000,
         ]);
 
         // Customer PO
         $this->customerPo = CustomerPo::create([
-            'po_number'         => 'CPO-TEST-001',
-            'customer_id'       => $this->customer->id,
-            'vessel_id'         => $this->vessel->id,
-            'quotation_id'      => $this->quotation->id,
-            'po_date'           => now()->toDateString(),
+            'po_number' => 'CPO-TEST-001',
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'quotation_id' => $this->quotation->id,
+            'po_date' => now()->toDateString(),
             'delivery_due_date' => now()->addDays(30)->toDateString(),
-            'total_amount'      => 500000,
-            'status'            => 'active',
+            'total_amount' => 500000,
+            'status' => 'active',
         ]);
         CustomerPoItem::create([
             'customer_po_id' => $this->customerPo->id,
-            'item_id'        => $this->item->id,
-            'quantity'       => 10,
-            'unit_price'     => 50000,
-            'total_price'    => 500000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 50000,
+            'total_price' => 500000,
         ]);
 
         // Vendor PR
         $this->vendorPr = VendorPr::create([
-            'pr_number'     => 'VPR-TEST-001',
+            'pr_number' => 'VPR-TEST-001',
             'customer_po_id' => $this->customerPo->id,
-            'requested_by'  => $this->user->id,
-            'pr_date'       => now()->toDateString(),
-            'status'        => 'draft',
+            'requested_by' => $this->user->id,
+            'pr_date' => now()->toDateString(),
+            'status' => 'draft',
         ]);
         VendorPrItem::create([
             'vendor_pr_id' => $this->vendorPr->id,
-            'item_id'      => $this->item->id,
-            'quantity'     => 10,
-            'specs'        => 'Test spec',
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'specs' => 'Test spec',
         ]);
 
         // Vendor Quotation
         $this->vendorQuotation = VendorQuotation::create([
             'quotation_number' => 'VQ-TEST-001',
-            'vendor_id'        => $this->vendor->id,
-            'vendor_pr_id'     => $this->vendorPr->id,
-            'quotation_date'   => now()->toDateString(),
-            'status'           => 'received',
+            'vendor_id' => $this->vendor->id,
+            'vendor_pr_id' => $this->vendorPr->id,
+            'quotation_date' => now()->toDateString(),
+            'status' => 'received',
             'current_revision' => 1,
         ]);
         $vqRev = VendorQuotationRevision::create([
             'vendor_quotation_id' => $this->vendorQuotation->id,
-            'revision_number'     => 1,
-            'revision_date'       => now()->toDateString(),
-            'total_amount'        => 450000,
-            'revision_reason'     => 'Initial',
+            'revision_number' => 1,
+            'revision_date' => now()->toDateString(),
+            'total_amount' => 450000,
+            'revision_reason' => 'Initial',
         ]);
         VendorQuotationItem::create([
             'vendor_quotation_revision_id' => $vqRev->id,
-            'item_id'                      => $this->item->id,
-            'quantity'                     => 10,
-            'unit_price'                   => 45000,
-            'total_price'                  => 450000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 45000,
+            'total_price' => 450000,
         ]);
 
         // Vendor PO
         $this->vendorPo = VendorPo::create([
-            'po_number'             => 'VPO-TEST-001',
-            'company_id'            => $this->company->id,
-            'vendor_id'             => $this->vendor->id,
-            'vendor_quotation_id'   => $this->vendorQuotation->id,
-            'customer_po_id'        => $this->customerPo->id,
-            'po_date'               => now()->toDateString(),
-            'top_days'              => 30,
-            'status'                => 'issued',
+            'po_number' => 'VPO-TEST-001',
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_quotation_id' => $this->vendorQuotation->id,
+            'customer_po_id' => $this->customerPo->id,
+            'po_date' => now()->toDateString(),
+            'top_days' => 30,
+            'status' => 'issued',
         ]);
         VendorPoItem::create([
             'vendor_po_id' => $this->vendorPo->id,
-            'item_id'        => $this->item->id,
-            'quantity'       => 10,
-            'unit_price'     => 45000,
-            'total_price'    => 450000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 45000,
+            'total_price' => 450000,
         ]);
 
         // Vendor Invoice
         $this->vendorInvoice = VendorInvoice::create([
-            'vendor_id'   => $this->vendor->id,
+            'vendor_id' => $this->vendor->id,
             'vendor_po_id' => $this->vendorPo->id,
             'invoice_number' => 'VI-TEST-001',
-            'invoice_date'   => now()->toDateString(),
-            'received_date'  => now()->toDateString(),
-            'amount'         => 450000,
-            'status'         => 'received',
+            'invoice_date' => now()->toDateString(),
+            'received_date' => now()->toDateString(),
+            'amount' => 450000,
+            'status' => 'received',
         ]);
 
         // Tukar Faktur
         $this->tukarFaktur = TukarFaktur::create([
-            'tf_number'   => 'TF-TEST-001',
-            'company_id'  => $this->company->id,
-            'vendor_id'   => $this->vendor->id,
+            'tf_number' => 'TF-TEST-001',
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
             'vendor_invoice_id' => $this->vendorInvoice->id,
-            'tf_date'     => now()->toDateString(),
-            'top_days'    => 30,
-            'due_date'    => now()->addDays(30)->toDateString(),
-            'total_amount'=> 450000,
-            'po_sillo'    => 'PO-SIL-001',
-            'do_sillo'    => 'DO-SIL-001',
-            'notes'       => 'Test',
-            'status'      => 'draft',
+            'tf_date' => now()->toDateString(),
+            'top_days' => 30,
+            'due_date' => now()->addDays(30)->toDateString(),
+            'total_amount' => 450000,
+            'po_sillo' => 'PO-SIL-001',
+            'do_sillo' => 'DO-SIL-001',
+            'notes' => 'Test',
+            'status' => 'draft',
         ]);
 
         // Goods Receipt
         $this->goodsReceipt = GoodsReceipt::create([
-            'receipt_number'               => 'GR-TEST-001',
-            'vendor_po_id'                 => $this->vendorPo->id,
-            'received_by'                  => $this->user->id,
-            'receipt_date'                 => now()->toDateString(),
-            'vendor_delivery_note_number'  => 'DN-TEST-001',
+            'receipt_number' => 'GR-TEST-001',
+            'vendor_po_id' => $this->vendorPo->id,
+            'received_by' => $this->user->id,
+            'receipt_date' => now()->toDateString(),
+            'vendor_delivery_note_number' => 'DN-TEST-001',
         ]);
         GoodsReceiptItem::create([
             'goods_receipt_id' => $this->goodsReceipt->id,
             'vendor_po_item_id' => $this->vendorPo->items()->first()->id,
-            'item_id'           => $this->item->id,
+            'item_id' => $this->item->id,
             'quantity_received' => 10,
             'condition' => 'good',
         ]);
 
         // Delivery Order
         $this->deliveryOrder = DeliveryOrder::create([
-            'do_number'              => 'DO-TEST-001',
-            'company_id'             => $this->company->id,
-            'customer_id'            => $this->customer->id,
-            'vessel_id'              => $this->vessel->id,
-            'customer_po_id'         => $this->customerPo->id,
+            'do_number' => 'DO-TEST-001',
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'customer_po_id' => $this->customerPo->id,
             'delivery_destination_type' => 'warehouse',
-            'do_date'                => now()->toDateString(),
-            'driver_name'            => 'Driver A',
-            'driver_phone'           => '08123456789',
-            'prepared_by_name'       => 'Prepared A',
-            'status'                 => 'draft',
+            'do_date' => now()->toDateString(),
+            'driver_name' => 'Driver A',
+            'driver_phone' => '08123456789',
+            'prepared_by_name' => 'Prepared A',
+            'status' => 'draft',
         ]);
         DeliveryOrderItem::create([
             'delivery_order_id' => $this->deliveryOrder->id,
-            'item_id'           => $this->item->id,
-            'quantity'          => 10,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
         ]);
 
         // Delivery
         $this->delivery = Delivery::create([
             'delivery_order_id' => $this->deliveryOrder->id,
-            'departed_at'       => now(),
-            'arrived_at'        => now()->addHours(2),
-            'status'            => 'delivered',
-            'handover_notes'    => 'OK',
+            'departed_at' => now(),
+            'arrived_at' => now()->addHours(2),
+            'status' => 'delivered',
+            'handover_notes' => 'OK',
         ]);
 
         // Customer Invoice
         $this->customerInvoice = CustomerInvoice::create([
             'invoice_number' => 'CI-TEST-001',
-            'company_id'     => $this->company->id,
-            'customer_id'    => $this->customer->id,
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
             'delivery_order_id' => $this->deliveryOrder->id,
-            'invoice_date'   => now()->toDateString(),
-            'due_date'       => now()->addDays(30)->toDateString(),
-            'tax_rate'       => 11,
-            'status'         => 'draft',
+            'invoice_date' => now()->toDateString(),
+            'due_date' => now()->addDays(30)->toDateString(),
+            'tax_rate' => 11,
+            'status' => 'draft',
         ]);
         CustomerInvoiceItem::create([
             'customer_invoice_id' => $this->customerInvoice->id,
-            'item_id'             => $this->item->id,
-            'quantity'            => 10,
-            'unit_price'          => 50000,
-            'total_price'         => 500000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 50000,
+            'total_price' => 500000,
         ]);
     }
 
@@ -307,16 +325,16 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = Request::count();
         $payload = [
-            'request_date'     => now()->toDateString(),
-            'customer_id'      => $this->customer->id,
-            'vessel_id'        => $this->vessel->id,
-            'pic_id'           => $this->user->id,
-            'notes'            => 'Test request notes',
+            'request_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->user->id,
+            'notes' => 'Test request notes',
             'items' => [[
-                'item_id'   => $this->item->id,
-                'quantity'  => 5,
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 50000,
-                'notes'     => 'Item note',
+                'notes' => 'Item note',
             ]],
         ];
         $this->post(route('requests.store'), $payload)
@@ -336,14 +354,14 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = Quotation::count();
         $payload = [
-            'quotation_date'   => now()->toDateString(),
-            'company_id'       => $this->company->id,
-            'request_id'       => $this->request->id,
-            'pic_id'           => $this->user->id,
-            'notes'            => 'Test quotation notes',
+            'quotation_date' => now()->toDateString(),
+            'company_id' => $this->company->id,
+            'request_id' => $this->request->id,
+            'pic_id' => $this->user->id,
+            'notes' => 'Test quotation notes',
             'items' => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 55000,
             ]],
         ];
@@ -364,16 +382,16 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = CustomerPo::count();
         $payload = [
-            'po_number'          => 'CPO-NEW-001',
-            'po_date'            => now()->toDateString(),
-            'customer_id'        => $this->customer->id,
-            'vessel_id'          => $this->vessel->id,
-            'quotation_id'       => $this->quotation->id,
-            'delivery_due_date'  => now()->addDays(30)->toDateString(),
-            'notes'              => 'Test PO notes',
+            'po_number' => 'CPO-NEW-001',
+            'po_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'quotation_id' => $this->quotation->id,
+            'delivery_due_date' => now()->addDays(30)->toDateString(),
+            'notes' => 'Test PO notes',
             'items' => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 55000,
             ]],
         ];
@@ -395,12 +413,12 @@ class CreateAndStoreAllProcurementTest extends TestCase
         $countBefore = VendorPr::count();
         $payload = [
             'customer_po_id' => $this->customerPo->id,
-            'pr_date'        => now()->toDateString(),
-            'notes'          => 'Test Vendor PR notes',
+            'pr_date' => now()->toDateString(),
+            'notes' => 'Test Vendor PR notes',
             'items' => [[
                 'item_id' => $this->item->id,
-                'quantity'=> 5,
-                'specs'   => 'Spec',
+                'quantity' => 5,
+                'specs' => 'Spec',
             ]],
         ];
         $this->post(route('vendor-prs.store'), $payload)
@@ -420,14 +438,14 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = VendorQuotation::count();
         $payload = [
-            'vendor_id'        => $this->vendor->id,
-            'vendor_pr_id'     => $this->vendorPr->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_pr_id' => $this->vendorPr->id,
             'quotation_number' => 'VQ-NEW-001',
-            'quotation_date'   => now()->toDateString(),
-            'notes'            => 'Test VQ notes',
+            'quotation_date' => now()->toDateString(),
+            'notes' => 'Test VQ notes',
             'items' => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 48000,
             ]],
         ];
@@ -448,16 +466,16 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = VendorPo::count();
         $payload = [
-            'company_id'            => $this->company->id,
-            'vendor_id'             => $this->vendor->id,
-            'vendor_quotation_id'   => $this->vendorQuotation->id,
-            'customer_po_id'        => $this->customerPo->id,
-            'po_date'               => now()->toDateString(),
-            'top_days'              => 30,
-            'notes'                 => 'Test VPO notes',
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_quotation_id' => $this->vendorQuotation->id,
+            'customer_po_id' => $this->customerPo->id,
+            'po_date' => now()->toDateString(),
+            'top_days' => 30,
+            'notes' => 'Test VPO notes',
             'items' => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 48000,
             ]],
         ];
@@ -478,15 +496,15 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = GoodsReceipt::count();
         $payload = [
-            'vendor_po_id'                 => $this->vendorPo->id,
-            'receipt_date'                 => now()->toDateString(),
-            'vendor_delivery_note_number'  => 'DN-NEW-001',
-            'notes'                        => 'Test GR notes',
+            'vendor_po_id' => $this->vendorPo->id,
+            'receipt_date' => now()->toDateString(),
+            'vendor_delivery_note_number' => 'DN-NEW-001',
+            'notes' => 'Test GR notes',
             'items' => [[
-                'item_id'            => $this->item->id,
-                'quantity_received'  => 5,
-                'condition'          => 'good',
-                'notes'              => 'Item note',
+                'item_id' => $this->item->id,
+                'quantity_received' => 5,
+                'condition' => 'good',
+                'notes' => 'Item note',
             ]],
         ];
         $this->post(route('goods-receipts.store'), $payload)
@@ -506,16 +524,16 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = TukarFaktur::count();
         $payload = [
-            'company_id'          => $this->company->id,
-            'vendor_id'           => $this->vendor->id,
-            'vendor_invoice_id'   => $this->vendorInvoice->id,
-            'tf_date'             => now()->toDateString(),
-            'top_days'            => 30,
-            'due_date'            => now()->addDays(30)->toDateString(),
-            'total_amount'        => 450000,
-            'po_sillo'            => 'PO-SIL-NEW',
-            'do_sillo'            => 'DO-SIL-NEW',
-            'notes'               => 'Test TF notes',
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_invoice_id' => $this->vendorInvoice->id,
+            'tf_date' => now()->toDateString(),
+            'top_days' => 30,
+            'due_date' => now()->addDays(30)->toDateString(),
+            'total_amount' => 450000,
+            'po_sillo' => 'PO-SIL-NEW',
+            'do_sillo' => 'DO-SIL-NEW',
+            'notes' => 'Test TF notes',
         ];
         $this->post(route('tukar-fakturs.store'), $payload)
             ->assertSessionHasNoErrors()
@@ -534,14 +552,14 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = VendorInvoice::count();
         $payload = [
-            'vendor_id'      => $this->vendor->id,
-            'vendor_po_id'   => $this->vendorPo->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_po_id' => $this->vendorPo->id,
             'invoice_number' => 'VI-NEW-001',
-            'invoice_date'   => now()->toDateString(),
-            'received_date'  => now()->toDateString(),
-            'amount'         => 480000,
-            'status'         => 'received',
-            'notes'          => 'Test VI notes',
+            'invoice_date' => now()->toDateString(),
+            'received_date' => now()->toDateString(),
+            'amount' => 480000,
+            'status' => 'received',
+            'notes' => 'Test VI notes',
         ];
         $this->post(route('vendor-invoices.store'), $payload)
             ->assertSessionHasNoErrors()
@@ -560,20 +578,20 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = DeliveryOrder::count();
         $payload = [
-            'company_id'                  => $this->company->id,
-            'customer_id'                 => $this->customer->id,
-            'vessel_id'                   => $this->vessel->id,
-            'customer_po_id'              => $this->customerPo->id,
-            'delivery_destination_type'   => 'warehouse',
-            'do_date'                     => now()->toDateString(),
-            'driver_name'                 => 'Driver B',
-            'driver_phone'                => '08129998888',
-            'prepared_by_name'            => 'Prepared B',
-            'notes'                       => 'Test DO notes',
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'customer_po_id' => $this->customerPo->id,
+            'delivery_destination_type' => 'warehouse',
+            'do_date' => now()->toDateString(),
+            'driver_name' => 'Driver B',
+            'driver_phone' => '08129998888',
+            'prepared_by_name' => 'Prepared B',
+            'notes' => 'Test DO notes',
             'items' => [[
-                'item_id'   => $this->item->id,
-                'quantity'  => 5,
-                'notes'     => 'Item note',
+                'item_id' => $this->item->id,
+                'quantity' => 5,
+                'notes' => 'Item note',
             ]],
         ];
         $this->post(route('delivery-orders.store'), $payload)
@@ -594,10 +612,10 @@ class CreateAndStoreAllProcurementTest extends TestCase
         $countBefore = Delivery::count();
         $payload = [
             'delivery_order_id' => $this->deliveryOrder->id,
-            'departed_at'       => now()->toDateTimeString(),
-            'arrived_at'        => now()->addHours(2)->toDateTimeString(),
-            'status'            => 'delivered',
-            'handover_notes'    => 'Delivered OK',
+            'departed_at' => now()->toDateTimeString(),
+            'arrived_at' => now()->addHours(2)->toDateTimeString(),
+            'status' => 'delivered',
+            'handover_notes' => 'Delivered OK',
         ];
         $this->post(route('deliveries.store'), $payload)
             ->assertSessionHasNoErrors()
@@ -616,16 +634,16 @@ class CreateAndStoreAllProcurementTest extends TestCase
     {
         $countBefore = CustomerInvoice::count();
         $payload = [
-            'company_id'        => $this->company->id,
-            'customer_id'       => $this->customer->id,
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
             'delivery_order_id' => $this->deliveryOrder->id,
-            'invoice_date'      => now()->toDateString(),
-            'due_date'          => now()->addDays(30)->toDateString(),
-            'tax_rate'          => 11,
-            'notes'             => 'Test CI notes',
+            'invoice_date' => now()->toDateString(),
+            'due_date' => now()->addDays(30)->toDateString(),
+            'tax_rate' => 11,
+            'notes' => 'Test CI notes',
             'items' => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 55000,
             ]],
         ];

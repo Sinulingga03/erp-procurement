@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\MasterData;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Item;
 use App\Models\Unit;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class ItemController extends Controller
 {
@@ -22,8 +22,8 @@ class ItemController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('description', 'like', "%{$search}%");
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%");
             });
         }
 
@@ -75,7 +75,8 @@ class ItemController extends Controller
 
     public function show(Item $item): Response
     {
-        $item->load(['unit', 'vendorQuotationItems' => fn($q) => $q->latest()->limit(5), 'vendorPoItems' => fn($q) => $q->latest()->limit(5)]);
+        $item->load(['unit', 'vendorQuotationItems' => fn ($q) => $q->latest()->limit(5), 'vendorPoItems' => fn ($q) => $q->latest()->limit(5)]);
+
         return Inertia::render('MasterData/Items/Show', [
             'item' => $item,
         ]);
@@ -92,7 +93,7 @@ class ItemController extends Controller
     public function update(Request $request, Item $item)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:30|unique:items,code,' . $item->id,
+            'code' => 'required|string|max:30|unique:items,code,'.$item->id,
             'name' => 'required|string|max:255',
             'type' => 'required|string|max:50',
             'unit_id' => 'required|exists:units,id',
@@ -109,6 +110,7 @@ class ItemController extends Controller
     public function destroy(Item $item)
     {
         $item->delete();
+
         return redirect()->route('items.index')->with('success', 'Item berhasil dihapus (soft delete).');
     }
 }

@@ -18,7 +18,7 @@ class UserManagementTest extends TestCase
     private function userWithRole(string $role, string $email): User
     {
         $user = User::create([
-            'name' => 'Uji ' . $role,
+            'name' => 'Uji '.$role,
             'email' => $email,
             'password' => bcrypt('password'),
             'email_verified_at' => now(),

@@ -25,7 +25,7 @@ class DashboardController extends Controller
         $user = request()->user();
         $dateRange = request()->input('range', 'today'); // today, yesterday, 7days, 30days
         [$startDate, $endDate] = $this->parseDateRange($dateRange);
-        
+
         $showTukarFaktur = $user?->hasRole('it-admin') ?? false;
 
         // Stats
@@ -47,10 +47,10 @@ class DashboardController extends Controller
             : 0;
 
         $rows = $this->activityRows($startDate, $endDate);
-        
+
         // Audit logs dengan date range
         $auditLogs = $this->auditLogsByDateRange($startDate, $endDate);
-        
+
         // Grafik kinerja karyawan dengan date range
         $employeeStats = $this->employeeStatsByDateRange($startDate, $endDate);
 
@@ -270,6 +270,7 @@ class DashboardController extends Controller
     private function parseDateRange(string $range): array
     {
         $today = today()->startOfDay();
+
         return match ($range) {
             'yesterday' => [$today->copy()->subDay()->toDateTimeString(), $today->copy()->subDay()->endOfDay()->toDateTimeString()],
             '7days' => [$today->copy()->subDays(6)->toDateTimeString(), $today->endOfDay()->toDateTimeString()],

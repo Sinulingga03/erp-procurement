@@ -2,16 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Procurement\RequestExtractionController;
 use App\Models\Attachment;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Request as RequestModel;
-use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vessel;
 use App\Services\Extraction\ExtractionService;
 use App\Services\Extraction\PreviewReadFilter;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -50,35 +51,35 @@ class SecurityHardeningTest extends TestCase
     private function makeRequest(array $overrides = []): RequestModel
     {
         return RequestModel::create(array_merge([
-            'request_number'    => 'PR/TEST/' . random_int(100000, 999999),
-            'customer_id'       => $this->customer()->id,
-            'vessel_id'         => $this->vessel()->id,
-            'pic_id'            => $this->pic()->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'PR/TEST/'.random_int(100000, 999999),
+            'customer_id' => $this->customer()->id,
+            'vessel_id' => $this->vessel()->id,
+            'pic_id' => $this->pic()->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'needs_review',
-            'version'           => 1,
+            'version' => 1,
         ], $overrides));
     }
 
     private function attachPdf(RequestModel $request): Attachment
     {
-        $path = 'attachments/pdf_sources/' . uniqid('', true) . '.pdf';
+        $path = 'attachments/pdf_sources/'.uniqid('', true).'.pdf';
         Storage::disk('local')->put($path, "%PDF-1.4\n% test\n");
 
         return Attachment::create([
             'attachable_type' => RequestModel::class,
-            'attachable_id'   => $request->id,
-            'file_name'       => basename($path),
-            'file_path'       => $path,
-            'file_type'       => 'pdf',
-            'kind'            => 'source',
-            'original_name'   => 'source.pdf',
-            'mime'            => 'application/pdf',
-            'size'            => 20,
-            'sha256'          => hash('sha256', 'test'),
-            'is_private'      => true,
-            'uploaded_by'     => $request->pic_id,
+            'attachable_id' => $request->id,
+            'file_name' => basename($path),
+            'file_path' => $path,
+            'file_type' => 'pdf',
+            'kind' => 'source',
+            'original_name' => 'source.pdf',
+            'mime' => 'application/pdf',
+            'size' => 20,
+            'sha256' => hash('sha256', 'test'),
+            'is_private' => true,
+            'uploaded_by' => $request->pic_id,
         ]);
     }
 
@@ -107,8 +108,8 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($picB)
             ->patch(route('requests.header.update', $reqA), [
                 'request_date' => now()->toDateString(),
-                'customer_id'  => $this->customer()->id,
-                'version'      => $reqA->version,
+                'customer_id' => $this->customer()->id,
+                'version' => $reqA->version,
             ])
             ->assertForbidden();
 
@@ -124,7 +125,7 @@ class SecurityHardeningTest extends TestCase
 
         $this->assertFalse(Storage::disk('public')->exists($attachment->file_path));
         $this->actingAs($picA)
-            ->get('/storage/' . $attachment->file_path)
+            ->get('/storage/'.$attachment->file_path)
             ->assertStatus(403);
     }
 
@@ -136,12 +137,12 @@ class SecurityHardeningTest extends TestCase
         $picB = $this->pic('pic.b@sillo.test', 'PIC B');
 
         $this->actingAs($picA)->post(route('requests.store'), [
-            'customer_id'  => $this->customer()->id,
-            'vessel_id'    => $this->vessel()->id,
+            'customer_id' => $this->customer()->id,
+            'vessel_id' => $this->vessel()->id,
             'request_date' => now()->toDateString(),
-            'pic_id'       => $picB->id,
-            'items'        => [[
-                'item_id'  => Item::firstOrFail()->id,
+            'pic_id' => $picB->id,
+            'items' => [[
+                'item_id' => Item::firstOrFail()->id,
                 'quantity' => 1,
             ]],
         ])->assertRedirect();
@@ -158,7 +159,7 @@ class SecurityHardeningTest extends TestCase
         $customer = $this->customer();
         $this->makeRequest(['request_number' => $number, 'customer_id' => $customer->id]);
 
-        $this->expectException(\Illuminate\Database\UniqueConstraintViolationException::class);
+        $this->expectException(UniqueConstraintViolationException::class);
 
         $this->makeRequest(['request_number' => $number, 'customer_id' => $customer->id]);
     }
@@ -172,12 +173,12 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($this->admin())
             ->post(route('requests.confirm-extraction', $target), [
                 'version' => 1,
-                'header'  => [
-                    'customer_id'  => $this->customer()->id,
+                'header' => [
+                    'customer_id' => $this->customer()->id,
                     'request_date' => now()->toDateString(),
                 ],
                 'items' => [[
-                    'line_no'  => 1,
+                    'line_no' => 1,
                     'name_raw' => 'Item tanpa spec',
                     'quantity' => 2,
                 ]],
@@ -217,7 +218,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertFalse($filter->readCell('A', 501));
         $this->assertFalse($filter->readCell('AE', 1));
 
-        $controller = app(\App\Http\Controllers\Procurement\RequestExtractionController::class);
+        $controller = app(RequestExtractionController::class);
         $method = new \ReflectionMethod($controller, 'safeCssColor');
         $method->setAccessible(true);
 
@@ -350,7 +351,7 @@ class SecurityHardeningTest extends TestCase
             '/customers', '/vendors', '/vessels', '/items', '/units', '/companies',
             '/quotations', '/tukar-fakturs', '/vendor-pos', '/customer-invoices',
             '/requests/master-data',
-            '/print/request/' . $request->id,
+            '/print/request/'.$request->id,
         ] as $url) {
             $this->actingAs($roleless)->get($url)->assertForbidden();
         }
@@ -382,19 +383,19 @@ class SecurityHardeningTest extends TestCase
     private function makePrPdf(string $number, string $customer): string
     {
         $html = '<h2>PURCHASE REQUISITION</h2>'
-            . '<p>No. PR : ' . $number . '</p>'
-            . '<p>Customer : ' . $customer . '</p>'
-            . '<table border="1" cellspacing="0" cellpadding="4" width="100%">'
-            . '<tr><th>No</th><th>Description</th><th>Qty</th><th>Unit</th></tr>'
-            . '<tr><td>1</td><td>Test Item Alpha</td><td>5</td><td>PCS</td></tr>'
-            . '</table>';
+            .'<p>No. PR : '.$number.'</p>'
+            .'<p>Customer : '.$customer.'</p>'
+            .'<table border="1" cellspacing="0" cellpadding="4" width="100%">'
+            .'<tr><th>No</th><th>Description</th><th>Qty</th><th>Unit</th></tr>'
+            .'<tr><td>1</td><td>Test Item Alpha</td><td>5</td><td>PCS</td></tr>'
+            .'</table>';
 
         $dir = storage_path('app/private/testing');
         if (! is_dir($dir)) {
             mkdir($dir, 0777, true);
         }
 
-        $path = $dir . '/' . Str::slug(str_replace('/', '-', $number)) . '.pdf';
+        $path = $dir.'/'.Str::slug(str_replace('/', '-', $number)).'.pdf';
         file_put_contents($path, Pdf::loadHTML($html)->output());
 
         return $path;

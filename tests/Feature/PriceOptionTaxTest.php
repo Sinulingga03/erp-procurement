@@ -27,21 +27,21 @@ class PriceOptionTaxTest extends TestCase
     private function requestWithItem(User $pic): array
     {
         $request = RequestModel::create([
-            'request_number'    => 'PR/TAX/' . random_int(10000, 99999),
-            'customer_id'       => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'vessel_id'         => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
-            'pic_id'            => $pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'PR/TAX/'.random_int(10000, 99999),
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'pic_id' => $pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'in_pricing',
-            'version'           => 1,
+            'version' => 1,
         ]);
 
         $item = $request->items()->create([
-            'line_no'  => 1,
+            'line_no' => 1,
             'name_raw' => 'Item Pajak',
-            'item_id'  => Item::where('code', 'ITEM-SEED-01')->firstOrFail()->id,
-            'unit_id'  => Unit::where('code', 'PCS')->firstOrFail()->id,
+            'item_id' => Item::where('code', 'ITEM-SEED-01')->firstOrFail()->id,
+            'unit_id' => Unit::where('code', 'PCS')->firstOrFail()->id,
             'quantity' => 1,
         ]);
 
@@ -57,12 +57,12 @@ class PriceOptionTaxTest extends TestCase
 
         $this->actingAs($pic)
             ->post("/requests/{$request->id}/items/{$item->id}/price-options", [
-                'kind'          => 'vendor',
-                'label'         => 'Vendor Pajak',
-                'cost_price'    => 1000000,
-                'tax_rate_id'   => $ppn11->id,
-                'is_selected'   => true,
-                'version'       => $request->version,
+                'kind' => 'vendor',
+                'label' => 'Vendor Pajak',
+                'cost_price' => 1000000,
+                'tax_rate_id' => $ppn11->id,
+                'is_selected' => true,
+                'version' => $request->version,
             ])
             ->assertRedirect();
 
@@ -81,11 +81,11 @@ class PriceOptionTaxTest extends TestCase
 
         $this->actingAs($pic)
             ->post("/requests/{$request->id}/items/{$item->id}/price-options", [
-                'kind'        => 'stock',
-                'label'       => 'Stok Gudang',
-                'cost_price'  => 250000,
+                'kind' => 'stock',
+                'label' => 'Stok Gudang',
+                'cost_price' => 250000,
                 'tax_rate_id' => $zero->id,
-                'version'     => $request->version,
+                'version' => $request->version,
             ])
             ->assertRedirect();
 
@@ -101,11 +101,11 @@ class PriceOptionTaxTest extends TestCase
 
         $this->actingAs($pic)
             ->post("/requests/{$request->id}/items/{$item->id}/price-options", [
-                'kind'        => 'vendor',
-                'label'       => 'Vendor Salah Pajak',
-                'cost_price'  => 1000,
+                'kind' => 'vendor',
+                'label' => 'Vendor Salah Pajak',
+                'cost_price' => 1000,
                 'tax_rate_id' => 999999,
-                'version'     => $request->version,
+                'version' => $request->version,
             ])
             ->assertSessionHasErrors('tax_rate_id');
 
@@ -120,13 +120,13 @@ class PriceOptionTaxTest extends TestCase
         $ppn12 = TaxRate::where('rate', 0.1200)->firstOrFail();
 
         $option = $item->priceOptions()->create([
-            'kind'               => 'vendor',
-            'label'              => 'Vendor 12%',
-            'cost_price'         => 500000,
+            'kind' => 'vendor',
+            'label' => 'Vendor 12%',
+            'cost_price' => 500000,
             'price_includes_tax' => true,
-            'tax_rate_id'        => $ppn12->id,
-            'is_selected'        => true,
-            'source'             => 'manual',
+            'tax_rate_id' => $ppn12->id,
+            'is_selected' => true,
+            'source' => 'manual',
         ]);
 
         $response = $this->actingAs($pic)->getJson("/requests/{$request->id}/detail");

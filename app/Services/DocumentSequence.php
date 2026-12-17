@@ -12,11 +12,11 @@ class DocumentSequence
         // Insert baris jika belum ada (idempotent). Race aman karena unique (scope,period).
         DB::table('document_sequences')
             ->insertOrIgnore([
-                'scope'        => $scope,
-                'period'       => $period,
-                'last_number'  => 0,
-                'created_at'   => now(),
-                'updated_at'   => now(),
+                'scope' => $scope,
+                'period' => $period,
+                'last_number' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
 
         // Lock baris untuk transaksi ini, lalu increment.
@@ -40,7 +40,7 @@ class DocumentSequence
             ->where('id', $row->id)
             ->update([
                 'last_number' => $next,
-                'updated_at'  => now(),
+                'updated_at' => now(),
             ]);
 
         return $next;

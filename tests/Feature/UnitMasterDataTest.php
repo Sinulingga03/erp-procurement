@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Extraction\ExtractionService;
+use Database\Seeders\UnitSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class UnitMasterDataTest extends TestCase
@@ -29,7 +32,7 @@ class UnitMasterDataTest extends TestCase
             ['name' => 'Purchasing Test', 'password' => bcrypt('password')]
         );
 
-        $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super-admin']);
+        $role = Role::firstOrCreate(['name' => 'super-admin']);
         $this->user()->syncRoles([$role]);
     }
 
@@ -41,7 +44,7 @@ class UnitMasterDataTest extends TestCase
     #[Test]
     public function unit_seeder_registers_every_code_from_csv(): void
     {
-        $this->seed(\Database\Seeders\UnitSeeder::class);
+        $this->seed(UnitSeeder::class);
 
         foreach ($this->expectedCodes as $code) {
             $this->assertTrue(
@@ -54,7 +57,7 @@ class UnitMasterDataTest extends TestCase
     #[Test]
     public function unit_codes_are_unique_and_named(): void
     {
-        $this->seed(\Database\Seeders\UnitSeeder::class);
+        $this->seed(UnitSeeder::class);
 
         $this->assertSame(
             Unit::count(),
@@ -72,7 +75,7 @@ class UnitMasterDataTest extends TestCase
     #[Test]
     public function units_page_can_render_every_row(): void
     {
-        $this->seed(\Database\Seeders\UnitSeeder::class);
+        $this->seed(UnitSeeder::class);
 
         $response = $this->actingAs($this->user())->get(route('units.index', ['per_page' => -1]));
         $response->assertOk();
@@ -88,9 +91,9 @@ class UnitMasterDataTest extends TestCase
     #[Test]
     public function extraction_maps_csv_codes_to_unit_ids(): void
     {
-        $this->seed(\Database\Seeders\UnitSeeder::class);
+        $this->seed(UnitSeeder::class);
 
-        $service = app(\App\Services\Extraction\ExtractionService::class);
+        $service = app(ExtractionService::class);
         $method = new \ReflectionMethod($service, 'resolveUnit');
         $method->setAccessible(true);
 

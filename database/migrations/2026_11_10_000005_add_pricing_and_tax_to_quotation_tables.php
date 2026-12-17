@@ -45,7 +45,7 @@ return new class extends Migration
             $table->dropColumn([
                 'tax_mode', 'tax_rate_id', 'tax_rate_snapshot',
                 'subtotal', 'tax_amount', 'total', 'print_remark_columns',
-                'approved_by', 'approved_at', 'return_reason'
+                'approved_by', 'approved_at', 'return_reason',
             ]);
         });
     }

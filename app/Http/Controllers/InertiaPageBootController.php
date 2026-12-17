@@ -12,7 +12,7 @@ class InertiaPageBootController extends Controller
     {
         $page = $vault->pull($token);
 
-        if (!is_array($page)) {
+        if (! is_array($page)) {
             // Token tidak valid/kadaluarsa — kembalikan 410 supaya klien bisa reload sekali
             abort(410, 'Data halaman kedaluwarsa. Silakan muat ulang halaman.');
         }

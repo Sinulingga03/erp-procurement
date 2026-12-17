@@ -5,10 +5,6 @@ namespace Tests\Feature;
 use App\Models\Attachment;
 use App\Models\Customer;
 use App\Models\ExtractionRun;
-use App\Models\Item;
-use App\Models\Request as RequestModel;
-use App\Models\RequestItem;
-use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vessel;
 use App\Services\Extraction\ExcelRequestParser;
@@ -16,6 +12,7 @@ use App\Services\Extraction\ExtractionService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class PhaseThreeXlsxExtractionTest extends TestCase
@@ -120,7 +117,7 @@ class PhaseThreeXlsxExtractionTest extends TestCase
         // ExtractionRun recorded
         $this->assertDatabaseHas('extraction_runs', [
             'request_id' => $request->id,
-            'status'     => 'success',
+            'status' => 'success',
         ]);
 
         // Attachment linked
@@ -135,7 +132,7 @@ class PhaseThreeXlsxExtractionTest extends TestCase
             ['email' => 'xlsx-preview@sillo.test'],
             ['name' => 'XLSX Preview', 'password' => bcrypt('password')]
         );
-        $superRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'web']);
+        $superRole = Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'web']);
         if (! $user->hasRole('super-admin')) {
             $user->assignRole($superRole);
         }

@@ -2,12 +2,14 @@
 
 namespace App\Services\Extraction;
 
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 
 class PdfTextExtractor
 {
     private string $binary;
+
     private bool $useTableMode;
 
     public function __construct(?string $binary = null, bool $useTableMode = true)
@@ -39,7 +41,7 @@ class PdfTextExtractor
         return trim($result->output());
     }
 
-    private function run(array $args): \Illuminate\Contracts\Process\ProcessResult
+    private function run(array $args): ProcessResult
     {
         return Process::timeout(60)->run(array_merge([$this->binary], $args));
     }

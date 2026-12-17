@@ -27,118 +27,118 @@ use Throwable;
 class ExcelRequestParser
 {
     private const HEADER_LABELS = [
-        'REQUISITION NO'      => 'request_number',
-        'REQUISITION NO.'     => 'request_number',
-        'REQUEST NO'          => 'request_number',
-        'REQUEST NO.'         => 'request_number',
-        'REQUEST NUMBER'      => 'request_number',
-        'PR NO'               => 'request_number',
-        'PR NO.'              => 'request_number',
-        'NO PR'               => 'request_number',
-        'MR NUMBER'           => 'request_number',
-        'MR NO'               => 'request_number',
-        'NO. MR'              => 'request_number',
-        'NO. PERMINTAAN'      => 'request_number',
-        'NOMOR PERMINTAAN'    => 'request_number',
+        'REQUISITION NO' => 'request_number',
+        'REQUISITION NO.' => 'request_number',
+        'REQUEST NO' => 'request_number',
+        'REQUEST NO.' => 'request_number',
+        'REQUEST NUMBER' => 'request_number',
+        'PR NO' => 'request_number',
+        'PR NO.' => 'request_number',
+        'NO PR' => 'request_number',
+        'MR NUMBER' => 'request_number',
+        'MR NO' => 'request_number',
+        'NO. MR' => 'request_number',
+        'NO. PERMINTAAN' => 'request_number',
+        'NOMOR PERMINTAAN' => 'request_number',
 
-        'REQUESTED DATE'      => 'request_date',
-        'REQUEST DATE'        => 'request_date',
-        'PR DATE'             => 'request_date',
-        'TANGGAL PERMINTAAN'  => 'request_date',
-        'TANGGAL'             => 'request_date',
-        'DATE'                => 'request_date',
+        'REQUESTED DATE' => 'request_date',
+        'REQUEST DATE' => 'request_date',
+        'PR DATE' => 'request_date',
+        'TANGGAL PERMINTAAN' => 'request_date',
+        'TANGGAL' => 'request_date',
+        'DATE' => 'request_date',
 
-        'VESSEL NAME'         => 'vessel',
-        'VESSEL'              => 'vessel',
-        'NAMA KAPAL'          => 'vessel',
-        'KAPAL'               => 'vessel',
-        'SHIP NAME'           => 'vessel',
+        'VESSEL NAME' => 'vessel',
+        'VESSEL' => 'vessel',
+        'NAMA KAPAL' => 'vessel',
+        'KAPAL' => 'vessel',
+        'SHIP NAME' => 'vessel',
 
-        'CREATED BY'          => 'ordered_by',
-        'ORDERED BY'          => 'ordered_by',
-        'REQUESTED BY'        => 'ordered_by',
-        'REQUESTOR'           => 'ordered_by',
-        'PEMESAN'             => 'ordered_by',
-        'DIMINTA OLEH'        => 'ordered_by',
+        'CREATED BY' => 'ordered_by',
+        'ORDERED BY' => 'ordered_by',
+        'REQUESTED BY' => 'ordered_by',
+        'REQUESTOR' => 'ordered_by',
+        'PEMESAN' => 'ordered_by',
+        'DIMINTA OLEH' => 'ordered_by',
 
-        'COMPANY'             => 'customer',
-        'CUSTOMER'            => 'customer',
-        'OWNER'               => 'customer',
-        'PERUSAHAAN'          => 'customer',
+        'COMPANY' => 'customer',
+        'CUSTOMER' => 'customer',
+        'OWNER' => 'customer',
+        'PERUSAHAAN' => 'customer',
     ];
 
     /** Label dekoratif: disimpan sebagai catatan header, bukan field utama. */
     private const CONTEXT_LABELS = [
-        'EQUIPMENT'      => 'Equipment',
-        'ITEM GROUP'     => 'Group',
-        'PRIORITY'       => 'Priority',
-        'DEPARTMENT'     => 'Department',
-        'DEPT'           => 'Department',
-        "MAKER'S NAME"   => 'Maker',
-        'MAKER'          => 'Maker',
-        'TYPE / MODEL'   => 'Type/Model',
-        'TYPE'           => 'Type',
-        'MODEL'          => 'Model',
-        'SERIAL NO.'     => 'Serial',
-        'SERIAL NO'      => 'Serial',
-        'ANY SUPPORTING DOCS'      => 'Docs',
-        'ANY SUPPORTING DOCUMENT'  => 'Docs',
-        'SUPPORTING DOCS'          => 'Docs',
-        'REVIEWED/ ACK BY'         => 'Reviewed',
-        'REVIEWED/ACK BY'          => 'Reviewed',
-        'REVIEW /ACK BY'           => 'Reviewed',
-        'REVIEW/ACK BY'            => 'Reviewed',
-        'APPROVED BY'              => 'Approved',
-        'CHECKED BY'               => 'Checked',
-        'PREPARED BY'              => 'Prepared',
+        'EQUIPMENT' => 'Equipment',
+        'ITEM GROUP' => 'Group',
+        'PRIORITY' => 'Priority',
+        'DEPARTMENT' => 'Department',
+        'DEPT' => 'Department',
+        "MAKER'S NAME" => 'Maker',
+        'MAKER' => 'Maker',
+        'TYPE / MODEL' => 'Type/Model',
+        'TYPE' => 'Type',
+        'MODEL' => 'Model',
+        'SERIAL NO.' => 'Serial',
+        'SERIAL NO' => 'Serial',
+        'ANY SUPPORTING DOCS' => 'Docs',
+        'ANY SUPPORTING DOCUMENT' => 'Docs',
+        'SUPPORTING DOCS' => 'Docs',
+        'REVIEWED/ ACK BY' => 'Reviewed',
+        'REVIEWED/ACK BY' => 'Reviewed',
+        'REVIEW /ACK BY' => 'Reviewed',
+        'REVIEW/ACK BY' => 'Reviewed',
+        'APPROVED BY' => 'Approved',
+        'CHECKED BY' => 'Checked',
+        'PREPARED BY' => 'Prepared',
     ];
 
     /** Alias label kolom tabel → peran internal. */
     private const COLUMN_LABELS = [
-        'NO'               => 'no',
-        'NO.'              => 'no',
-        '#'                => 'no',
-        'ITEM NO'          => 'item_code',
-        'ITEM NO.'         => 'item_code',
-        'ITEM CODE'        => 'item_code',
-        'KODE'             => 'item_code',
-        'KODE BARANG'      => 'item_code',
-        'PART NO'          => 'item_code',
-        'PART NO.'         => 'item_code',
-        'PART NUMBER'      => 'item_code',
-        'IMPA'             => 'item_code',
+        'NO' => 'no',
+        'NO.' => 'no',
+        '#' => 'no',
+        'ITEM NO' => 'item_code',
+        'ITEM NO.' => 'item_code',
+        'ITEM CODE' => 'item_code',
+        'KODE' => 'item_code',
+        'KODE BARANG' => 'item_code',
+        'PART NO' => 'item_code',
+        'PART NO.' => 'item_code',
+        'PART NUMBER' => 'item_code',
+        'IMPA' => 'item_code',
         'ITEM DESCRIPTION' => 'name',
-        'DESCRIPTION'      => 'name',
-        'ITEM NAME'        => 'name',
-        'NAMA BARANG'      => 'name',
-        'URAIAN'           => 'name',
-        'MATERIAL'         => 'name',
-        'UNIT'             => 'unit',
-        'SATUAN'           => 'unit',
-        'UOM'              => 'unit',
-        'QTY'              => 'qty',
-        'REQD'             => 'qty',
-        'REQ QTY'          => 'qty',
-        'REQUEST QTY'      => 'qty',
-        'QUANTITY'         => 'qty',
-        'JUMLAH'           => 'qty',
-        'ROB'              => 'rob_qty',
-        'ROB QTY'          => 'rob_qty',
-        'APP'              => 'app_qty',
-        'APP QTY'          => 'app_qty',
-        'APPROVED QTY'     => 'app_qty',
-        'REMARKS'          => 'remark',
-        'REMARK'           => 'remark',
-        'KETERANGAN'       => 'remark',
-        'NOTE'             => 'remark',
-        'NOTES'            => 'remark',
-        'MAKER'            => 'maker',
-        'BRAND'            => 'maker',
-        'MERK'             => 'maker',
-        'UNIT PRICE'       => 'ignore',
-        'HARGA'            => 'ignore',
-        'PRICE'            => 'ignore',
-        'TOTAL'            => 'ignore',
+        'DESCRIPTION' => 'name',
+        'ITEM NAME' => 'name',
+        'NAMA BARANG' => 'name',
+        'URAIAN' => 'name',
+        'MATERIAL' => 'name',
+        'UNIT' => 'unit',
+        'SATUAN' => 'unit',
+        'UOM' => 'unit',
+        'QTY' => 'qty',
+        'REQD' => 'qty',
+        'REQ QTY' => 'qty',
+        'REQUEST QTY' => 'qty',
+        'QUANTITY' => 'qty',
+        'JUMLAH' => 'qty',
+        'ROB' => 'rob_qty',
+        'ROB QTY' => 'rob_qty',
+        'APP' => 'app_qty',
+        'APP QTY' => 'app_qty',
+        'APPROVED QTY' => 'app_qty',
+        'REMARKS' => 'remark',
+        'REMARK' => 'remark',
+        'KETERANGAN' => 'remark',
+        'NOTE' => 'remark',
+        'NOTES' => 'remark',
+        'MAKER' => 'maker',
+        'BRAND' => 'maker',
+        'MERK' => 'maker',
+        'UNIT PRICE' => 'ignore',
+        'HARGA' => 'ignore',
+        'PRICE' => 'ignore',
+        'TOTAL' => 'ignore',
     ];
 
     private const STOP_MARKERS = [
@@ -194,10 +194,10 @@ class ExcelRequestParser
         }
 
         return $best ?? [
-            'header'           => $this->emptyHeader(),
-            'items'            => [],
+            'header' => $this->emptyHeader(),
+            'items' => [],
             'field_confidence' => [],
-            'doc_type'         => null,
+            'doc_type' => null,
         ];
     }
 
@@ -238,6 +238,7 @@ class ExcelRequestParser
                                 : $value;
                         }
                     }
+
                     continue;
                 }
 
@@ -278,7 +279,7 @@ class ExcelRequestParser
                 }
 
                 $name = $this->cell($cells, $columns, 'name');
-                $no   = $this->cell($cells, $columns, 'no');
+                $no = $this->cell($cells, $columns, 'no');
                 $qtyCell = $this->cell($cells, $columns, 'qty');
                 $unitCell = $this->cell($cells, $columns, 'unit');
 
@@ -286,6 +287,7 @@ class ExcelRequestParser
                 if ($name !== null && $no === null && $qtyCell === null) {
                     if ($this->looksLikeCategory($name)) {
                         $category = $this->cleanName(preg_replace('/^[A-Z0-9]{1,3}[\.\)]\s*/i', '', $name));
+
                         continue;
                     }
 
@@ -294,14 +296,15 @@ class ExcelRequestParser
                         $suffix = $this->cleanName($name);
                         if ($suffix !== '') {
                             $last = count($items) - 1;
-                            $items[$last]['name_raw'] = $this->cleanName($items[$last]['name_raw'] . ' ' . $suffix);
+                            $items[$last]['name_raw'] = $this->cleanName($items[$last]['name_raw'].' '.$suffix);
 
                             $contCode = $this->cell($cells, $columns, 'item_code');
                             if (($items[$last]['item_code'] ?? null) === null && $contCode !== null && $contCode !== '') {
                                 $items[$last]['item_code'] = $contCode;
-                                $items[$last]['spec'] = trim('Item No: ' . $contCode . ($items[$last]['spec'] ? '; ' . $items[$last]['spec'] : ''));
+                                $items[$last]['spec'] = trim('Item No: '.$contCode.($items[$last]['spec'] ? '; '.$items[$last]['spec'] : ''));
                             }
                         }
+
                         continue;
                     }
                 }
@@ -324,29 +327,29 @@ class ExcelRequestParser
 
                 $lineNo++;
 
-                $rawQty  = $qtyCell;
+                $rawQty = $qtyCell;
                 $rawUnit = $unitCell;
                 [$quantity, $unitFromQty] = $this->parseQty($rawQty);
                 $unit = $this->cleanUnit($rawUnit) ?? $unitFromQty;
 
                 $itemCode = $this->cell($cells, $columns, 'item_code');
-                $rob      = $this->parseQty($this->cell($cells, $columns, 'rob_qty'))[0];
-                $app      = $this->parseQty($this->cell($cells, $columns, 'app_qty'))[0];
-                $remark   = $this->cell($cells, $columns, 'remark');
-                $maker    = $this->cell($cells, $columns, 'maker');
+                $rob = $this->parseQty($this->cell($cells, $columns, 'rob_qty'))[0];
+                $app = $this->parseQty($this->cell($cells, $columns, 'app_qty'))[0];
+                $remark = $this->cell($cells, $columns, 'remark');
+                $maker = $this->cell($cells, $columns, 'maker');
 
                 $specParts = [];
                 if ($itemCode !== null && $itemCode !== '') {
-                    $specParts[] = 'Item No: ' . $itemCode;
+                    $specParts[] = 'Item No: '.$itemCode;
                 }
                 if ($maker !== null && $maker !== '' && ! $this->isNoise($maker)) {
-                    $specParts[] = 'Maker: ' . $maker;
+                    $specParts[] = 'Maker: '.$maker;
                 }
                 if ($rob !== null) {
-                    $specParts[] = 'ROB: ' . $this->trimNumber($rob);
+                    $specParts[] = 'ROB: '.$this->trimNumber($rob);
                 }
                 if ($app !== null) {
-                    $specParts[] = 'App: ' . $this->trimNumber($app);
+                    $specParts[] = 'App: '.$this->trimNumber($app);
                 }
                 if ($remark !== null && $remark !== '' && ! $this->isNoise($remark)) {
                     $specParts[] = $remark;
@@ -355,28 +358,28 @@ class ExcelRequestParser
                 $confidence = $this->scoreConfidence($quantity, $unit, $itemCode);
 
                 $items[] = [
-                    'line_no'     => $lineNo,
-                    'name_raw'    => $this->cleanName($name),
-                    'quantity'    => $quantity,
-                    'unit'        => $unit,
-                    'spec'        => $specParts ? implode('; ', $specParts) : null,
-                    'confidence'  => $confidence,
-                    'item_code'   => $itemCode,
-                    'maker'       => $maker,
+                    'line_no' => $lineNo,
+                    'name_raw' => $this->cleanName($name),
+                    'quantity' => $quantity,
+                    'unit' => $unit,
+                    'spec' => $specParts ? implode('; ', $specParts) : null,
+                    'confidence' => $confidence,
+                    'item_code' => $itemCode,
+                    'maker' => $maker,
                     'part_number' => null,
-                    'rob_qty'     => $rob,
-                    'app_qty'     => $app,
-                    'category'    => $category,
-                    'remark'      => $remark,
+                    'rob_qty' => $rob,
+                    'app_qty' => $app,
+                    'category' => $category,
+                    'remark' => $remark,
                 ];
             }
         }
 
         return [
-            'header'           => $header,
-            'items'            => $items,
+            'header' => $header,
+            'items' => $items,
             'field_confidence' => $this->confidenceFor($header),
-            'doc_type'         => $items !== [] ? 'spreadsheet_requisition' : null,
+            'doc_type' => $items !== [] ? 'spreadsheet_requisition' : null,
         ];
     }
 
@@ -409,7 +412,7 @@ class ExcelRequestParser
 
     private function cellText(Worksheet $sheet, int $col, int $row): string
     {
-        $coordinate = Coordinate::stringFromColumnIndex($col) . $row;
+        $coordinate = Coordinate::stringFromColumnIndex($col).$row;
         $cell = $sheet->getCell($coordinate);
         $value = $cell->getCalculatedValue();
 
@@ -461,7 +464,7 @@ class ExcelRequestParser
         ];
 
         foreach ($formats as $format) {
-            $dt = \DateTime::createFromFormat('!' . $format, $value);
+            $dt = \DateTime::createFromFormat('!'.$format, $value);
             if ($dt instanceof \DateTime && $dt->format($format) === $value) {
                 return $dt->format('Y-m-d');
             }
@@ -539,6 +542,7 @@ class ExcelRequestParser
             if (isset(self::HEADER_LABELS[$label]) || isset(self::CONTEXT_LABELS[$label])) {
                 return null; // sel di kanan adalah label lain, bukan nilai
             }
+
             return $text;
         }
 
@@ -704,7 +708,7 @@ class ExcelRequestParser
     {
         $value = strtoupper($this->cleanText($value));
 
-        return trim($value, " :");
+        return trim($value, ' :');
     }
 
     private function scoreConfidence(?float $qty, ?string $unit, ?string $itemCode): float
@@ -728,12 +732,12 @@ class ExcelRequestParser
     {
         return [
             'request_number' => null,
-            'request_date'   => null,
-            'customer'       => null,
-            'vessel'         => null,
-            'ordered_by'     => null,
-            'notes'          => null,
-            'company'        => null,
+            'request_date' => null,
+            'customer' => null,
+            'vessel' => null,
+            'ordered_by' => null,
+            'notes' => null,
+            'company' => null,
         ];
     }
 

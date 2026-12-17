@@ -2,9 +2,10 @@
 
 namespace App\Services\Extraction;
 
+use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\IOFactory;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use RuntimeException;
 
@@ -36,7 +37,7 @@ class ExcelTextExtractor
             $cells = [];
 
             foreach ($sheet->getColumnIterator('A', $highestCol) as $column) {
-                $cell = $sheet->getCell($column->getColumnIndex() . $row);
+                $cell = $sheet->getCell($column->getColumnIndex().$row);
                 $val = $this->displayValue($cell);
                 if ($val !== '') {
                     $cells[] = $val;
@@ -68,7 +69,7 @@ class ExcelTextExtractor
 
             for ($row = 1; $row <= $limitRow; $row++) {
                 foreach ($sheet->getColumnIterator('A', $limitCol) as $column) {
-                    $value = $sheet->getCell($column->getColumnIndex() . $row)->getValue();
+                    $value = $sheet->getCell($column->getColumnIndex().$row)->getValue();
                     if ($value !== null && $value !== '') {
                         $score++;
                     }
@@ -84,7 +85,7 @@ class ExcelTextExtractor
         return $best;
     }
 
-    private function displayValue(\PhpOffice\PhpSpreadsheet\Cell\Cell $cell): string
+    private function displayValue(Cell $cell): string
     {
         $value = $cell->getCalculatedValue();
 

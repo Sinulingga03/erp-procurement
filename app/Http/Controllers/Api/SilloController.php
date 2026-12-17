@@ -25,10 +25,10 @@ class SilloController extends Controller
             ->whereNotNull('po_no')
             ->where(function ($query) use ($search) {
                 $query->where('no_do', 'like', "%{$search}%")
-                      ->orWhere('po_no', 'like', "%{$search}%")
-                      ->orWhere('ship', 'like', "%{$search}%")
-                      ->orWhere('company', 'like', "%{$search}%")
-                      ->orWhere('pr_no', 'like', "%{$search}%");
+                    ->orWhere('po_no', 'like', "%{$search}%")
+                    ->orWhere('ship', 'like', "%{$search}%")
+                    ->orWhere('company', 'like', "%{$search}%")
+                    ->orWhere('pr_no', 'like', "%{$search}%");
             })
             ->select([
                 'id',
@@ -48,6 +48,7 @@ class SilloController extends Controller
 
         return response()->json($results->map(function ($row) {
             $doDisplay = $row->no_do ?: '(Belum ada DO)';
+
             return [
                 'id' => $row->id,
                 'do_number' => $row->no_do,

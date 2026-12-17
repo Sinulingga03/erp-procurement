@@ -20,10 +20,12 @@ use App\Models\Vessel;
 class RequestNumberResolver
 {
     private const PREFIXES = ['PR', 'REQ', 'REQN', 'MR', 'REQUISITION', 'REQUEST'];
+
     private const LEGAL_PREFIXES = ['PT', 'CV', 'UD', 'PD', 'PT.', 'CV.'];
 
     private ?array $customerCodes = null;
-    private ?array $vesselCodes   = null;
+
+    private ?array $vesselCodes = null;
 
     /**
      * @return array{
@@ -41,15 +43,15 @@ class RequestNumberResolver
     public function resolve(?string $requestNumber): array
     {
         $empty = [
-            'customer_id'          => null,
-            'vessel_id'            => null,
-            'company_code'         => null,
-            'vessel_code'          => null,
-            'source'               => 'none',
-            'confidence'           => 0.0,
-            'needs_confirmation'   => true,
-            'rule_id'              => null,
-            'evidence_count'       => 0,
+            'customer_id' => null,
+            'vessel_id' => null,
+            'company_code' => null,
+            'vessel_code' => null,
+            'source' => 'none',
+            'confidence' => 0.0,
+            'needs_confirmation' => true,
+            'rule_id' => null,
+            'evidence_count' => 0,
         ];
 
         if ($this->isAmbiguousDstNumber($requestNumber)) {
@@ -74,16 +76,16 @@ class RequestNumberResolver
             $prefixVesselId = (int) $prefixRule->vessel_id;
 
             return [
-                'customer_id'        => $prefixRule->customer_id
+                'customer_id' => $prefixRule->customer_id
                     ?: Vessel::whereKey($prefixVesselId)->value('customer_id'),
-                'vessel_id'          => $prefixVesselId,
-                'company_code'       => $segments[0],
-                'vessel_code'        => Vessel::whereKey($prefixVesselId)->value('code'),
-                'source'             => 'rule',
-                'confidence'         => round((float) $prefixRule->confidence, 2),
+                'vessel_id' => $prefixVesselId,
+                'company_code' => $segments[0],
+                'vessel_code' => Vessel::whereKey($prefixVesselId)->value('code'),
+                'source' => 'rule',
+                'confidence' => round((float) $prefixRule->confidence, 2),
                 'needs_confirmation' => (float) $prefixRule->confidence < 0.90,
-                'rule_id'            => $prefixRule->id,
-                'evidence_count'     => $prefixRule->evidence_count,
+                'rule_id' => $prefixRule->id,
+                'evidence_count' => $prefixRule->evidence_count,
             ];
         }
 
@@ -106,29 +108,29 @@ class RequestNumberResolver
         }
 
         $customerId = null;
-        $vesselId   = null;
+        $vesselId = null;
         $confidence = 0.0;
-        $source     = 'none';
-        $ruleId     = null;
-        $evidence   = 0;
+        $source = 'none';
+        $ruleId = null;
+        $evidence = 0;
 
         // Coba exact rule
         if ($exactRule !== null) {
             $customerId = $exactRule->customer_id;
-            $vesselId   = $exactRule->vessel_id;
+            $vesselId = $exactRule->vessel_id;
             $confidence = (float) $exactRule->confidence;
-            $source     = 'rule';
-            $ruleId     = $exactRule->id;
-            $evidence   = $exactRule->evidence_count;
+            $source = 'rule';
+            $ruleId = $exactRule->id;
+            $evidence = $exactRule->evidence_count;
         }
         // Fallback: company rule → customer_id diketahui, vessel di-resolve dari master
         elseif ($companyRule !== null) {
             $customerId = $companyRule->customer_id;
-            $vesselId   = $vesselCode !== null ? $this->vesselId($vesselCode) : null;
+            $vesselId = $vesselCode !== null ? $this->vesselId($vesselCode) : null;
             $confidence = (float) $companyRule->confidence;
-            $source     = 'rule';
-            $ruleId     = $companyRule->id;
-            $evidence   = $companyRule->evidence_count;
+            $source = 'rule';
+            $ruleId = $companyRule->id;
+            $evidence = $companyRule->evidence_count;
         }
 
         // 3) Master vessel code → vessel_id + customer via vessel
@@ -138,8 +140,8 @@ class RequestNumberResolver
                 $customerId ??= Vessel::whereKey($vesselId)->value('customer_id');
                 if ($source === 'none') {
                     $confidence = 0.85;
-                    $source     = 'vessel_master';
-                    $evidence   = 1;
+                    $source = 'vessel_master';
+                    $evidence = 1;
                 }
             }
         }
@@ -153,8 +155,8 @@ class RequestNumberResolver
                 $customerId ??= Vessel::whereKey($vesselId)->value('customer_id');
                 if ($source === 'none') {
                     $confidence = 0.85;
-                    $source     = 'vessel_master';
-                    $evidence   = 1;
+                    $source = 'vessel_master';
+                    $evidence = 1;
                 }
             }
         }
@@ -164,13 +166,13 @@ class RequestNumberResolver
             foreach ($segments as $segment) {
                 $candidate = $this->vesselId($segment);
                 if ($candidate !== null) {
-                    $vesselId   = $candidate;
+                    $vesselId = $candidate;
                     $vesselCode = $segment;
                     $customerId ??= Vessel::whereKey($candidate)->value('customer_id');
                     if ($source === 'none') {
                         $confidence = 0.80;
-                        $source     = 'vessel_master';
-                        $evidence   = 1;
+                        $source = 'vessel_master';
+                        $evidence = 1;
                     }
                     break;
                 }
@@ -182,8 +184,8 @@ class RequestNumberResolver
             $customerId = $this->customerId($companyCode);
             if ($customerId !== null && $source === 'none') {
                 $confidence = 0.75;
-                $source     = 'customer_master';
-                $evidence   = 1;
+                $source = 'customer_master';
+                $evidence = 1;
             }
         }
 
@@ -191,12 +193,12 @@ class RequestNumberResolver
             foreach ($segments as $segment) {
                 $candidate = $this->customerId($segment);
                 if ($candidate !== null) {
-                    $customerId   = $candidate;
+                    $customerId = $candidate;
                     $companyCode ??= $segment;
                     if ($source === 'none') {
                         $confidence = 0.70;
-                        $source     = 'customer_master';
-                        $evidence   = 1;
+                        $source = 'customer_master';
+                        $evidence = 1;
                     }
                     break;
                 }
@@ -211,15 +213,15 @@ class RequestNumberResolver
         $needsConfirmation = $confidence < 0.90 || $source === 'none';
 
         return [
-            'customer_id'        => $customerId,
-            'vessel_id'          => $vesselId,
-            'company_code'       => $companyCode,
-            'vessel_code'        => $vesselCode,
-            'source'             => $source,
-            'confidence'         => round($confidence, 2),
+            'customer_id' => $customerId,
+            'vessel_id' => $vesselId,
+            'company_code' => $companyCode,
+            'vessel_code' => $vesselCode,
+            'source' => $source,
+            'confidence' => round($confidence, 2),
             'needs_confirmation' => $needsConfirmation,
-            'rule_id'            => $ruleId,
-            'evidence_count'     => $evidence,
+            'rule_id' => $ruleId,
+            'evidence_count' => $evidence,
         ];
     }
 

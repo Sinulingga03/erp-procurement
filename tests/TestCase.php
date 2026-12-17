@@ -2,8 +2,15 @@
 
 namespace Tests;
 
+use App\Models\Customer;
+use App\Models\Item;
+use App\Models\TaxRate;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\Vessel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Spatie\Permission\Models\Role;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -36,48 +43,48 @@ abstract class TestCase extends BaseTestCase
         ];
 
         foreach ($roles as $role) {
-            \Spatie\Permission\Models\Role::firstOrCreate([
+            Role::firstOrCreate([
                 'name' => $role,
                 'guard_name' => 'web',
             ]);
         }
 
-        $admin = \App\Models\User::firstOrCreate(
+        $admin = User::firstOrCreate(
             ['email' => 'doski@sillo.group'],
             ['name' => 'Admin Test', 'password' => bcrypt('password')]
         );
         $admin->syncRoles(['super-admin']);
 
         // Akun fixture yang dipakai test lama.
-        $procAdmin = \App\Models\User::firstOrCreate(
+        $procAdmin = User::firstOrCreate(
             ['email' => 'admin@sillo.test'],
             ['name' => 'Admin Procurement Test', 'password' => bcrypt('password')]
         );
         $procAdmin->syncRoles(['admin-procurement']);
 
-        $pic = \App\Models\User::firstOrCreate(
+        $pic = User::firstOrCreate(
             ['email' => 'purchasing@sillo.test'],
             ['name' => 'Purchasing Test', 'password' => bcrypt('password')]
         );
         $pic->syncRoles(['pic-purchasing']);
 
         // Master data minimal: beberapa test memakai Customer::first() dst.
-        $customer = \App\Models\Customer::firstOrCreate(
+        $customer = Customer::firstOrCreate(
             ['code' => 'CUST-SEED-01'],
             ['name' => 'PT Sillo Nusantara', 'is_active' => true]
         );
 
-        \App\Models\Vessel::firstOrCreate(
+        Vessel::firstOrCreate(
             ['code' => 'VES-SEED-01'],
             ['customer_id' => $customer->id, 'name' => 'KM Sillo Sejahtera', 'is_active' => true]
         );
 
-        $unit = \App\Models\Unit::firstOrCreate(
+        $unit = Unit::firstOrCreate(
             ['code' => 'PCS'],
             ['name' => 'Piece', 'is_active' => true]
         );
 
-        \App\Models\Item::firstOrCreate(
+        Item::firstOrCreate(
             ['code' => 'ITEM-SEED-01'],
             ['name' => 'Safety Helmet Standard', 'unit_id' => $unit->id, 'is_active' => true]
         );
@@ -89,7 +96,7 @@ abstract class TestCase extends BaseTestCase
             ['name' => 'PPN 11%', 'rate' => 0.11],
             ['name' => 'PPN 12%', 'rate' => 0.12],
         ] as $tax) {
-            \App\Models\TaxRate::firstOrCreate(['name' => $tax['name']], ['rate' => $tax['rate'], 'active' => true]);
+            TaxRate::firstOrCreate(['name' => $tax['name']], ['rate' => $tax['rate'], 'active' => true]);
         }
     }
 }

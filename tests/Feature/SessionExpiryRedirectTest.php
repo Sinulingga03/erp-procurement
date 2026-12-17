@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Route;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class SessionExpiryRedirectTest extends TestCase
@@ -66,6 +65,7 @@ class SessionExpiryRedirectTest extends TestCase
     private function inertiaVersion(): ?string
     {
         $manifest = public_path('build/manifest.json');
+
         return file_exists($manifest) ? hash_file('xxh128', $manifest) : null;
     }
 }

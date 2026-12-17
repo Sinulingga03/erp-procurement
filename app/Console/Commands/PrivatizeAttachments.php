@@ -29,7 +29,7 @@ class PrivatizeAttachments extends Command
             ->orderBy('id')
             ->get();
 
-        $this->info(($dry ? '[DRY-RUN] ' : '') . 'Attachment kandidat: ' . $rows->count());
+        $this->info(($dry ? '[DRY-RUN] ' : '').'Attachment kandidat: '.$rows->count());
 
         $moved = 0;
         $missing = 0;
@@ -41,15 +41,17 @@ class PrivatizeAttachments extends Command
             if ($path === '' || str_contains($path, '..')) {
                 $this->warn("  #{$attachment->id} path tidak valid: {$attachment->file_path}");
                 $skipped++;
+
                 continue;
             }
 
             $onPublic = Storage::disk('public')->exists($path);
-            $onLocal  = Storage::disk('local')->exists($path);
+            $onLocal = Storage::disk('local')->exists($path);
 
             if (! $onPublic && ! $onLocal) {
                 $this->warn("  #{$attachment->id} berkas tidak ditemukan: {$path}");
                 $missing++;
+
                 continue;
             }
 
@@ -58,6 +60,7 @@ class PrivatizeAttachments extends Command
                     $attachment->forceFill(['is_private' => true])->save();
                 }
                 $skipped++;
+
                 continue;
             }
 
@@ -73,6 +76,7 @@ class PrivatizeAttachments extends Command
 
                 if (! Storage::disk('local')->exists($path)) {
                     $this->error("  gagal menulis ke disk lokal: {$path}");
+
                     continue;
                 }
 

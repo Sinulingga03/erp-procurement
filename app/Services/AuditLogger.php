@@ -24,16 +24,16 @@ class AuditLogger
         ?string $reason = null
     ): AuditLog {
         return AuditLog::create([
-            'user_id'        => $this->http->user()?->id,
-            'request_id'     => $request?->id,
-            'action'         => $action,
+            'user_id' => $this->http->user()?->id,
+            'request_id' => $request?->id,
+            'action' => $action,
             'auditable_type' => $auditable ? $auditable::class : null,
-            'auditable_id'   => $auditable?->getKey(),
-            'old_values'     => $old ?: null,
-            'new_values'     => $new ?: null,
-            'reason'         => $reason,
-            'ip_address'     => $this->http->ip(),
-            'user_agent'     => substr((string) $this->http->userAgent(), 0, 2000),
+            'auditable_id' => $auditable?->getKey(),
+            'old_values' => $old ?: null,
+            'new_values' => $new ?: null,
+            'reason' => $reason,
+            'ip_address' => $this->http->ip(),
+            'user_agent' => substr((string) $this->http->userAgent(), 0, 2000),
         ]);
     }
 }

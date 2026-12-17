@@ -1,4 +1,5 @@
 <?php
+
 return [
     'reset' => 'Password berhasil direset.',
     'sent' => 'Tautan reset password sudah dikirim ke email Anda.',

@@ -7,6 +7,10 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
 
 class LogsController extends Controller
 {
@@ -136,7 +140,7 @@ class LogsController extends Controller
         $logs = $query->latest('created_at')->get();
 
         // Excel export (reuse PhpSpreadsheet approach from DashboardController)
-        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet;
+        $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Activity Logs');
 
@@ -152,8 +156,8 @@ class LogsController extends Controller
         $sheet->fromArray($headers, null, 'A4');
         $headerStyle = $sheet->getStyle('A4:I4');
         $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFF');
-        $headerStyle->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setARGB('0F5C4D');
-        $headerStyle->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+        $headerStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('0F5C4D');
+        $headerStyle->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         $row = 5;
         foreach ($logs as $i => $log) {
@@ -175,7 +179,7 @@ class LogsController extends Controller
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
 
-        $writer = \PhpOffice\PhpSpreadsheet\IOFactory::createWriter($spreadsheet, 'Xlsx');
+        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
         $filename = 'activity-logs-'.now()->format('Ymd-His').'.xlsx';
 
         return response()->streamDownload(function () use ($writer) {
@@ -189,6 +193,7 @@ class LogsController extends Controller
     private function parseDateRange(string $range): array
     {
         $today = today()->startOfDay();
+
         return match ($range) {
             'yesterday' => [$today->copy()->subDay()->toDateTimeString(), $today->copy()->subDay()->endOfDay()->toDateTimeString()],
             '7days' => [$today->copy()->subDays(6)->toDateTimeString(), $today->endOfDay()->toDateTimeString()],

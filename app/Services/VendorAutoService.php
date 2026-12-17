@@ -44,7 +44,7 @@ class VendorAutoService
         if (! empty($words)) {
             usort($words, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
             $anchor = $words[0];
-            $candidatesQuery->whereRaw('LOWER(name) LIKE ?', ['%' . $anchor . '%']);
+            $candidatesQuery->whereRaw('LOWER(name) LIKE ?', ['%'.$anchor.'%']);
         }
 
         foreach ($candidatesQuery->get(['id', 'code', 'name', 'is_active']) as $candidate) {
@@ -61,10 +61,10 @@ class VendorAutoService
         } while (Vendor::withTrashed()->where('code', $code)->exists());
 
         return Vendor::create([
-            'code'             => $code,
-            'name'             => $cleanName,
+            'code' => $code,
+            'name' => $cleanName,
             'default_top_days' => 30,
-            'is_active'        => true,
+            'is_active' => true,
         ]);
     }
 }

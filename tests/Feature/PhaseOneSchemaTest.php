@@ -3,14 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\TaxRate;
-use Illuminate\Support\Facades\Schema;
+use Database\Seeders\TaxRateSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class PhaseOneSchemaTest extends TestCase
 {
     use DatabaseTransactions;
+
     #[Test]
     public function tax_rates_table_exists_with_expected_columns(): void
     {
@@ -27,7 +29,7 @@ class PhaseOneSchemaTest extends TestCase
     #[Test]
     public function tax_rate_seeder_provides_four_rates(): void
     {
-        $this->seed(\Database\Seeders\TaxRateSeeder::class);
+        $this->seed(TaxRateSeeder::class);
         $this->assertEquals(4, TaxRate::count());
         $this->assertEquals(
             ['0.0000', '0.1000', '0.1100', '0.1200'],

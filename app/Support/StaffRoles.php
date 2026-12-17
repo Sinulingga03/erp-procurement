@@ -20,7 +20,7 @@ class StaffRoles
     ];
 
     /** Role yang hanya melihat & menyetujui request (tanpa modul lain). */
-    public const APPROVER_ONLY = ['manajemen-purchasing','super-admin'];
+    public const APPROVER_ONLY = ['manajemen-purchasing', 'super-admin'];
 
     /**
      * Role operasional (semua kecuali approver-only): dipakai untuk akses
@@ -39,11 +39,11 @@ class StaffRoles
     /** Nilai siap pakai untuk middleware Spatie: "role:a|b|c". */
     public static function middleware(): string
     {
-        return 'role:' . implode('|', self::ALL);
+        return 'role:'.implode('|', self::ALL);
     }
 
     public static function operationalMiddleware(): string
     {
-        return 'role:' . implode('|', self::OPERATIONAL);
+        return 'role:'.implode('|', self::OPERATIONAL);
     }
 }

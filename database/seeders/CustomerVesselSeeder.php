@@ -81,8 +81,8 @@ class CustomerVesselSeeder extends Seeder
 
             if (! $customer) {
                 $customer = Customer::create([
-                    'code'      => sprintf('CUST-%03d', ++$seq),
-                    'name'      => $ownerName,
+                    'code' => sprintf('CUST-%03d', ++$seq),
+                    'name' => $ownerName,
                     'is_active' => true,
                 ]);
             }
@@ -95,17 +95,17 @@ class CustomerVesselSeeder extends Seeder
 
             if ($vessel) {
                 $vessel->update([
-                    'code'        => $r['code'],
-                    'name'        => $r['name'],
+                    'code' => $r['code'],
+                    'name' => $r['name'],
                     'customer_id' => $customer->id,
-                    'is_active'   => true,
+                    'is_active' => true,
                 ]);
             } else {
                 Vessel::create([
-                    'code'        => $r['code'],
-                    'name'        => $r['name'],
+                    'code' => $r['code'],
+                    'name' => $r['name'],
                     'customer_id' => $customer->id,
-                    'is_active'   => true,
+                    'is_active' => true,
                 ]);
             }
         }

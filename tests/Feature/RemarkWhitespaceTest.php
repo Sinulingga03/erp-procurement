@@ -27,26 +27,26 @@ class RemarkWhitespaceTest extends TestCase
     private function requestWithItem(User $user): array
     {
         $request = RequestModel::create([
-            'request_number'    => 'PR/SPACE/' . random_int(10000, 99999),
-            'customer_id'       => Customer::firstOrFail()->id,
-            'vessel_id'         => Vessel::firstOrFail()->id,
-            'pic_id'            => $user->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'PR/SPACE/'.random_int(10000, 99999),
+            'customer_id' => Customer::firstOrFail()->id,
+            'vessel_id' => Vessel::firstOrFail()->id,
+            'pic_id' => $user->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'in_pricing',
-            'version'           => 1,
+            'version' => 1,
         ]);
 
         $item = $request->items()->create([
-            'line_no'  => 1,
+            'line_no' => 1,
             'name_raw' => 'Item Remark',
-            'item_id'  => Item::firstOrFail()->id,
+            'item_id' => Item::firstOrFail()->id,
             'quantity' => 1,
         ]);
 
         $column = $request->remarkColumns()->create([
-            'label'              => 'Remark / Deskripsi',
-            'position'           => 1,
+            'label' => 'Remark / Deskripsi',
+            'position' => 1,
             'print_on_quotation' => true,
         ]);
 
@@ -62,12 +62,12 @@ class RemarkWhitespaceTest extends TestCase
 
         $this->actingAs($user)
             ->withHeaders([
-                'Accept'           => 'application/json',
+                'Accept' => 'application/json',
                 'X-Requested-With' => 'XMLHttpRequest',
             ])
             ->post(route('requests.items.remarks.update', [$request, $item]), [
                 'column_id' => $column->id,
-                'value'     => $typed,
+                'value' => $typed,
             ])
             ->assertStatus(200)
             ->assertJsonPath('value', $typed);

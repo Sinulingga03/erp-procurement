@@ -22,6 +22,7 @@ class InlinePriceOptionTest extends TestCase
             ['name' => 'Inline Price User', 'password' => bcrypt('password')]
         );
         $user->syncRoles(['finance-admin']);
+
         return $user;
     }
 
@@ -31,21 +32,21 @@ class InlinePriceOptionTest extends TestCase
         $vessel = Vessel::where('code', 'VES-SEED-01')->firstOrFail();
 
         $request = RequestModel::create([
-            'request_number'    => 'PR/INLINE/' . random_int(10000, 99999),
-            'customer_id'       => $customer->id,
-            'vessel_id'         => $vessel->id,
-            'pic_id'            => $user->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'PR/INLINE/'.random_int(10000, 99999),
+            'customer_id' => $customer->id,
+            'vessel_id' => $vessel->id,
+            'pic_id' => $user->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'in_pricing',
-            'version'           => 1,
+            'version' => 1,
         ]);
 
         $item = $request->items()->create([
-            'line_no'  => 1,
+            'line_no' => 1,
             'name_raw' => 'Item Inline',
-            'item_id'  => Item::where('code', 'ITEM-SEED-01')->firstOrFail()->id,
-            'unit_id'  => Unit::where('code', 'PCS')->firstOrFail()->id,
+            'item_id' => Item::where('code', 'ITEM-SEED-01')->firstOrFail()->id,
+            'unit_id' => Unit::where('code', 'PCS')->firstOrFail()->id,
             'quantity' => 1,
         ]);
 
@@ -61,14 +62,14 @@ class InlinePriceOptionTest extends TestCase
         // Payload persis seperti yang dikirim frontend startInlineItemEdit -> saveInlineItemEdit
         // (tanpa availability, lead_time_days)
         $payload = [
-            'kind'               => 'vendor',
-            'label'              => 'Manual Price',
-            'vendor_id'          => null,
-            'cost_price'         => 123456.78,
+            'kind' => 'vendor',
+            'label' => 'Manual Price',
+            'vendor_id' => null,
+            'cost_price' => 123456.78,
             'price_includes_tax' => false,
-            'tax_rate_id'        => null,
-            'is_selected'        => true,
-            'version'            => $request->version,
+            'tax_rate_id' => null,
+            'is_selected' => true,
+            'version' => $request->version,
         ];
 
         $this->actingAs($user)
@@ -93,17 +94,17 @@ class InlinePriceOptionTest extends TestCase
 
         // Buat opsi harga awal
         $option = $item->priceOptions()->create([
-            'kind'         => 'vendor',
-            'label'        => 'Initial',
-            'cost_price'   => 10000,
-            'is_selected'  => true,
+            'kind' => 'vendor',
+            'label' => 'Initial',
+            'cost_price' => 10000,
+            'is_selected' => true,
         ]);
         $request->version = 2;
         $request->save();
 
         $payload = [
             'cost_price' => 25000.50,
-            'version'    => $request->version,
+            'version' => $request->version,
         ];
 
         $this->actingAs($user)
@@ -125,27 +126,27 @@ class InlinePriceOptionTest extends TestCase
         [$request, $item] = $this->requestWithItem($user);
 
         $option = $item->priceOptions()->create([
-            'kind'               => 'vendor',
-            'label'              => 'Vendor Lama',
-            'brand'              => 'Yanmar',
-            'availability'       => 'indent',
-            'lead_time_days'     => 14,
-            'cost_price'         => 50000,
+            'kind' => 'vendor',
+            'label' => 'Vendor Lama',
+            'brand' => 'Yanmar',
+            'availability' => 'indent',
+            'lead_time_days' => 14,
+            'cost_price' => 50000,
             'price_includes_tax' => false,
-            'is_selected'        => false,
+            'is_selected' => false,
         ]);
 
         $payload = [
-            'kind'               => 'stock',
-            'label'              => 'Stok Gudang Surabaya',
-            'vendor_id'          => null,
-            'brand'              => 'CAT',
-            'availability'       => 'ready',
-            'lead_time_days'     => null,
-            'cost_price'         => 45000,
+            'kind' => 'stock',
+            'label' => 'Stok Gudang Surabaya',
+            'vendor_id' => null,
+            'brand' => 'CAT',
+            'availability' => 'ready',
+            'lead_time_days' => null,
+            'cost_price' => 45000,
             'price_includes_tax' => true,
-            'note'               => 'Siap kirim',
-            'version'            => $request->version,
+            'note' => 'Siap kirim',
+            'version' => $request->version,
         ];
 
         $this->actingAs($user)
@@ -182,12 +183,12 @@ class InlinePriceOptionTest extends TestCase
                 'X-Requested-With' => 'XMLHttpRequest',
             ])
             ->post("/requests/{$request->id}/items/{$item->id}/price-options", [
-                'kind'               => 'vendor',
-                'label'              => 'Manual Price',
-                'cost_price'         => 1000,
+                'kind' => 'vendor',
+                'label' => 'Manual Price',
+                'cost_price' => 1000,
                 'price_includes_tax' => false,
-                'is_selected'        => true,
-                'version'            => $request->version,
+                'is_selected' => true,
+                'version' => $request->version,
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('item_id');
@@ -202,12 +203,12 @@ class InlinePriceOptionTest extends TestCase
         [$request, $item] = $this->requestWithItem($user);
 
         $option = $item->priceOptions()->create([
-            'kind'               => 'vendor',
-            'label'              => 'Manual Price',
-            'cost_price'         => 1000,
+            'kind' => 'vendor',
+            'label' => 'Manual Price',
+            'cost_price' => 1000,
             'price_includes_tax' => false,
-            'is_selected'        => true,
-            'version'            => $request->version,
+            'is_selected' => true,
+            'version' => $request->version,
         ]);
 
         $item->update(['item_id' => null]);
@@ -219,7 +220,7 @@ class InlinePriceOptionTest extends TestCase
             ])
             ->patch("/requests/{$request->id}/price-options/{$option->id}", [
                 'cost_price' => 9999,
-                'version'    => $request->version,
+                'version' => $request->version,
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('item_id');

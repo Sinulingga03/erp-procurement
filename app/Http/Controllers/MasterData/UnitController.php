@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers\MasterData;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Unit;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class UnitController extends Controller
 {
@@ -21,7 +21,7 @@ class UnitController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%");
+                    ->orWhere('name', 'like', "%{$search}%");
             });
         }
 
@@ -32,6 +32,7 @@ class UnitController extends Controller
         $perPage = $this->perPage($request, 500);
         if ($this->wantsAll($request)) {
             $units = $query->latest()->limit($this->allRowsLimit())->get();
+
             return Inertia::render('MasterData/Units/Index', [
                 'units' => $units,
                 'filters' => $request->only(['search', 'status', 'per_page']),
@@ -66,7 +67,8 @@ class UnitController extends Controller
 
     public function show(Unit $unit): Response
     {
-        $unit->load(['items' => fn($q) => $q->limit(10)]);
+        $unit->load(['items' => fn ($q) => $q->limit(10)]);
+
         return Inertia::render('MasterData/Units/Show', [
             'unit' => $unit,
         ]);
@@ -82,7 +84,7 @@ class UnitController extends Controller
     public function update(Request $request, Unit $unit)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:10|unique:units,code,' . $unit->id,
+            'code' => 'required|string|max:10|unique:units,code,'.$unit->id,
             'name' => 'required|string|max:50',
             'is_active' => 'boolean',
         ]);
@@ -95,6 +97,7 @@ class UnitController extends Controller
     public function destroy(Unit $unit)
     {
         $unit->delete();
+
         return redirect()->route('units.index')->with('success', 'Satuan berhasil dihapus (soft delete).');
     }
 }

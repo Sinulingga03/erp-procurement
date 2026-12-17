@@ -1,9 +1,7 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -22,16 +20,16 @@ return new class extends Migration
 
         if ($duplicates->isNotEmpty()) {
             throw new RuntimeException(
-                'price_options memiliki lebih dari satu is_selected pada item: ' . $duplicates->implode(', ')
-                . '. Perbaiki data sebelum menjalankan migrasi.'
+                'price_options memiliki lebih dari satu is_selected pada item: '.$duplicates->implode(', ')
+                .'. Perbaiki data sebelum menjalankan migrasi.'
             );
         }
 
         DB::statement(
-            "ALTER TABLE price_options
+            'ALTER TABLE price_options
              ADD COLUMN selected_item_key BIGINT UNSIGNED
              GENERATED ALWAYS AS (IF(is_selected = 1, request_item_id, NULL)) STORED,
-             ADD UNIQUE KEY price_options_selected_item_unique (selected_item_key)"
+             ADD UNIQUE KEY price_options_selected_item_unique (selected_item_key)'
         );
     }
 

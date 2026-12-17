@@ -728,13 +728,13 @@ SQL;
         $currentNormalized = $rawName !== '' ? $normalize($rawName) : '';
         $currentItemName = $currentNormalized;
         if ($itemId) {
-            $master = \App\Models\Item::find($itemId);
+            $master = Item::find($itemId);
             if ($master) {
                 $currentItemName = $normalize($master->name);
             }
         }
 
-        $candidatesQuery = \App\Models\PriceOption::query()
+        $candidatesQuery = PriceOption::query()
             ->whereHas('requestItem', function ($riq) use ($excludeRequestId) {
                 $riq->whereHas('request', function ($rq) use ($excludeRequestId) {
                     $rq->whereNull('deleted_at')
@@ -871,6 +871,7 @@ SQL;
             if ($a['is_other_pic'] !== $b['is_other_pic']) {
                 return $b['is_other_pic'] <=> $a['is_other_pic'];
             }
+
             // 5. newest
             return $b['id'] <=> $a['id'];
         });

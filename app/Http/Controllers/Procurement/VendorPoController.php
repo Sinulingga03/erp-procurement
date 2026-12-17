@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Procurement;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\CustomerPo;
@@ -14,7 +15,6 @@ use App\Services\DocumentNumberService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class VendorPoController extends Controller
 {
@@ -25,11 +25,12 @@ class VendorPoController extends Controller
         $query = VendorPo::with(['company', 'vendor', 'vendorQuotation', 'customerPo']);
         if ($request->filled('search')) {
             $s = $request->search;
-            $query->where(fn($q) => $q->where('po_number', 'like', "%{$s}%"));
+            $query->where(fn ($q) => $q->where('po_number', 'like', "%{$s}%"));
         }
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
+
         return Inertia::render('Procurement/VendorPos/Index', [
             'items' => $query->orderBy('po_date', 'desc')->paginate($this->perPage($request, 15))->withQueryString(),
             'filters' => $request->only(['search', 'status', 'per_page']),
@@ -39,28 +40,28 @@ class VendorPoController extends Controller
     public function create()
     {
         return Inertia::render('Procurement/VendorPos/Create', [
-            'companies'          => Company::where('is_active', true)->get(['id', 'name', 'code']),
-            'vendors'            => Vendor::where('is_active', true)->get(['id', 'name', 'code']),
-            'vendorQuotations'   => VendorQuotation::where('status', 'accepted')->with('vendor')->get(['id', 'quotation_number', 'vendor_id']),
-            'customerPos'        => CustomerPo::where('status', 'active')->get(['id', 'po_number']),
-            'items'              => Item::where('is_active', true)->get(['id', 'code', 'name', 'unit_id']),
+            'companies' => Company::where('is_active', true)->get(['id', 'name', 'code']),
+            'vendors' => Vendor::where('is_active', true)->get(['id', 'name', 'code']),
+            'vendorQuotations' => VendorQuotation::where('status', 'accepted')->with('vendor')->get(['id', 'quotation_number', 'vendor_id']),
+            'customerPos' => CustomerPo::where('status', 'active')->get(['id', 'po_number']),
+            'items' => Item::where('is_active', true)->get(['id', 'code', 'name', 'unit_id']),
         ]);
     }
 
     public function store(Request $request)
     {
         $v = $request->validate([
-            'company_id'           => 'required|exists:companies,id',
-            'vendor_id'            => 'required|exists:vendors,id',
-            'vendor_quotation_id'  => 'nullable|exists:vendor_quotations,id',
-            'customer_po_id'       => 'nullable|exists:customer_pos,id',
-            'po_date'              => 'required|date',
-            'top_days'             => 'required|integer|min:0',
-            'notes'                => 'nullable|string',
-            'items'                => 'required|array|min:1',
-            'items.*.item_id'      => 'required|exists:items,id',
-            'items.*.quantity'     => 'required|numeric|min:0.01',
-            'items.*.unit_price'   => 'required|numeric|min:0',
+            'company_id' => 'required|exists:companies,id',
+            'vendor_id' => 'required|exists:vendors,id',
+            'vendor_quotation_id' => 'nullable|exists:vendor_quotations,id',
+            'customer_po_id' => 'nullable|exists:customer_pos,id',
+            'po_date' => 'required|date',
+            'top_days' => 'required|integer|min:0',
+            'notes' => 'nullable|string',
+            'items' => 'required|array|min:1',
+            'items.*.item_id' => 'required|exists:items,id',
+            'items.*.quantity' => 'required|numeric|min:0.01',
+            'items.*.unit_price' => 'required|numeric|min:0',
         ]);
 
         $company = Company::findOrFail($v['company_id']);
@@ -77,27 +78,27 @@ class VendorPoController extends Controller
             $due = now()->parse($v['po_date'])->addDays($v['top_days']);
 
             $po = VendorPo::create([
-                'po_number'            => $number,
-                'company_id'           => $v['company_id'],
-                'vendor_id'            => $v['vendor_id'],
-                'vendor_quotation_id'  => $v['vendor_quotation_id'],
-                'customer_po_id'       => $v['customer_po_id'],
-                'po_date'              => $v['po_date'],
-                'top_days'             => $v['top_days'],
-                'due_date'             => $due->toDateString(),
-                'total_amount'         => $total,
-                'status'               => 'draft',
-                'notes'                => $v['notes'] ?? null,
+                'po_number' => $number,
+                'company_id' => $v['company_id'],
+                'vendor_id' => $v['vendor_id'],
+                'vendor_quotation_id' => $v['vendor_quotation_id'],
+                'customer_po_id' => $v['customer_po_id'],
+                'po_date' => $v['po_date'],
+                'top_days' => $v['top_days'],
+                'due_date' => $due->toDateString(),
+                'total_amount' => $total,
+                'status' => 'draft',
+                'notes' => $v['notes'] ?? null,
             ]);
 
             foreach ($v['items'] as $it) {
                 VendorPoItem::create([
-                    'vendor_po_id'       => $po->id,
-                    'item_id'            => $it['item_id'],
-                    'quantity'           => $it['quantity'],
-                    'unit_price'         => $it['unit_price'],
-                    'total_price'        => $it['quantity'] * $it['unit_price'],
-                    'received_quantity'  => 0,
+                    'vendor_po_id' => $po->id,
+                    'item_id' => $it['item_id'],
+                    'quantity' => $it['quantity'],
+                    'unit_price' => $it['unit_price'],
+                    'total_price' => $it['quantity'] * $it['unit_price'],
+                    'received_quantity' => 0,
                 ]);
             }
 
@@ -108,32 +109,34 @@ class VendorPoController extends Controller
     public function show(VendorPo $vendorPo)
     {
         $vendorPo->load(['company', 'vendor', 'vendorQuotation', 'customerPo', 'items.item.unit']);
+
         return Inertia::render('Procurement/VendorPos/Show', ['vendorPo' => $vendorPo]);
     }
 
     public function edit(VendorPo $vendorPo)
     {
         $vendorPo->load('items');
+
         return Inertia::render('Procurement/VendorPos/Edit', [
-            'vendorPo'           => $vendorPo,
-            'companies'          => Company::where('is_active', true)->get(['id', 'name', 'code']),
-            'vendors'            => Vendor::where('is_active', true)->get(['id', 'name', 'code']),
-            'vendorQuotations'   => VendorQuotation::where('status', 'accepted')->with('vendor')->get(['id', 'quotation_number', 'vendor_id']),
-            'customerPos'        => CustomerPo::where('status', 'active')->get(['id', 'po_number']),
-            'items'              => Item::where('is_active', true)->get(['id', 'code', 'name', 'unit_id']),
+            'vendorPo' => $vendorPo,
+            'companies' => Company::where('is_active', true)->get(['id', 'name', 'code']),
+            'vendors' => Vendor::where('is_active', true)->get(['id', 'name', 'code']),
+            'vendorQuotations' => VendorQuotation::where('status', 'accepted')->with('vendor')->get(['id', 'quotation_number', 'vendor_id']),
+            'customerPos' => CustomerPo::where('status', 'active')->get(['id', 'po_number']),
+            'items' => Item::where('is_active', true)->get(['id', 'code', 'name', 'unit_id']),
         ]);
     }
 
     public function update(Request $request, VendorPo $vendorPo)
     {
         $v = $request->validate([
-            'po_date'           => 'required|date',
-            'top_days'          => 'required|integer|min:0',
-            'notes'             => 'nullable|string',
-            'items'             => 'required|array|min:1',
-            'items.*.item_id'   => 'required|exists:items,id',
-            'items.*.quantity'  => 'required|numeric|min:0.01',
-            'items.*.unit_price'=> 'required|numeric|min:0',
+            'po_date' => 'required|date',
+            'top_days' => 'required|integer|min:0',
+            'notes' => 'nullable|string',
+            'items' => 'required|array|min:1',
+            'items.*.item_id' => 'required|exists:items,id',
+            'items.*.quantity' => 'required|numeric|min:0.01',
+            'items.*.unit_price' => 'required|numeric|min:0',
         ]);
 
         return DB::transaction(function () use ($v, $vendorPo) {
@@ -151,19 +154,19 @@ class VendorPoController extends Controller
 
                 if ($existingItem) {
                     $existingItem->update([
-                        'item_id'       => $it['item_id'],
-                        'quantity'      => $it['quantity'],
-                        'unit_price'    => $it['unit_price'],
-                        'total_price'   => $totalPrice,
+                        'item_id' => $it['item_id'],
+                        'quantity' => $it['quantity'],
+                        'unit_price' => $it['unit_price'],
+                        'total_price' => $totalPrice,
                     ]);
                     $newItemIds[] = $existingItem->id;
                 } else {
                     $created = VendorPoItem::create([
-                        'vendor_po_id'      => $vendorPo->id,
-                        'item_id'           => $it['item_id'],
-                        'quantity'          => $it['quantity'],
-                        'unit_price'        => $it['unit_price'],
-                        'total_price'       => $totalPrice,
+                        'vendor_po_id' => $vendorPo->id,
+                        'item_id' => $it['item_id'],
+                        'quantity' => $it['quantity'],
+                        'unit_price' => $it['unit_price'],
+                        'total_price' => $totalPrice,
                         'received_quantity' => 0,
                     ]);
                     $newItemIds[] = $created->id;
@@ -179,11 +182,11 @@ class VendorPoController extends Controller
             });
 
             $vendorPo->update([
-                'po_date'      => $v['po_date'],
-                'top_days'     => $v['top_days'],
-                'due_date'     => $due->toDateString(),
+                'po_date' => $v['po_date'],
+                'top_days' => $v['top_days'],
+                'due_date' => $due->toDateString(),
                 'total_amount' => $total,
-                'notes'        => $v['notes'] ?? null,
+                'notes' => $v['notes'] ?? null,
             ]);
 
             return redirect()->route('vendor-pos.index')->with('success', 'PO Vendor diperbarui.');
@@ -193,6 +196,7 @@ class VendorPoController extends Controller
     public function destroy(VendorPo $vendorPo)
     {
         $vendorPo->delete();
+
         return redirect()->route('vendor-pos.index')->with('success', 'PO Vendor dihapus.');
     }
 }

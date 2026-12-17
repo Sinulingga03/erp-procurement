@@ -33,7 +33,6 @@ use App\Models\VendorQuotationItem;
 use App\Models\VendorQuotationRevision;
 use App\Models\Vessel;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ProcurementSmokeTest extends TestCase
@@ -41,23 +40,41 @@ class ProcurementSmokeTest extends TestCase
     use DatabaseTransactions;
 
     protected User $user;
+
     protected Company $company;
+
     protected Customer $customer;
+
     protected Vessel $vessel;
+
     protected Item $item;
+
     protected Unit $unit;
+
     protected Vendor $vendor;
+
     protected Request $request;
+
     protected Quotation $quotation;
+
     protected CustomerPo $customerPo;
+
     protected VendorPr $vendorPr;
+
     protected VendorQuotation $vendorQuotation;
+
     protected VendorPo $vendorPo;
+
     protected VendorInvoice $vendorInvoice;
+
     protected TukarFaktur $tukarFaktur;
+
     protected GoodsReceipt $goodsReceipt;
+
     protected DeliveryOrder $deliveryOrder;
+
     protected Delivery $delivery;
+
     protected CustomerInvoice $customerInvoice;
 
     protected function setUp(): void
@@ -66,7 +83,7 @@ class ProcurementSmokeTest extends TestCase
 
         // login as super-admin
         $this->user = User::where('email', 'doski@sillo.group')->first();
-        if (!$this->user) {
+        if (! $this->user) {
             $this->user = User::factory()->create(['email' => 'doski@sillo.group']);
             $this->user->assignRole('super-admin');
         }
@@ -89,305 +106,305 @@ class ProcurementSmokeTest extends TestCase
         // create Request
         $this->request = Request::create([
             'request_number' => 'REQ-TEST-001',
-            'customer_id'    => $this->customer->id,
-            'vessel_id'      => $this->vessel->id,
-            'pic_id'         => $this->user->id,
-            'request_date'   => now()->toDateString(),
-            'status'         => 'draft',
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->user->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
         ]);
         RequestItem::create([
             'request_id' => $this->request->id,
-            'item_id'    => $this->item->id,
-            'quantity'   => 10,
-            'specs'      => 'Test spec',
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'specs' => 'Test spec',
         ]);
 
         // create Quotation (with revision + items)
         $this->quotation = Quotation::create([
             'quotation_number' => 'QT-TEST-001',
-            'company_id'       => $this->company->id,
-            'request_id'       => $this->request->id,
-            'pic_id'           => $this->user->id,
-            'quotation_date'   => now()->toDateString(),
-            'status'           => 'draft',
+            'company_id' => $this->company->id,
+            'request_id' => $this->request->id,
+            'pic_id' => $this->user->id,
+            'quotation_date' => now()->toDateString(),
+            'status' => 'draft',
             'current_revision' => 1,
         ]);
         $rev = QuotationRevision::create([
-            'quotation_id'    => $this->quotation->id,
+            'quotation_id' => $this->quotation->id,
             'revision_number' => 1,
-            'company_id'      => $this->company->id,
-            'pic_id'          => $this->user->id,
-            'revision_date'   => now()->toDateString(),
+            'company_id' => $this->company->id,
+            'pic_id' => $this->user->id,
+            'revision_date' => now()->toDateString(),
             'revision_reason' => 'Initial',
-            'status'          => 'draft',
+            'status' => 'draft',
         ]);
         QuotationItem::create([
             'quotation_revision_id' => $rev->id,
-            'item_id'               => $this->item->id,
-            'quantity'              => 10,
-            'unit_price'            => 50000,
-            'total_price'           => 500000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 50000,
+            'total_price' => 500000,
         ]);
 
         // create Customer PO
         $this->customerPo = CustomerPo::create([
-            'po_number'          => 'CPO-TEST-001',
-            'customer_id'        => $this->customer->id,
-            'vessel_id'          => $this->vessel->id,
-            'quotation_id'       => $this->quotation->id,
-            'po_date'            => now()->toDateString(),
-            'delivery_due_date'  => now()->addDays(30)->toDateString(),
-            'total_amount'       => 500000,
-            'status'             => 'active',
+            'po_number' => 'CPO-TEST-001',
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'quotation_id' => $this->quotation->id,
+            'po_date' => now()->toDateString(),
+            'delivery_due_date' => now()->addDays(30)->toDateString(),
+            'total_amount' => 500000,
+            'status' => 'active',
         ]);
         CustomerPoItem::create([
-            'customer_po_id'    => $this->customerPo->id,
-            'item_id'           => $this->item->id,
-            'quantity'          => 10,
-            'unit_price'        => 50000,
-            'total_price'       => 500000,
-            'delivered_quantity'=> 0,
+            'customer_po_id' => $this->customerPo->id,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 50000,
+            'total_price' => 500000,
+            'delivered_quantity' => 0,
         ]);
 
         // create Vendor PR
         $this->vendorPr = VendorPr::create([
-            'pr_number'      => 'VPR-TEST-001',
+            'pr_number' => 'VPR-TEST-001',
             'customer_po_id' => $this->customerPo->id,
-            'requested_by'   => $this->user->id,
-            'pr_date'        => now()->toDateString(),
-            'status'         => 'draft',
+            'requested_by' => $this->user->id,
+            'pr_date' => now()->toDateString(),
+            'status' => 'draft',
         ]);
         VendorPrItem::create([
             'vendor_pr_id' => $this->vendorPr->id,
-            'item_id'      => $this->item->id,
-            'quantity'     => 10,
-            'specs'        => 'Vendor PR spec',
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'specs' => 'Vendor PR spec',
         ]);
 
         // create Vendor Quotation (with revision + items)
         $this->vendorQuotation = VendorQuotation::create([
             'quotation_number' => 'VQ-TEST-001',
-            'vendor_id'        => $this->vendor->id,
-            'vendor_pr_id'     => $this->vendorPr->id,
-            'quotation_date'   => now()->toDateString(),
-            'status'           => 'received',
+            'vendor_id' => $this->vendor->id,
+            'vendor_pr_id' => $this->vendorPr->id,
+            'quotation_date' => now()->toDateString(),
+            'status' => 'received',
             'current_revision' => 1,
         ]);
         $vqRev = VendorQuotationRevision::create([
             'vendor_quotation_id' => $this->vendorQuotation->id,
-            'revision_number'     => 1,
-            'revision_date'       => now()->toDateString(),
-            'total_amount'        => 450000,
-            'revision_reason'     => 'Initial',
+            'revision_number' => 1,
+            'revision_date' => now()->toDateString(),
+            'total_amount' => 450000,
+            'revision_reason' => 'Initial',
         ]);
         VendorQuotationItem::create([
             'vendor_quotation_revision_id' => $vqRev->id,
-            'item_id'                      => $this->item->id,
-            'quantity'                     => 10,
-            'unit_price'                   => 45000,
-            'total_price'                  => 450000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 45000,
+            'total_price' => 450000,
         ]);
 
         // create Vendor PO
         $this->vendorPo = VendorPo::create([
-            'po_number'           => 'VPO-TEST-001',
-            'company_id'          => $this->company->id,
-            'vendor_id'           => $this->vendor->id,
+            'po_number' => 'VPO-TEST-001',
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
             'vendor_quotation_id' => $this->vendorQuotation->id,
-            'customer_po_id'      => $this->customerPo->id,
-            'po_date'             => now()->toDateString(),
-            'top_days'            => 30,
-            'due_date'            => now()->addDays(30)->toDateString(),
-            'total_amount'        => 450000,
-            'status'              => 'confirmed',
+            'customer_po_id' => $this->customerPo->id,
+            'po_date' => now()->toDateString(),
+            'top_days' => 30,
+            'due_date' => now()->addDays(30)->toDateString(),
+            'total_amount' => 450000,
+            'status' => 'confirmed',
         ]);
         VendorPoItem::create([
-            'vendor_po_id'      => $this->vendorPo->id,
-            'item_id'           => $this->item->id,
-            'quantity'          => 10,
-            'unit_price'        => 45000,
-            'total_price'       => 450000,
+            'vendor_po_id' => $this->vendorPo->id,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 45000,
+            'total_price' => 450000,
             'received_quantity' => 0,
         ]);
 
         // create Vendor Invoice
         $this->vendorInvoice = VendorInvoice::create([
             'invoice_number' => 'VI-TEST-001',
-            'vendor_id'      => $this->vendor->id,
-            'vendor_po_id'   => $this->vendorPo->id,
-            'invoice_date'   => now()->toDateString(),
-            'received_date'  => now()->toDateString(),
-            'amount'         => 450000,
-            'status'         => 'draft',
+            'vendor_id' => $this->vendor->id,
+            'vendor_po_id' => $this->vendorPo->id,
+            'invoice_date' => now()->toDateString(),
+            'received_date' => now()->toDateString(),
+            'amount' => 450000,
+            'status' => 'draft',
         ]);
 
         // create Tukar Faktur
         $this->tukarFaktur = TukarFaktur::create([
-            'tf_number'        => 'TF-TEST-001',
-            'company_id'       => $this->company->id,
-            'vendor_id'        => $this->vendor->id,
-            'vendor_invoice_id'=> $this->vendorInvoice->id,
-            'tf_date'          => now()->toDateString(),
-            'top_days'         => 30,
-            'due_date'         => now()->addDays(30)->toDateString(),
-            'total_amount'     => 450000,
-            'status'           => 'draft',
+            'tf_number' => 'TF-TEST-001',
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_invoice_id' => $this->vendorInvoice->id,
+            'tf_date' => now()->toDateString(),
+            'top_days' => 30,
+            'due_date' => now()->addDays(30)->toDateString(),
+            'total_amount' => 450000,
+            'status' => 'draft',
         ]);
 
         // create Goods Receipt
         $this->goodsReceipt = GoodsReceipt::create([
-            'receipt_number'               => 'GR-TEST-001',
-            'vendor_po_id'                 => $this->vendorPo->id,
-            'receipt_date'                 => now()->toDateString(),
-            'vendor_delivery_note_number'  => 'DN-001',
-            'received_by'                  => $this->user->id,
+            'receipt_number' => 'GR-TEST-001',
+            'vendor_po_id' => $this->vendorPo->id,
+            'receipt_date' => now()->toDateString(),
+            'vendor_delivery_note_number' => 'DN-001',
+            'received_by' => $this->user->id,
         ]);
         // need a vendor_po_item_id for FK
         $vpi = $this->vendorPo->items->first();
         GoodsReceiptItem::create([
-            'goods_receipt_id'  => $this->goodsReceipt->id,
+            'goods_receipt_id' => $this->goodsReceipt->id,
             'vendor_po_item_id' => $vpi->id,
-            'item_id'           => $this->item->id,
+            'item_id' => $this->item->id,
             'quantity_received' => 10,
-            'condition'         => 'good',
+            'condition' => 'good',
         ]);
 
         // create Delivery Order
         $this->deliveryOrder = DeliveryOrder::create([
-            'do_number'                 => 'DO-TEST-001',
-            'company_id'                => $this->company->id,
-            'customer_id'               => $this->customer->id,
-            'vessel_id'                 => $this->vessel->id,
-            'customer_po_id'            => $this->customerPo->id,
+            'do_number' => 'DO-TEST-001',
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'customer_po_id' => $this->customerPo->id,
             'delivery_destination_type' => 'vessel',
-            'do_date'                   => now()->toDateString(),
-            'status'                    => 'printed',
+            'do_date' => now()->toDateString(),
+            'status' => 'printed',
         ]);
         DeliveryOrderItem::create([
             'delivery_order_id' => $this->deliveryOrder->id,
-            'item_id'           => $this->item->id,
-            'quantity'          => 10,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
         ]);
 
         // create Delivery
         $this->delivery = Delivery::create([
             'delivery_order_id' => $this->deliveryOrder->id,
-            'status'            => 'pending',
+            'status' => 'pending',
         ]);
 
         // create Customer Invoice
         $this->customerInvoice = CustomerInvoice::create([
-            'invoice_number'    => 'CI-TEST-001',
-            'company_id'        => $this->company->id,
-            'customer_id'       => $this->customer->id,
+            'invoice_number' => 'CI-TEST-001',
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
             'delivery_order_id' => $this->deliveryOrder->id,
-            'invoice_date'      => now()->toDateString(),
-            'due_date'          => now()->addDays(30)->toDateString(),
-            'subtotal'          => 500000,
-            'tax_rate'          => 11,
-            'tax_amount'        => 55000,
-            'total_amount'      => 555000,
-            'status'            => 'draft',
+            'invoice_date' => now()->toDateString(),
+            'due_date' => now()->addDays(30)->toDateString(),
+            'subtotal' => 500000,
+            'tax_rate' => 11,
+            'tax_amount' => 55000,
+            'total_amount' => 555000,
+            'status' => 'draft',
         ]);
         CustomerInvoiceItem::create([
             'customer_invoice_id' => $this->customerInvoice->id,
-            'item_id'             => $this->item->id,
-            'quantity'            => 10,
-            'unit_price'          => 50000,
-            'total_price'         => 500000,
+            'item_id' => $this->item->id,
+            'quantity' => 10,
+            'unit_price' => 50000,
+            'total_price' => 500000,
         ]);
     }
 
     /** Helper to assert Inertia page component matches expected module */
     protected function assertInertia($response, string $component): void
     {
-        $response->assertInertia(fn($page) => $page->component() === $component);
+        $response->assertInertia(fn ($page) => $page->component() === $component);
     }
 
     // ============ REQUEST ============
-    public function testRequestIndex(): void
+    public function test_request_index(): void
     {
         $this->get(route('requests.index'))->assertOk();
     }
 
-    public function testRequestCreate(): void
+    public function test_request_create(): void
     {
         $this->get(route('requests.create'))->assertOk();
     }
 
-    public function testRequestStore(): void
+    public function test_request_store(): void
     {
         $payload = [
-            'customer_id'  => $this->customer->id,
-            'vessel_id'    => $this->vessel->id,
-            'pic_id'       => $this->user->id,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->user->id,
             'request_date' => now()->toDateString(),
-            'items'        => [[
+            'items' => [[
                 'item_id' => $this->item->id,
-                'quantity'=> 5,
-                'specs'   => 'Test request item',
+                'quantity' => 5,
+                'specs' => 'Test request item',
             ]],
         ];
         $this->post(route('requests.store'), $payload)->assertRedirect(route('requests.index'));
         $this->assertDatabaseHas('requests', ['customer_id' => $this->customer->id]);
     }
 
-    public function testRequestShow(): void
+    public function test_request_show(): void
     {
         $this->get(route('requests.show', $this->request))->assertOk();
     }
 
-    public function testRequestEdit(): void
+    public function test_request_edit(): void
     {
         $this->get(route('requests.edit', $this->request))->assertOk();
     }
 
-    public function testRequestUpdate(): void
+    public function test_request_update(): void
     {
         $payload = [
-            'customer_id'  => $this->customer->id,
-            'vessel_id'    => $this->vessel->id,
-            'pic_id'       => $this->user->id,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->user->id,
             'request_date' => now()->addDay()->toDateString(),
-            'notes'        => 'Updated notes',
-            'version'      => $this->request->version ?? 1,
+            'notes' => 'Updated notes',
+            'version' => $this->request->version ?? 1,
         ];
         $this->put(route('requests.update', $this->request), $payload)->assertRedirect(route('requests.index'));
         $this->request->refresh();
         $this->assertEquals('Updated notes', $this->request->notes);
     }
 
-    public function testRequestDestroy(): void
+    public function test_request_destroy(): void
     {
         $id = $this->request->id;
         $this->delete(route('requests.destroy', $this->request), [
-            'reason'  => 'Dibatalkan saat pengujian',
+            'reason' => 'Dibatalkan saat pengujian',
             'version' => $this->request->version ?? 1,
         ])->assertRedirect(route('requests.index'));
         $this->assertSoftDeleted('requests', ['id' => $id]);
     }
 
     // ============ QUOTATION ============
-    public function testQuotationIndex(): void
+    public function test_quotation_index(): void
     {
         $this->get(route('quotations.index'))->assertOk();
     }
 
-    public function testQuotationCreate(): void
+    public function test_quotation_create(): void
     {
         $this->get(route('quotations.create'))->assertOk();
     }
 
-    public function testQuotationStore(): void
+    public function test_quotation_store(): void
     {
         $payload = [
-            'company_id'     => $this->company->id,
-            'request_id'     => $this->request->id,
-            'pic_id'         => $this->user->id,
+            'company_id' => $this->company->id,
+            'request_id' => $this->request->id,
+            'pic_id' => $this->user->id,
             'quotation_date' => now()->toDateString(),
-            'items'          => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 55000,
             ]],
         ];
@@ -396,26 +413,26 @@ class ProcurementSmokeTest extends TestCase
         $this->assertDatabaseHas('quotation_revisions', ['quotation_id' => $this->quotation->id]);
     }
 
-    public function testQuotationShow(): void
+    public function test_quotation_show(): void
     {
         $this->get(route('quotations.show', $this->quotation))->assertOk();
     }
 
-    public function testQuotationEdit(): void
+    public function test_quotation_edit(): void
     {
         $this->get(route('quotations.edit', $this->quotation))->assertOk();
     }
 
-    public function testQuotationUpdate(): void
+    public function test_quotation_update(): void
     {
         $payload = [
-            'company_id'     => $this->company->id,
-            'request_id'     => $this->request->id,
-            'pic_id'         => $this->user->id,
+            'company_id' => $this->company->id,
+            'request_id' => $this->request->id,
+            'pic_id' => $this->user->id,
             'quotation_date' => now()->toDateString(),
-            'items'          => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 8,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 8,
                 'unit_price' => 60000,
             ]],
         ];
@@ -423,7 +440,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals(2, $this->quotation->fresh()->current_revision);
     }
 
-    public function testQuotationDestroy(): void
+    public function test_quotation_destroy(): void
     {
         $id = $this->quotation->id;
         $this->delete(route('quotations.destroy', $this->quotation))->assertRedirect(route('quotations.index'));
@@ -431,27 +448,27 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ CUSTOMER PO ============
-    public function testCustomerPoIndex(): void
+    public function test_customer_po_index(): void
     {
         $this->get(route('customer-pos.index'))->assertOk();
     }
 
-    public function testCustomerPoCreate(): void
+    public function test_customer_po_create(): void
     {
         $this->get(route('customer-pos.create'))->assertOk();
     }
 
-    public function testCustomerPoStore(): void
+    public function test_customer_po_store(): void
     {
         $payload = [
-            'customer_id'        => $this->customer->id,
-            'vessel_id'          => $this->vessel->id,
-            'quotation_id'       => $this->quotation->id,
-            'po_date'            => now()->toDateString(),
-            'delivery_due_date'  => now()->addDays(30)->toDateString(),
-            'items'              => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'quotation_id' => $this->quotation->id,
+            'po_date' => now()->toDateString(),
+            'delivery_due_date' => now()->addDays(30)->toDateString(),
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 55000,
             ]],
         ];
@@ -459,24 +476,24 @@ class ProcurementSmokeTest extends TestCase
         $this->assertDatabaseHas('customer_pos', ['customer_id' => $this->customer->id]);
     }
 
-    public function testCustomerPoShow(): void
+    public function test_customer_po_show(): void
     {
         $this->get(route('customer-pos.show', $this->customerPo))->assertOk();
     }
 
-    public function testCustomerPoEdit(): void
+    public function test_customer_po_edit(): void
     {
         $this->get(route('customer-pos.edit', $this->customerPo))->assertOk();
     }
 
-    public function testCustomerPoUpdate(): void
+    public function test_customer_po_update(): void
     {
         $payload = [
-            'po_date'           => now()->addDay()->toDateString(),
+            'po_date' => now()->addDay()->toDateString(),
             'delivery_due_date' => now()->addDays(40)->toDateString(),
-            'items'             => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 7,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 7,
                 'unit_price' => 60000,
             ]],
         ];
@@ -484,7 +501,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals(420000, $this->customerPo->fresh()->total_amount);
     }
 
-    public function testCustomerPoDestroy(): void
+    public function test_customer_po_destroy(): void
     {
         $id = $this->customerPo->id;
         $this->delete(route('customer-pos.destroy', $this->customerPo))->assertRedirect(route('customer-pos.index'));
@@ -492,49 +509,49 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ VENDOR PR ============
-    public function testVendorPrIndex(): void
+    public function test_vendor_pr_index(): void
     {
         $this->get(route('vendor-prs.index'))->assertOk();
     }
 
-    public function testVendorPrCreate(): void
+    public function test_vendor_pr_create(): void
     {
         $this->get(route('vendor-prs.create'))->assertOk();
     }
 
-    public function testVendorPrStore(): void
+    public function test_vendor_pr_store(): void
     {
         $payload = [
             'customer_po_id' => $this->customerPo->id,
-            'pr_date'        => now()->toDateString(),
-            'items'          => [[
-                'item_id'   => $this->item->id,
-                'quantity'  => 5,
-                'specs'     => 'Vendor PR test',
+            'pr_date' => now()->toDateString(),
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 5,
+                'specs' => 'Vendor PR test',
             ]],
         ];
         $this->post(route('vendor-prs.store'), $payload)->assertRedirect(route('vendor-prs.index'));
         $this->assertDatabaseHas('vendor_prs', ['customer_po_id' => $this->customerPo->id]);
     }
 
-    public function testVendorPrShow(): void
+    public function test_vendor_pr_show(): void
     {
         $this->get(route('vendor-prs.show', $this->vendorPr))->assertOk();
     }
 
-    public function testVendorPrEdit(): void
+    public function test_vendor_pr_edit(): void
     {
         $this->get(route('vendor-prs.edit', $this->vendorPr))->assertOk();
     }
 
-    public function testVendorPrUpdate(): void
+    public function test_vendor_pr_update(): void
     {
         $payload = [
             'pr_date' => now()->addDay()->toDateString(),
-            'items'   => [[
-                'item_id'  => $this->item->id,
+            'items' => [[
+                'item_id' => $this->item->id,
                 'quantity' => 8,
-                'specs'    => 'Updated vendor PR',
+                'specs' => 'Updated vendor PR',
             ]],
         ];
         $this->put(route('vendor-prs.update', $this->vendorPr), $payload)->assertRedirect(route('vendor-prs.index'));
@@ -542,7 +559,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals(8, $this->vendorPr->items->sum('quantity'));
     }
 
-    public function testVendorPrDestroy(): void
+    public function test_vendor_pr_destroy(): void
     {
         $id = $this->vendorPr->id;
         $this->delete(route('vendor-prs.destroy', $this->vendorPr))->assertRedirect(route('vendor-prs.index'));
@@ -550,25 +567,25 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ VENDOR QUOTATION ============
-    public function testVendorQuotationIndex(): void
+    public function test_vendor_quotation_index(): void
     {
         $this->get(route('vendor-quotations.index'))->assertOk();
     }
 
-    public function testVendorQuotationCreate(): void
+    public function test_vendor_quotation_create(): void
     {
         $this->get(route('vendor-quotations.create'))->assertOk();
     }
 
-    public function testVendorQuotationStore(): void
+    public function test_vendor_quotation_store(): void
     {
         $payload = [
-            'vendor_id'        => $this->vendor->id,
-            'vendor_pr_id'     => $this->vendorPr->id,
-            'quotation_date'   => now()->toDateString(),
-            'items'            => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+            'vendor_id' => $this->vendor->id,
+            'vendor_pr_id' => $this->vendorPr->id,
+            'quotation_date' => now()->toDateString(),
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 47000,
             ]],
         ];
@@ -576,25 +593,25 @@ class ProcurementSmokeTest extends TestCase
         $this->assertDatabaseHas('vendor_quotations', ['vendor_id' => $this->vendor->id]);
     }
 
-    public function testVendorQuotationShow(): void
+    public function test_vendor_quotation_show(): void
     {
         $this->get(route('vendor-quotations.show', $this->vendorQuotation))->assertOk();
     }
 
-    public function testVendorQuotationEdit(): void
+    public function test_vendor_quotation_edit(): void
     {
         $this->get(route('vendor-quotations.edit', $this->vendorQuotation))->assertOk();
     }
 
-    public function testVendorQuotationUpdate(): void
+    public function test_vendor_quotation_update(): void
     {
         $payload = [
-            'vendor_id'      => $this->vendor->id,
-            'vendor_pr_id'   => $this->vendorPr->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_pr_id' => $this->vendorPr->id,
             'quotation_date' => now()->toDateString(),
-            'items'          => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 6,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 6,
                 'unit_price' => 48000,
             ]],
         ];
@@ -602,7 +619,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals(2, $this->vendorQuotation->fresh()->current_revision);
     }
 
-    public function testVendorQuotationDestroy(): void
+    public function test_vendor_quotation_destroy(): void
     {
         $id = $this->vendorQuotation->id;
         $this->delete(route('vendor-quotations.destroy', $this->vendorQuotation))->assertRedirect(route('vendor-quotations.index'));
@@ -610,28 +627,28 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ VENDOR PO ============
-    public function testVendorPoIndex(): void
+    public function test_vendor_po_index(): void
     {
         $this->get(route('vendor-pos.index'))->assertOk();
     }
 
-    public function testVendorPoCreate(): void
+    public function test_vendor_po_create(): void
     {
         $this->get(route('vendor-pos.create'))->assertOk();
     }
 
-    public function testVendorPoStore(): void
+    public function test_vendor_po_store(): void
     {
         $payload = [
-            'company_id'           => $this->company->id,
-            'vendor_id'            => $this->vendor->id,
-            'vendor_quotation_id'  => $this->vendorQuotation->id,
-            'customer_po_id'       => $this->customerPo->id,
-            'po_date'              => now()->toDateString(),
-            'top_days'             => 30,
-            'items'                => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_quotation_id' => $this->vendorQuotation->id,
+            'customer_po_id' => $this->customerPo->id,
+            'po_date' => now()->toDateString(),
+            'top_days' => 30,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 47000,
             ]],
         ];
@@ -639,24 +656,24 @@ class ProcurementSmokeTest extends TestCase
         $this->assertDatabaseHas('vendor_pos', ['vendor_id' => $this->vendor->id]);
     }
 
-    public function testVendorPoShow(): void
+    public function test_vendor_po_show(): void
     {
         $this->get(route('vendor-pos.show', $this->vendorPo))->assertOk();
     }
 
-    public function testVendorPoEdit(): void
+    public function test_vendor_po_edit(): void
     {
         $this->get(route('vendor-pos.edit', $this->vendorPo))->assertOk();
     }
 
-    public function testVendorPoUpdate(): void
+    public function test_vendor_po_update(): void
     {
         $payload = [
-            'po_date'      => now()->addDay()->toDateString(),
-            'top_days'     => 45,
-            'items'        => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 7,
+            'po_date' => now()->addDay()->toDateString(),
+            'top_days' => 45,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 7,
                 'unit_price' => 48000,
             ]],
         ];
@@ -664,7 +681,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals(336000, $this->vendorPo->fresh()->total_amount);
     }
 
-    public function testVendorPoDestroy(): void
+    public function test_vendor_po_destroy(): void
     {
         $id = $this->vendorPo->id;
         $this->delete(route('vendor-pos.destroy', $this->vendorPo))->assertRedirect(route('vendor-pos.index'));
@@ -672,52 +689,52 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ VENDOR INVOICE ============
-    public function testVendorInvoiceIndex(): void
+    public function test_vendor_invoice_index(): void
     {
         $this->get(route('vendor-invoices.index'))->assertOk();
     }
 
-    public function testVendorInvoiceCreate(): void
+    public function test_vendor_invoice_create(): void
     {
         $this->get(route('vendor-invoices.create'))->assertOk();
     }
 
-    public function testVendorInvoiceStore(): void
+    public function test_vendor_invoice_store(): void
     {
         $payload = [
-            'vendor_id'       => $this->vendor->id,
-            'vendor_po_id'    => $this->vendorPo->id,
-            'invoice_number'  => 'VI-NEW-001',
-            'invoice_date'    => now()->toDateString(),
-            'received_date'   => now()->toDateString(),
-            'amount'          => 480000,
+            'vendor_id' => $this->vendor->id,
+            'vendor_po_id' => $this->vendorPo->id,
+            'invoice_number' => 'VI-NEW-001',
+            'invoice_date' => now()->toDateString(),
+            'received_date' => now()->toDateString(),
+            'amount' => 480000,
         ];
         $this->post(route('vendor-invoices.store'), $payload)->assertRedirect(route('vendor-invoices.index'));
         $this->assertDatabaseHas('vendor_invoices', ['invoice_number' => 'VI-NEW-001']);
     }
 
-    public function testVendorInvoiceShow(): void
+    public function test_vendor_invoice_show(): void
     {
         $this->get(route('vendor-invoices.show', $this->vendorInvoice))->assertOk();
     }
 
-    public function testVendorInvoiceEdit(): void
+    public function test_vendor_invoice_edit(): void
     {
         $this->get(route('vendor-invoices.edit', $this->vendorInvoice))->assertOk();
     }
 
-    public function testVendorInvoiceUpdate(): void
+    public function test_vendor_invoice_update(): void
     {
         $payload = [
-            'invoice_date'  => now()->addDay()->toDateString(),
+            'invoice_date' => now()->addDay()->toDateString(),
             'received_date' => now()->addDay()->toDateString(),
-            'amount'        => 490000,
+            'amount' => 490000,
         ];
         $this->put(route('vendor-invoices.update', $this->vendorInvoice), $payload)->assertRedirect(route('vendor-invoices.index'));
         $this->assertEquals(490000, $this->vendorInvoice->fresh()->amount);
     }
 
-    public function testVendorInvoiceDestroy(): void
+    public function test_vendor_invoice_destroy(): void
     {
         $id = $this->vendorInvoice->id;
         $this->delete(route('vendor-invoices.destroy', $this->vendorInvoice))->assertRedirect(route('vendor-invoices.index'));
@@ -725,56 +742,56 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ TUKAR FAKTUR ============
-    public function testTukarFakturIndex(): void
+    public function test_tukar_faktur_index(): void
     {
         $this->get(route('tukar-fakturs.index'))->assertOk();
     }
 
-    public function testTukarFakturCreate(): void
+    public function test_tukar_faktur_create(): void
     {
         $this->get(route('tukar-fakturs.create'))->assertOk();
     }
 
-    public function testTukarFakturStore(): void
+    public function test_tukar_faktur_store(): void
     {
         $payload = [
-            'company_id'         => $this->company->id,
-            'vendor_id'          => $this->vendor->id,
-            'vendor_invoice_id'  => $this->vendorInvoice->id,
-            'tf_date'            => now()->toDateString(),
-            'top_days'           => 30,
-            'due_date'           => now()->addDays(30)->toDateString(),
-            'total_amount'       => 480000,
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'vendor_invoice_id' => $this->vendorInvoice->id,
+            'tf_date' => now()->toDateString(),
+            'top_days' => 30,
+            'due_date' => now()->addDays(30)->toDateString(),
+            'total_amount' => 480000,
         ];
         $this->post(route('tukar-fakturs.store'), $payload)->assertRedirect(route('tukar-fakturs.index'));
         $this->assertDatabaseHas('tukar_fakturs', ['company_id' => $this->company->id]);
     }
 
-    public function testTukarFakturShow(): void
+    public function test_tukar_faktur_show(): void
     {
         $this->get(route('tukar-fakturs.show', $this->tukarFaktur))->assertOk();
     }
 
-    public function testTukarFakturEdit(): void
+    public function test_tukar_faktur_edit(): void
     {
         $this->get(route('tukar-fakturs.edit', $this->tukarFaktur))->assertOk();
     }
 
-    public function testTukarFakturUpdate(): void
+    public function test_tukar_faktur_update(): void
     {
         $payload = [
-            'company_id'        => $this->company->id,
-            'vendor_id'         => $this->vendor->id,
-            'tf_date'           => now()->addDay()->toDateString(),
-            'top_days'          => 45,
-            'due_date'          => now()->addDays(45)->toDateString(),
-            'total_amount'      => 490000,
+            'company_id' => $this->company->id,
+            'vendor_id' => $this->vendor->id,
+            'tf_date' => now()->addDay()->toDateString(),
+            'top_days' => 45,
+            'due_date' => now()->addDays(45)->toDateString(),
+            'total_amount' => 490000,
         ];
         $this->put(route('tukar-fakturs.update', $this->tukarFaktur), $payload)->assertRedirect(route('tukar-fakturs.index'));
         $this->assertEquals(490000, $this->tukarFaktur->fresh()->total_amount);
     }
 
-    public function testTukarFakturDestroy(): void
+    public function test_tukar_faktur_destroy(): void
     {
         $id = $this->tukarFaktur->id;
         $this->delete(route('tukar-fakturs.destroy', $this->tukarFaktur))->assertRedirect(route('tukar-fakturs.index'));
@@ -782,52 +799,52 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ GOODS RECEIPT ============
-    public function testGoodsReceiptIndex(): void
+    public function test_goods_receipt_index(): void
     {
         $this->get(route('goods-receipts.index'))->assertOk();
     }
 
-    public function testGoodsReceiptCreate(): void
+    public function test_goods_receipt_create(): void
     {
         $this->get(route('goods-receipts.create'))->assertOk();
     }
 
-    public function testGoodsReceiptStore(): void
+    public function test_goods_receipt_store(): void
     {
         $vpi = $this->vendorPo->items->first();
         $payload = [
-            'vendor_po_id'                => $this->vendorPo->id,
-            'receipt_date'                => now()->toDateString(),
+            'vendor_po_id' => $this->vendorPo->id,
+            'receipt_date' => now()->toDateString(),
             'vendor_delivery_note_number' => 'DN-NEW-001',
-            'items'                       => [[
-                'item_id'            => $this->item->id,
-                'quantity_received'  => 5,
-                'condition'          => 'good',
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity_received' => 5,
+                'condition' => 'good',
             ]],
         ];
         $this->post(route('goods-receipts.store'), $payload)->assertRedirect(route('goods-receipts.index'));
         $this->assertDatabaseHas('goods_receipts', ['vendor_po_id' => $this->vendorPo->id]);
     }
 
-    public function testGoodsReceiptShow(): void
+    public function test_goods_receipt_show(): void
     {
         $this->get(route('goods-receipts.show', $this->goodsReceipt))->assertOk();
     }
 
-    public function testGoodsReceiptEdit(): void
+    public function test_goods_receipt_edit(): void
     {
         $this->get(route('goods-receipts.edit', $this->goodsReceipt))->assertOk();
     }
 
-    public function testGoodsReceiptUpdate(): void
+    public function test_goods_receipt_update(): void
     {
         $payload = [
-            'receipt_date'                => now()->addDay()->toDateString(),
+            'receipt_date' => now()->addDay()->toDateString(),
             'vendor_delivery_note_number' => 'DN-UPDATED',
-            'items'                       => [[
-                'item_id'            => $this->item->id,
-                'quantity_received'  => 8,
-                'condition'          => 'good',
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity_received' => 8,
+                'condition' => 'good',
             ]],
         ];
         $this->put(route('goods-receipts.update', $this->goodsReceipt), $payload)->assertRedirect(route('goods-receipts.index'));
@@ -835,7 +852,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals('DN-UPDATED', $this->goodsReceipt->vendor_delivery_note_number);
     }
 
-    public function testGoodsReceiptDestroy(): void
+    public function test_goods_receipt_destroy(): void
     {
         $id = $this->goodsReceipt->id;
         $this->delete(route('goods-receipts.destroy', $this->goodsReceipt))->assertRedirect(route('goods-receipts.index'));
@@ -843,27 +860,27 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ DELIVERY ORDER ============
-    public function testDeliveryOrderIndex(): void
+    public function test_delivery_order_index(): void
     {
         $this->get(route('delivery-orders.index'))->assertOk();
     }
 
-    public function testDeliveryOrderCreate(): void
+    public function test_delivery_order_create(): void
     {
         $this->get(route('delivery-orders.create'))->assertOk();
     }
 
-    public function testDeliveryOrderStore(): void
+    public function test_delivery_order_store(): void
     {
         $payload = [
-            'company_id'                => $this->company->id,
-            'customer_id'               => $this->customer->id,
-            'vessel_id'                 => $this->vessel->id,
-            'customer_po_id'            => $this->customerPo->id,
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'customer_po_id' => $this->customerPo->id,
             'delivery_destination_type' => 'vessel',
-            'do_date'                   => now()->toDateString(),
-            'items'                     => [[
-                'item_id'  => $this->item->id,
+            'do_date' => now()->toDateString(),
+            'items' => [[
+                'item_id' => $this->item->id,
                 'quantity' => 5,
             ]],
         ];
@@ -871,23 +888,23 @@ class ProcurementSmokeTest extends TestCase
         $this->assertDatabaseHas('delivery_orders', ['customer_id' => $this->customer->id]);
     }
 
-    public function testDeliveryOrderShow(): void
+    public function test_delivery_order_show(): void
     {
         $this->get(route('delivery-orders.show', $this->deliveryOrder))->assertOk();
     }
 
-    public function testDeliveryOrderEdit(): void
+    public function test_delivery_order_edit(): void
     {
         $this->get(route('delivery-orders.edit', $this->deliveryOrder))->assertOk();
     }
 
-    public function testDeliveryOrderUpdate(): void
+    public function test_delivery_order_update(): void
     {
         $payload = [
-            'do_date'                   => now()->addDay()->toDateString(),
+            'do_date' => now()->addDay()->toDateString(),
             'delivery_destination_type' => 'warehouse',
-            'items'                     => [[
-                'item_id'  => $this->item->id,
+            'items' => [[
+                'item_id' => $this->item->id,
                 'quantity' => 7,
             ]],
         ];
@@ -895,7 +912,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals('warehouse', $this->deliveryOrder->fresh()->delivery_destination_type);
     }
 
-    public function testDeliveryOrderDestroy(): void
+    public function test_delivery_order_destroy(): void
     {
         $id = $this->deliveryOrder->id;
         $this->delete(route('delivery-orders.destroy', $this->deliveryOrder))->assertRedirect(route('delivery-orders.index'));
@@ -903,47 +920,47 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ DELIVERY ============
-    public function testDeliveryIndex(): void
+    public function test_delivery_index(): void
     {
         $this->get(route('deliveries.index'))->assertOk();
     }
 
-    public function testDeliveryCreate(): void
+    public function test_delivery_create(): void
     {
         $this->get(route('deliveries.create'))->assertOk();
     }
 
-    public function testDeliveryStore(): void
+    public function test_delivery_store(): void
     {
         $payload = [
             'delivery_order_id' => $this->deliveryOrder->id,
-            'status'            => 'in_transit',
+            'status' => 'in_transit',
         ];
         $this->post(route('deliveries.store'), $payload)->assertRedirect(route('deliveries.index'));
         $this->assertDatabaseHas('deliveries', ['delivery_order_id' => $this->deliveryOrder->id]);
     }
 
-    public function testDeliveryShow(): void
+    public function test_delivery_show(): void
     {
         $this->get(route('deliveries.show', $this->delivery))->assertOk();
     }
 
-    public function testDeliveryEdit(): void
+    public function test_delivery_edit(): void
     {
         $this->get(route('deliveries.edit', $this->delivery))->assertOk();
     }
 
-    public function testDeliveryUpdate(): void
+    public function test_delivery_update(): void
     {
         $payload = [
             'delivery_order_id' => $this->deliveryOrder->id,
-            'status'            => 'delivered',
+            'status' => 'delivered',
         ];
         $this->put(route('deliveries.update', $this->delivery), $payload)->assertRedirect(route('deliveries.index'));
         $this->assertEquals('delivered', $this->delivery->fresh()->status);
     }
 
-    public function testDeliveryDestroy(): void
+    public function test_delivery_destroy(): void
     {
         $id = $this->delivery->id;
         $this->delete(route('deliveries.destroy', $this->delivery))->assertRedirect(route('deliveries.index'));
@@ -951,28 +968,28 @@ class ProcurementSmokeTest extends TestCase
     }
 
     // ============ CUSTOMER INVOICE ============
-    public function testCustomerInvoiceIndex(): void
+    public function test_customer_invoice_index(): void
     {
         $this->get(route('customer-invoices.index'))->assertOk();
     }
 
-    public function testCustomerInvoiceCreate(): void
+    public function test_customer_invoice_create(): void
     {
         $this->get(route('customer-invoices.create'))->assertOk();
     }
 
-    public function testCustomerInvoiceStore(): void
+    public function test_customer_invoice_store(): void
     {
         $payload = [
-            'company_id'        => $this->company->id,
-            'customer_id'       => $this->customer->id,
+            'company_id' => $this->company->id,
+            'customer_id' => $this->customer->id,
             'delivery_order_id' => $this->deliveryOrder->id,
-            'invoice_date'      => now()->toDateString(),
-            'due_date'          => now()->addDays(30)->toDateString(),
-            'tax_rate'          => 11,
-            'items'             => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 5,
+            'invoice_date' => now()->toDateString(),
+            'due_date' => now()->addDays(30)->toDateString(),
+            'tax_rate' => 11,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 5,
                 'unit_price' => 55000,
             ]],
         ];
@@ -980,25 +997,25 @@ class ProcurementSmokeTest extends TestCase
         $this->assertDatabaseHas('customer_invoices', ['customer_id' => $this->customer->id]);
     }
 
-    public function testCustomerInvoiceShow(): void
+    public function test_customer_invoice_show(): void
     {
         $this->get(route('customer-invoices.show', $this->customerInvoice))->assertOk();
     }
 
-    public function testCustomerInvoiceEdit(): void
+    public function test_customer_invoice_edit(): void
     {
         $this->get(route('customer-invoices.edit', $this->customerInvoice))->assertOk();
     }
 
-    public function testCustomerInvoiceUpdate(): void
+    public function test_customer_invoice_update(): void
     {
         $payload = [
             'invoice_date' => now()->addDay()->toDateString(),
-            'due_date'     => now()->addDays(40)->toDateString(),
-            'tax_rate'     => 11,
-            'items'        => [[
-                'item_id'    => $this->item->id,
-                'quantity'   => 6,
+            'due_date' => now()->addDays(40)->toDateString(),
+            'tax_rate' => 11,
+            'items' => [[
+                'item_id' => $this->item->id,
+                'quantity' => 6,
                 'unit_price' => 56000,
             ]],
         ];
@@ -1006,7 +1023,7 @@ class ProcurementSmokeTest extends TestCase
         $this->assertEquals(372960, $this->customerInvoice->fresh()->total_amount); // 6*56000*1.11
     }
 
-    public function testCustomerInvoiceDestroy(): void
+    public function test_customer_invoice_destroy(): void
     {
         $id = $this->customerInvoice->id;
         $this->delete(route('customer-invoices.destroy', $this->customerInvoice))->assertRedirect(route('customer-invoices.index'));

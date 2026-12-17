@@ -2,15 +2,13 @@
 
 namespace App\Http\Controllers\MasterData;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Http\Controllers\Concerns\ClampsPerPage;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Facades\DB;
 
 class CustomerController extends Controller
 {
@@ -24,9 +22,9 @@ class CustomerController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('npwp', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('npwp', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
@@ -37,6 +35,7 @@ class CustomerController extends Controller
         $perPage = $this->perPage($request, 500);
         if ($this->wantsAll($request)) {
             $customers = $query->latest()->paginate($this->allRowsLimit())->withQueryString();
+
             return Inertia::render('MasterData/Customers/Index', [
                 'customers' => $customers,
                 'filters' => $request->only(['search', 'status', 'per_page']),
@@ -82,7 +81,8 @@ class CustomerController extends Controller
 
     public function show(Customer $customer): Response
     {
-        $customer->load(['vessels', 'customerPos' => fn($q) => $q->latest()->limit(5)]);
+        $customer->load(['vessels', 'customerPos' => fn ($q) => $q->latest()->limit(5)]);
+
         return Inertia::render('MasterData/Customers/Show', [
             'customer' => $customer,
         ]);
@@ -120,6 +120,7 @@ class CustomerController extends Controller
     public function destroy(Customer $customer)
     {
         $customer->delete();
+
         return redirect()->route('customers.index')->with('success', 'Customer berhasil dihapus (soft delete).');
     }
 }

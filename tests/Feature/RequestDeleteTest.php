@@ -15,7 +15,7 @@ class RequestDeleteTest extends TestCase
 {
     private function userWithRole(string $role, string $email): User
     {
-        $user = User::firstOrCreate(['email' => $email], ['name' => 'Uji ' . $role, 'password' => bcrypt('password')]);
+        $user = User::firstOrCreate(['email' => $email], ['name' => 'Uji '.$role, 'password' => bcrypt('password')]);
         $user->syncRoles([$role]);
 
         return $user;
@@ -24,14 +24,14 @@ class RequestDeleteTest extends TestCase
     private function makeRequest(User $pic): RequestModel
     {
         return RequestModel::create([
-            'request_number'    => 'PR/DEL/' . random_int(10000, 99999),
-            'customer_id'       => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'vessel_id'         => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
-            'pic_id'            => $pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'PR/DEL/'.random_int(10000, 99999),
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'pic_id' => $pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'in_pricing',
-            'version'           => 1,
+            'version' => 1,
         ]);
     }
 
@@ -52,7 +52,7 @@ class RequestDeleteTest extends TestCase
 
         $this->assertDatabaseHas('audit_logs', [
             'request_id' => $request->id,
-            'action'     => 'request.deleted',
+            'action' => 'request.deleted',
         ]);
     }
 

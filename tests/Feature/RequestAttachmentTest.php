@@ -17,7 +17,7 @@ class RequestAttachmentTest extends TestCase
     private function makeUser(string $role, string $email): User
     {
         $user = User::firstOrCreate(['email' => $email], [
-            'name' => 'Test ' . $role,
+            'name' => 'Test '.$role,
             'password' => bcrypt('password'),
         ]);
         $user->syncRoles([$role]);
@@ -28,7 +28,7 @@ class RequestAttachmentTest extends TestCase
     private function makeRequest(User $pic, string $suffix): RequestModel
     {
         return RequestModel::create([
-            'request_number' => 'PR/ATT/' . $suffix,
+            'request_number' => 'PR/ATT/'.$suffix,
             'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
             'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
             'pic_id' => $pic->id,
@@ -73,7 +73,7 @@ class RequestAttachmentTest extends TestCase
         $request = $this->makeRequest($owner, (string) random_int(10000, 99999));
 
         $this->actingAs($owner)
-            ->from('/requests/' . $request->id)
+            ->from('/requests/'.$request->id)
             ->post(route('requests.attachments.store', $request), [
                 'files' => [UploadedFile::fake()->create('script.php', 2, 'text/x-php')],
             ])
@@ -95,7 +95,7 @@ class RequestAttachmentTest extends TestCase
         $otherRequest = $this->makeRequest($owner, (string) random_int(10000, 99999));
         $attachment = $request->attachments()->create([
             'file_name' => 'private.pdf',
-            'file_path' => 'request-attachments/' . $request->id . '/private.pdf',
+            'file_path' => 'request-attachments/'.$request->id.'/private.pdf',
             'file_type' => 'pdf',
             'kind' => 'user_attachment',
             'original_name' => 'private.pdf',

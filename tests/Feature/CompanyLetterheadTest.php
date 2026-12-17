@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Request as RequestModel;
 use App\Models\TaxRate;
+use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vessel;
 use PHPUnit\Framework\Attributes\Test;
@@ -23,22 +24,22 @@ class CompanyLetterheadTest extends TestCase
     {
         return Company::firstOrCreate(
             ['code' => $code],
-            ['name' => 'PT Uji ' . $code, 'type' => 'PT', 'address' => 'Jl. Uji No. 1', 'npwp' => '01.234.567.8-012.000', 'is_active' => true]
+            ['name' => 'PT Uji '.$code, 'type' => 'PT', 'address' => 'Jl. Uji No. 1', 'npwp' => '01.234.567.8-012.000', 'is_active' => true]
         );
     }
 
     private function makeRequest(?Company $company = null, string $status = 'approved'): RequestModel
     {
         return RequestModel::create([
-            'request_number'    => 'PR/CO/' . random_int(10000, 99999),
-            'customer_id'       => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
-            'company_id'        => $company?->id,
-            'vessel_id'         => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
-            'pic_id'            => $this->admin()->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => $status,
+            'request_number' => 'PR/CO/'.random_int(10000, 99999),
+            'customer_id' => Customer::where('code', 'CUST-SEED-01')->firstOrFail()->id,
+            'company_id' => $company?->id,
+            'vessel_id' => Vessel::where('code', 'VES-SEED-01')->firstOrFail()->id,
+            'pic_id' => $this->admin()->id,
+            'request_date' => now()->toDateString(),
+            'status' => $status,
             'extraction_status' => $status,
-            'version'           => 1,
+            'version' => 1,
         ]);
     }
 
@@ -51,13 +52,13 @@ class CompanyLetterheadTest extends TestCase
         $this->actingAs($this->admin())
             ->post("/requests/{$target->id}/confirm-extraction", [
                 'version' => $target->version,
-                'header'  => [
-                    'customer_id'  => $target->customer_id,
-                    'company_id'   => $company->id,
+                'header' => [
+                    'customer_id' => $target->customer_id,
+                    'company_id' => $company->id,
                     'request_date' => now()->toDateString(),
                 ],
                 'items' => [[
-                    'line_no'  => 1,
+                    'line_no' => 1,
                     'name_raw' => 'Item Kop Surat',
                     'quantity' => 1,
                 ]],
@@ -75,13 +76,13 @@ class CompanyLetterheadTest extends TestCase
         $this->actingAs($this->admin())
             ->post("/requests/{$target->id}/confirm-extraction", [
                 'version' => $target->version,
-                'header'  => [
-                    'customer_id'  => $target->customer_id,
-                    'company_id'   => 999999,
+                'header' => [
+                    'customer_id' => $target->customer_id,
+                    'company_id' => 999999,
                     'request_date' => now()->toDateString(),
                 ],
                 'items' => [[
-                    'line_no'  => 1,
+                    'line_no' => 1,
                     'name_raw' => 'Item',
                     'quantity' => 1,
                 ]],
@@ -110,17 +111,17 @@ class CompanyLetterheadTest extends TestCase
         $company = $this->company('KTS');
         $request = $this->makeRequest($company, 'approved');
         $request->items()->create([
-            'line_no'  => 1,
+            'line_no' => 1,
             'name_raw' => 'Item Quotation',
             'quantity' => 1,
-            'unit_id'  => \App\Models\Unit::where('code', 'PCS')->firstOrFail()->id,
+            'unit_id' => Unit::where('code', 'PCS')->firstOrFail()->id,
         ])->priceOptions()->create([
-            'kind'        => 'vendor',
-            'label'       => 'Vendor Kop',
-            'cost_price'  => 100000,
+            'kind' => 'vendor',
+            'label' => 'Vendor Kop',
+            'cost_price' => 100000,
             'tax_rate_id' => TaxRate::where('rate', 0.11)->firstOrFail()->id,
             'is_selected' => true,
-            'source'      => 'manual',
+            'source' => 'manual',
         ]);
 
         $this->actingAs($this->admin())

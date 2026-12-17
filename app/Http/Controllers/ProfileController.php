@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\User;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -52,8 +54,8 @@ class ProfileController extends Controller
         $user = $request->user();
 
         // Jangan sampai akun super-admin terakhir menghapus dirinya sendiri.
-        if ($user->hasRole('super-admin') && \App\Models\User::role('super-admin')->count() <= 1) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+        if ($user->hasRole('super-admin') && User::role('super-admin')->count() <= 1) {
+            throw ValidationException::withMessages([
                 'password' => 'Akun super-admin terakhir tidak bisa dihapus. Minta super-admin lain menghapusnya.',
             ]);
         }

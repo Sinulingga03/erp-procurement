@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\MasterData;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\DocumentCounter;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class CompanyController extends Controller
 {
@@ -22,8 +22,8 @@ class CompanyController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('npwp', 'like', "%{$search}%");
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('npwp', 'like', "%{$search}%");
             });
         }
 
@@ -89,7 +89,7 @@ class CompanyController extends Controller
     public function update(Request $request, Company $company)
     {
         $validated = $request->validate([
-            'code' => 'required|string|max:10|unique:companies,code,' . $company->id,
+            'code' => 'required|string|max:10|unique:companies,code,'.$company->id,
             'name' => 'required|string|max:255',
             'type' => 'required|in:PT,CV',
             'address' => 'nullable|string',
@@ -109,12 +109,14 @@ class CompanyController extends Controller
     public function destroy(Company $company)
     {
         $company->delete();
+
         return redirect()->route('companies.index')->with('success', 'Perusahaan berhasil dihapus (soft delete).');
     }
 
     public function toggleActive(Company $company)
     {
-        $company->update(['is_active' => !$company->is_active]);
+        $company->update(['is_active' => ! $company->is_active]);
+
         return back()->with('success', 'Status perusahaan diperbarui.');
     }
 
@@ -124,7 +126,7 @@ class CompanyController extends Controller
             'request', 'quotation', 'quotation_revision', 'customer_po',
             'vendor_pr', 'vendor_quotation', 'vendor_quotation_revision',
             'vendor_po', 'vendor_invoice', 'tukar_faktur',
-            'goods_receipt', 'delivery_order', 'customer_invoice', 'payment'
+            'goods_receipt', 'delivery_order', 'customer_invoice', 'payment',
         ];
 
         $year = now()->year;

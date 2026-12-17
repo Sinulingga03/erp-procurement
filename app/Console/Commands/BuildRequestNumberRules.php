@@ -29,6 +29,7 @@ class BuildRequestNumberRules extends Command
             $vesselCode = DB::table('vessels')->where('id', $group->vessel_id)->value('code');
             if (! $customerCode || ! $vesselCode) {
                 $this->warn("Lewati customer_id={$group->customer_id}, vessel_id={$group->vessel_id}: kode master kosong.");
+
                 continue;
             }
 
@@ -55,7 +56,7 @@ class BuildRequestNumberRules extends Command
         }
 
         $this->info($this->option('dry-run') ? 'Dry-run: tidak ada data ditulis.' : "{$written} aturan ditulis nonaktif untuk review.");
+
         return self::SUCCESS;
     }
 }
-

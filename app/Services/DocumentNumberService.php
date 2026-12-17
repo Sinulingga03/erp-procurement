@@ -21,10 +21,10 @@ class DocumentNumberService
 
             if (! $counter) {
                 $counter = DocumentCounter::create([
-                    'company_id'    => $company->id,
+                    'company_id' => $company->id,
                     'document_type' => $type,
-                    'year'          => $year,
-                    'last_number'   => 0,
+                    'year' => $year,
+                    'last_number' => 0,
                 ]);
             }
 
@@ -35,15 +35,15 @@ class DocumentNumberService
 
             // Handle {NUM:04d} style formatting first before {NUM}
             if (preg_match('/\{NUM:(\d+)d\}/', $format, $matches)) {
-                $pad = (int)$matches[1];
+                $pad = (int) $matches[1];
                 $format = str_replace($matches[0], str_pad($nextNumber, $pad, '0', STR_PAD_LEFT), $format);
             }
 
             $replacements = [
                 '{TYPE}' => strtoupper($type),
                 '{CODE}' => $company->code,
-                '{YEAR}' => (string)$year,
-                '{NUM}'  => (string)$nextNumber,
+                '{YEAR}' => (string) $year,
+                '{NUM}' => (string) $nextNumber,
             ];
 
             $number = $format;
@@ -70,7 +70,7 @@ class DocumentNumberService
         $replacements = [
             '{TYPE}' => strtoupper($type),
             '{CODE}' => $company->code,
-            '{YEAR}' => (string)$year,
+            '{YEAR}' => (string) $year,
         ];
 
         $number = $format;
@@ -79,14 +79,14 @@ class DocumentNumberService
         }
 
         if (preg_match('/\{NUM:(\d+)d\}/', $format, $matches)) {
-            $pad = (int)$matches[1];
+            $pad = (int) $matches[1];
             $number = str_replace($matches[0], str_pad($nextNumber, $pad, '0', STR_PAD_LEFT), $number);
         }
 
         return $number;
     }
 
-    public function initializeCounters(Company $company, int $year = null): void
+    public function initializeCounters(Company $company, ?int $year = null): void
     {
         $year = $year ?? now()->year;
 
@@ -94,7 +94,7 @@ class DocumentNumberService
             'request', 'quotation', 'quotation_revision', 'customer_po',
             'vendor_pr', 'vendor_quotation', 'vendor_quotation_revision',
             'vendor_po', 'vendor_invoice', 'tukar_faktur',
-            'goods_receipt', 'delivery_order', 'customer_invoice', 'payment'
+            'goods_receipt', 'delivery_order', 'customer_invoice', 'payment',
         ];
 
         foreach ($types as $type) {

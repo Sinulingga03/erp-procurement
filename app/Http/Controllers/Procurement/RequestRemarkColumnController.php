@@ -19,10 +19,10 @@ class RequestRemarkColumnController extends Controller
         $this->assertEditable($procurementRequest);
 
         $v = $request->validate([
-            'label'       => 'nullable|string|max:128',
+            'label' => 'nullable|string|max:128',
             'column_name' => 'nullable|string|max:128',
             'print_on_quotation' => 'boolean',
-            'version'     => 'required|integer',
+            'version' => 'required|integer',
         ]);
 
         $label = $v['label'] ?? $v['column_name'] ?? null;
@@ -46,8 +46,8 @@ class RequestRemarkColumnController extends Controller
             $nextPos = (int) $locked->remarkColumns()->max('position') + 1;
 
             $created = $locked->remarkColumns()->create([
-                'label'              => $label,
-                'position'           => $nextPos,
+                'label' => $label,
+                'position' => $nextPos,
                 'print_on_quotation' => (bool) ($v['print_on_quotation'] ?? true),
             ]);
 
@@ -115,16 +115,16 @@ class RequestRemarkColumnController extends Controller
         $this->authorize('update', $procurementRequest);
         // Hanya flag print_on_quotation yang boleh diubah pada status non-editable
         // (draft, needs_review, in_pricing, returned). Untuk label tetap pakai lock.
-        $onlyPrintFlag = $request->has('print_on_quotation') && !$request->has('label');
-        if (!$onlyPrintFlag) {
+        $onlyPrintFlag = $request->has('print_on_quotation') && ! $request->has('label');
+        if (! $onlyPrintFlag) {
             $this->assertEditable($procurementRequest);
         }
         abort_unless($column->request_id === $procurementRequest->id, 404);
 
         $v = $request->validate([
-            'label'               => 'sometimes|string|max:128',
-            'print_on_quotation'  => 'sometimes|boolean',
-            'version'             => 'required|integer',
+            'label' => 'sometimes|string|max:128',
+            'print_on_quotation' => 'sometimes|boolean',
+            'version' => 'required|integer',
         ]);
 
         $label = DB::transaction(function () use ($request, $procurementRequest, $column, $v) {
@@ -171,21 +171,21 @@ class RequestRemarkColumnController extends Controller
         $this->authorize('update', $procurementRequest);
         // Sama seperti toggle kolom: flag cetak boleh diubah pada status non-editable,
         // karena hanya memengaruhi tampilan penawaran (bukan isi dokumen).
-        $onlyPrintFlag = $request->has('print_on_quotation') && !$request->has('value');
-        if (!$onlyPrintFlag) {
+        $onlyPrintFlag = $request->has('print_on_quotation') && ! $request->has('value');
+        if (! $onlyPrintFlag) {
             $this->assertEditable($procurementRequest);
         }
         abort_unless($item->request_id === $procurementRequest->id, 404);
 
         $v = $request->validate([
-            'column_id'          => 'nullable|integer',
-            'value'              => 'nullable|string|max:500',
+            'column_id' => 'nullable|integer',
+            'value' => 'nullable|string|max:500',
             'print_on_quotation' => 'sometimes|boolean',
         ]);
 
         $column = null;
 
-        if (!empty($v['column_id'])) {
+        if (! empty($v['column_id'])) {
             // Kolom yang dikirim klien WAJIB milik request ini. Dulu kolom asing
             // / kolom yang baru dihapus diam-diam dialihkan ke kolom pertama,
             // sehingga teks tersimpan di baris yang salah.
@@ -193,7 +193,7 @@ class RequestRemarkColumnController extends Controller
                 ->where('request_id', $procurementRequest->id)
                 ->first();
 
-            if (!$column) {
+            if (! $column) {
                 throw ValidationException::withMessages([
                     'column_id' => 'Baris remark sudah tidak ada. Muat ulang halaman.',
                 ]);
@@ -202,10 +202,10 @@ class RequestRemarkColumnController extends Controller
             // Tanpa column_id: pakai baris pertama (posisi terkecil) sebagai default.
             $column = $procurementRequest->remarkColumns()->first();
 
-            if (!$column) {
+            if (! $column) {
                 $column = $procurementRequest->remarkColumns()->create([
-                    'label'              => 'Remark / Deskripsi',
-                    'position'           => 1,
+                    'label' => 'Remark / Deskripsi',
+                    'position' => 1,
                     'print_on_quotation' => true,
                 ]);
             }
@@ -227,9 +227,9 @@ class RequestRemarkColumnController extends Controller
 
         if ($request->expectsJson()) {
             return response()->json([
-                'ok'                 => true,
-                'column_id'          => $column->id,
-                'value'              => $remark->value,
+                'ok' => true,
+                'column_id' => $column->id,
+                'value' => $remark->value,
                 'print_on_quotation' => (bool) $remark->print_on_quotation,
             ]);
         }
@@ -245,7 +245,7 @@ class RequestRemarkColumnController extends Controller
             return;
         }
         $isManagement = $user && $user->hasAnyRole(['admin-procurement', 'manajemen-purchasing']);
-        if (!$isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
+        if (! $isManagement && in_array($request->extraction_status, ['submitted', 'approved', 'sent', 'complete', 'cancelled'], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Request pada status ini tidak dapat diubah.',
             ]);

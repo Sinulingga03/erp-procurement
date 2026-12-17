@@ -111,7 +111,7 @@ class BulkAssignItemPicTest extends TestCase
     }
 
     #[Test]
-    public function bulk_assign_requires_changeOwner_permission(): void
+    public function bulk_assign_requires_change_owner_permission(): void
     {
         [$admin, $pic1, , $request] = $this->makeRequest(5);
 

@@ -2,13 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Customer;
 use App\Models\Request as RequestModel;
-use App\Models\RequestItem;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Vessel;
+use Database\Seeders\CustomerVesselSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -34,7 +35,7 @@ class FullPdfExtractAndSaveTest extends TestCase
     #[Test]
     public function upload_pdf_extract_and_confirm_persists_all_data(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         // 1. Upload the real binary PDF from attachments
         $realPdf = 'C:/Users/admad/AppData/Local/hermes/attachments/Purchase Requisition - PR_SMP_HRM_10_26_000210.pdf';
@@ -42,15 +43,15 @@ class FullPdfExtractAndSaveTest extends TestCase
 
         $uploadedFile = new UploadedFile($realPdf, basename($realPdf), 'application/pdf', null, true);
 
-        $customer = \App\Models\Customer::where('name', 'PT SUASA BENUA MARITIM')->firstOrFail();
-        $vessel = \App\Models\Vessel::where('customer_id', $customer->id)->firstOrFail();
+        $customer = Customer::where('name', 'PT SUASA BENUA MARITIM')->firstOrFail();
+        $vessel = Vessel::where('customer_id', $customer->id)->firstOrFail();
 
         $uploadResponse = $this->actingAs($this->user)
             ->from(route('requests.create'))
             ->post(route('requests.upload-pdf'), [
-                'file'        => $uploadedFile,
+                'file' => $uploadedFile,
                 'customer_id' => $customer->id,
-                'vessel_id'   => $vessel->id,
+                'vessel_id' => $vessel->id,
             ]);
 
         // Should redirect to review page
@@ -84,24 +85,24 @@ class FullPdfExtractAndSaveTest extends TestCase
         // 3. Confirm review (save to DB)
         $confirmPayload = [
             'header' => [
-                'customer_id'   => $request['customer']['id'],
-                'vessel_id'     => $request['vessel']['id'],
-                'request_date'  => $request['request_date'],
-                'ordered_by'    => 'Test User',
-                'notes'         => 'Test from full flow',
+                'customer_id' => $request['customer']['id'],
+                'vessel_id' => $request['vessel']['id'],
+                'request_date' => $request['request_date'],
+                'ordered_by' => 'Test User',
+                'notes' => 'Test from full flow',
             ],
             'version' => $request['version'],
             'number_confirmation' => true,
             'items' => collect($request['items'])->map(function ($it) {
                 return [
-                    'id'           => $it['id'] ?? null,
-                    'line_no'      => $it['line_no'],
-                    'name_raw'     => $it['name_raw'],
-                    'quantity'     => $it['quantity'],
-                    'unit_id'      => $it['unit']['id'] ?? \App\Models\Unit::query()->value('id'),
-                    'spec'         => $it['spec'] ?? '',
+                    'id' => $it['id'] ?? null,
+                    'line_no' => $it['line_no'],
+                    'name_raw' => $it['name_raw'],
+                    'quantity' => $it['quantity'],
+                    'unit_id' => $it['unit']['id'] ?? Unit::query()->value('id'),
+                    'spec' => $it['spec'] ?? '',
                     'needs_review' => false,
-                    'item_id'      => $it['item']['id'] ?? null,
+                    'item_id' => $it['item']['id'] ?? null,
                 ];
             })->all(),
         ];
@@ -153,22 +154,22 @@ class FullPdfExtractAndSaveTest extends TestCase
     #[Test]
     public function upload_efs_pdf_extract_and_confirm_persists_all_data(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $realPdf = 'C:/Users/admad/AppData/Local/hermes/attachments/REQ 031-EFS-MZ1-10-2026 Engine Fixed Supply Q4 2026 - Filtration & Purification (1).pdf';
         $this->assertFileExists($realPdf, 'Real EFS PDF must exist');
 
         $uploadedFile = new UploadedFile($realPdf, basename($realPdf), 'application/pdf', null, true);
 
-        $customer = \App\Models\Customer::where('name', 'PT SUASA CRYSTAL LAUTAN')->firstOrFail();
-        $vessel = \App\Models\Vessel::where('customer_id', $customer->id)->firstOrFail();
+        $customer = Customer::where('name', 'PT SUASA CRYSTAL LAUTAN')->firstOrFail();
+        $vessel = Vessel::where('customer_id', $customer->id)->firstOrFail();
 
         $uploadResponse = $this->actingAs($this->user)
             ->from(route('requests.create'))
             ->post(route('requests.upload-pdf'), [
-                'file'        => $uploadedFile,
+                'file' => $uploadedFile,
                 'customer_id' => $customer->id,
-                'vessel_id'   => $vessel->id,
+                'vessel_id' => $vessel->id,
             ]);
 
         $uploadResponse->assertRedirect();
@@ -190,24 +191,24 @@ class FullPdfExtractAndSaveTest extends TestCase
         // Confirm
         $confirmPayload = [
             'header' => [
-                'customer_id'   => $request['customer']['id'],
-                'vessel_id'     => $request['vessel']['id'],
-                'request_date'  => $request['request_date'],
-                'ordered_by'    => 'Test User',
-                'notes'         => 'EFS test flow',
+                'customer_id' => $request['customer']['id'],
+                'vessel_id' => $request['vessel']['id'],
+                'request_date' => $request['request_date'],
+                'ordered_by' => 'Test User',
+                'notes' => 'EFS test flow',
             ],
             'version' => $request['version'],
             'number_confirmation' => true,
             'items' => collect($request['items'])->map(function ($it) {
                 return [
-                    'id'           => $it['id'] ?? null,
-                    'line_no'      => $it['line_no'],
-                    'name_raw'     => $it['name_raw'],
-                    'quantity'     => $it['quantity'],
-                    'unit_id'      => $it['unit']['id'] ?? \App\Models\Unit::query()->value('id'),
-                    'spec'         => $it['spec'] ?? '',
+                    'id' => $it['id'] ?? null,
+                    'line_no' => $it['line_no'],
+                    'name_raw' => $it['name_raw'],
+                    'quantity' => $it['quantity'],
+                    'unit_id' => $it['unit']['id'] ?? Unit::query()->value('id'),
+                    'spec' => $it['spec'] ?? '',
                     'needs_review' => false,
-                    'item_id'      => $it['item']['id'] ?? null,
+                    'item_id' => $it['item']['id'] ?? null,
                 ];
             })->all(),
         ];
@@ -234,7 +235,7 @@ class FullPdfExtractAndSaveTest extends TestCase
     #[Test]
     public function upload_deck_store_pdf_extract_and_confirm_persists_all_data(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $realPdf = 'C:/Users/admad/AppData/Local/hermes/attachments/REQ 034-DST-MZI-11-2026 Requisition Mesin Cuci dan Heater Pengering.pdf';
         $this->assertFileExists($realPdf, 'Real Deck Store PDF must exist');
@@ -242,17 +243,17 @@ class FullPdfExtractAndSaveTest extends TestCase
         $uploadedFile = new UploadedFile($realPdf, basename($realPdf), 'application/pdf', null, true);
 
         // Vessel Megan Zouves I → customer PT SUASA CRYSTAL LAUTAN
-        $customer = \App\Models\Customer::where('name', 'PT SUASA CRYSTAL LAUTAN')->firstOrFail();
-        $vessel = \App\Models\Vessel::where('customer_id', $customer->id)
+        $customer = Customer::where('name', 'PT SUASA CRYSTAL LAUTAN')->firstOrFail();
+        $vessel = Vessel::where('customer_id', $customer->id)
             ->where('name', 'like', '%Megan Zouves%')
             ->firstOrFail();
 
         $uploadResponse = $this->actingAs($this->user)
             ->from(route('requests.create'))
             ->post(route('requests.upload-pdf'), [
-                'file'        => $uploadedFile,
+                'file' => $uploadedFile,
                 'customer_id' => $customer->id,
-                'vessel_id'   => $vessel->id,
+                'vessel_id' => $vessel->id,
             ]);
 
         $uploadResponse->assertRedirect();
@@ -287,24 +288,24 @@ class FullPdfExtractAndSaveTest extends TestCase
         // Confirm
         $confirmPayload = [
             'header' => [
-                'customer_id'   => $request['customer']['id'],
-                'vessel_id'     => $request['vessel']['id'],
-                'request_date'  => $request['request_date'],
-                'ordered_by'    => 'Test User',
-                'notes'         => 'Deck Store test flow',
+                'customer_id' => $request['customer']['id'],
+                'vessel_id' => $request['vessel']['id'],
+                'request_date' => $request['request_date'],
+                'ordered_by' => 'Test User',
+                'notes' => 'Deck Store test flow',
             ],
             'version' => $request['version'],
             'number_confirmation' => true,
             'items' => collect($request['items'])->map(function ($it) {
                 return [
-                    'id'           => $it['id'] ?? null,
-                    'line_no'      => $it['line_no'],
-                    'name_raw'     => $it['name_raw'],
-                    'quantity'     => $it['quantity'],
-                    'unit_id'      => $it['unit']['id'] ?? \App\Models\Unit::query()->value('id'),
-                    'spec'         => $it['spec'] ?? '',
+                    'id' => $it['id'] ?? null,
+                    'line_no' => $it['line_no'],
+                    'name_raw' => $it['name_raw'],
+                    'quantity' => $it['quantity'],
+                    'unit_id' => $it['unit']['id'] ?? Unit::query()->value('id'),
+                    'spec' => $it['spec'] ?? '',
                     'needs_review' => false,
-                    'item_id'      => $it['item']['id'] ?? null,
+                    'item_id' => $it['item']['id'] ?? null,
                 ];
             })->all(),
         ];

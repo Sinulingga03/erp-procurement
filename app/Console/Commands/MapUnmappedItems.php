@@ -36,6 +36,7 @@ class MapUnmappedItems extends Command
 
         if ($unmappedItems->isEmpty()) {
             $this->info('✓ Semua request items sudah ter-map ke master.');
+
             return self::SUCCESS;
         }
 

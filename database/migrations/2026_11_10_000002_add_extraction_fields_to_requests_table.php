@@ -19,7 +19,7 @@ return new class extends Migration
             // extraction_status = status ekstraksi PDF (extracting|needs_review|in_pricing|submitted|returned|approved|sent|complete|cancelled)
             $table->enum('extraction_status', [
                 'extracting', 'needs_review', 'in_pricing', 'submitted',
-                'returned', 'approved', 'sent', 'complete', 'cancelled'
+                'returned', 'approved', 'sent', 'complete', 'cancelled',
             ])->default('in_pricing')->after('source_attachment_id');
 
             // version = optimistic locking

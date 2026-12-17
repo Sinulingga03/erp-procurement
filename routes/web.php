@@ -2,8 +2,8 @@
 
 use App\Http\Controllers\Api\SilloController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\LogsController;
 use App\Http\Controllers\InertiaPageBootController;
+use App\Http\Controllers\LogsController;
 use App\Http\Controllers\MasterData\CompanyController;
 use App\Http\Controllers\MasterData\UnitController;
 use App\Http\Controllers\MasterData\UserController;

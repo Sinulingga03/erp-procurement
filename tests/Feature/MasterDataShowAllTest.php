@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\User;
 use App\Models\Vessel;
+use Database\Seeders\CustomerVesselSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -39,7 +40,7 @@ class MasterDataShowAllTest extends TestCase
     #[Test]
     public function vessels_page_can_render_every_row(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $total = Vessel::where('is_active', true)->count();
         $this->assertGreaterThan(15, $total, 'Dataset harus lebih besar dari default 15 per halaman.');
@@ -54,7 +55,7 @@ class MasterDataShowAllTest extends TestCase
     #[Test]
     public function customers_page_can_render_every_row(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $total = Customer::where('is_active', true)->count();
         $this->assertGreaterThan(0, $total);
@@ -69,7 +70,7 @@ class MasterDataShowAllTest extends TestCase
     #[Test]
     public function every_vessel_has_an_owner_mapping(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $orphan = Vessel::where('is_active', true)
             ->where(fn ($q) => $q->whereNull('customer_id')->orWhere('customer_id', 0))

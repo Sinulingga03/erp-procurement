@@ -4,6 +4,8 @@ namespace App\Services\Extraction;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 /**
  * Validasi isi file spreadsheet sebelum diparse:
@@ -14,8 +16,10 @@ use Illuminate\Validation\ValidationException;
 class SpreadsheetGuard
 {
     public const MAX_BYTES = 10 * 1024 * 1024;   // 10 MB
-    public const MAX_ROWS  = 5000;
-    public const MAX_COLS  = 100;
+
+    public const MAX_ROWS = 5000;
+
+    public const MAX_COLS = 100;
 
     public function assertValid(UploadedFile $file): void
     {
@@ -72,7 +76,7 @@ class SpreadsheetGuard
             ]);
         }
 
-        $zip = new \ZipArchive();
+        $zip = new \ZipArchive;
         if ($zip->open($path) !== true) {
             throw ValidationException::withMessages([
                 'file' => 'File .xlsx rusak atau tidak dapat dibuka.',
@@ -88,7 +92,7 @@ class SpreadsheetGuard
     private function assertShape(string $path, string $ext): void
     {
         try {
-            $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader($ext === 'xlsx' ? 'Xlsx' : 'Xls');
+            $reader = IOFactory::createReader($ext === 'xlsx' ? 'Xlsx' : 'Xls');
             $reader->setReadDataOnly(true);
             $spreadsheet = $reader->load($path);
         } catch (\Throwable $e) {
@@ -106,7 +110,7 @@ class SpreadsheetGuard
             ]);
         }
 
-        $colIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        $colIndex = Coordinate::columnIndexFromString($sheet->getHighestColumn());
         if ($colIndex > self::MAX_COLS) {
             throw ValidationException::withMessages([
                 'file' => 'Jumlah kolom melebihi batas '.self::MAX_COLS.'.',

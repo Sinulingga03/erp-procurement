@@ -14,8 +14,7 @@ class PreviewReadFilter implements IReadFilter
     public function __construct(
         private int $maxRow = 500,
         private int $maxCol = 30,
-    ) {
-    }
+    ) {}
 
     public function readCell($columnAddress, $row, $worksheetName = ''): bool
     {

@@ -3,9 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
+use App\Models\Item;
 use App\Models\PriceOption;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
+use App\Models\RequestItemRemark;
+use App\Models\RequestRemarkColumn;
+use App\Models\Unit;
 use App\Models\User;
 use App\Models\Vendor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -32,10 +36,10 @@ class VendorAutoSuggestionTest extends TestCase
             'is_active' => true,
         ]);
 
-        $item = \App\Models\Item::create([
+        $item = Item::create([
             'code' => 'ITM-TEST-001',
             'name' => 'Filter Oli',
-            'unit_id' => \App\Models\Unit::where('code', 'PCS')->firstOrFail()->id,
+            'unit_id' => Unit::where('code', 'PCS')->firstOrFail()->id,
             'is_active' => true,
         ]);
 
@@ -186,16 +190,16 @@ class VendorAutoSuggestionTest extends TestCase
         $itemApproved = RequestItem::create([
             'request_id' => $reqApproved->id, 'line_no' => 1, 'name_raw' => 'Filter   Oli   Mesin', 'quantity' => 1, 'version' => 1,
         ]);
-        $colPrint = \App\Models\RequestRemarkColumn::create([
+        $colPrint = RequestRemarkColumn::create([
             'request_id' => $reqApproved->id, 'position' => 1, 'label' => 'Spek', 'print_on_quotation' => true,
         ]);
-        $colHidden = \App\Models\RequestRemarkColumn::create([
+        $colHidden = RequestRemarkColumn::create([
             'request_id' => $reqApproved->id, 'position' => 2, 'label' => 'Internal', 'print_on_quotation' => false,
         ]);
-        \App\Models\RequestItemRemark::create([
+        RequestItemRemark::create([
             'request_item_id' => $itemApproved->id, 'column_id' => $colPrint->id, 'value' => 'Part No. 123-ABC', 'print_on_quotation' => true,
         ]);
-        \App\Models\RequestItemRemark::create([
+        RequestItemRemark::create([
             'request_item_id' => $itemApproved->id, 'column_id' => $colHidden->id, 'value' => 'Catatan Internal', 'print_on_quotation' => true,
         ]);
         PriceOption::create([

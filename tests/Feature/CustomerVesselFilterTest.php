@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\User;
 use App\Models\Vessel;
+use Database\Seeders\CustomerVesselSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -26,7 +27,7 @@ class CustomerVesselFilterTest extends TestCase
     #[Test]
     public function create_request_page_ships_customer_id_on_every_vessel(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $response = $this->actingAs(User::where('email', 'purchasing@sillo.test')->first())
             ->get(route('requests.create'));
@@ -44,7 +45,7 @@ class CustomerVesselFilterTest extends TestCase
     #[Test]
     public function vessels_group_under_the_right_owner(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $customer = Customer::where('name', 'PT SILLO MARITIM PERDANA')
             ->orWhere('name', 'PT SILLO MARITIME PERDANA')
@@ -63,7 +64,7 @@ class CustomerVesselFilterTest extends TestCase
     #[Test]
     public function single_vessel_owner_has_exactly_one_ship(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $customer = Customer::where('name', 'PT LINTAS UTAMA LINE')->firstOrFail();
 
@@ -74,7 +75,7 @@ class CustomerVesselFilterTest extends TestCase
     #[Test]
     public function multi_vessel_owner_returns_several_ships(): void
     {
-        $this->seed(\Database\Seeders\CustomerVesselSeeder::class);
+        $this->seed(CustomerVesselSeeder::class);
 
         $customer = Customer::where('name', 'PT SUASA BENUA SUKSES')->firstOrFail();
 

@@ -21,32 +21,37 @@ class RequestPdfParser
     /** Label kolom yang dikenali (urut bebas; pemilihan label terpanjang otomatis). */
     private const LABEL_ROLES = [
         'maker / model' => 'maker',
-        'maker/model'   => 'maker',
-        'part number'   => 'part_number',
-        'item name'     => 'name',
-        'item code'     => 'item_code',
-        'item no.'      => 'item_code',
-        'item no'       => 'item_code',
-        'description'   => 'name',
-        'nama barang'   => 'name',
-        'keterangan'    => 'remark',
-        'remarks'       => 'remark',
-        'remark'        => 'remark',
-        'quantity'      => 'qty',
-        'satuan'        => 'unit',
-        'brand'         => 'maker',
-        'maker'         => 'maker',
-        'qty'           => 'qty',
-        'req qty'       => 'qty',
-        'req'           => 'qty',
-        'rob qty'       => 'rob_qty',
-        'rob'           => 'rob_qty',
-        'app qty'       => 'app_qty',
-        'app'           => 'app_qty',
-        'unit'          => 'unit',
-        'no.'           => 'no',
-        'uraian'        => 'name',
-        'kode'          => 'item_code',
+        'maker/model' => 'maker',
+        'part number' => 'part_number',
+        'item name' => 'name',
+        'item code' => 'item_code',
+        'item no.' => 'item_code',
+        'item no' => 'item_code',
+        'item description' => 'name',
+        'description' => 'name',
+        'nama barang' => 'name',
+        'keterangan' => 'remark',
+        'remarks' => 'remark',
+        'remark' => 'remark',
+        'quantity' => 'qty',
+        'satuan' => 'unit',
+        'sat' => 'unit',
+        'brand' => 'maker',
+        'maker' => 'maker',
+        'qty' => 'qty',
+        'qty reqd' => 'qty',
+        'reqd' => 'qty',
+        'req qty' => 'qty',
+        'req' => 'qty',
+        'rob qty' => 'rob_qty',
+        'rob' => 'rob_qty',
+        'app qty' => 'app_qty',
+        'app' => 'app_qty',
+        'unit' => 'unit',
+        'no.' => 'no',
+        'item' => 'item_code',
+        'uraian' => 'name',
+        'kode' => 'item_code',
     ];
 
     private const KNOWN_UNITS = [
@@ -88,6 +93,8 @@ class RequestPdfParser
         $header = $this->extractHeader($lines, $docType);
         $items = match ($docType) {
             'deck_store_requisition' => $this->extractDeckStoreItems($lines),
+            'vessel_requisition_form' => $this->extractVesselRequisitionItems($lines),
+            'purchase_requisition' => $this->extractSpbItems($lines),
             default => $this->extractTableItems($lines),
         };
 
@@ -97,10 +104,10 @@ class RequestPdfParser
         }
 
         return [
-            'header'           => $header,
-            'items'            => $items,
+            'header' => $header,
+            'items' => $items,
             'field_confidence' => $fieldConfidence,
-            'doc_type'         => $docType,
+            'doc_type' => $docType,
         ];
     }
 
@@ -115,6 +122,9 @@ class RequestPdfParser
             }
             if (stripos($t, 'PURCHASE REQUISITION') !== false) {
                 return 'purchase_requisition';
+            }
+            if (stripos($t, 'REQUISITION FORM') !== false) {
+                return 'vessel_requisition_form';
             }
             if (stripos($t, 'PERMINTAAN PASOKAN TETAP') !== false) {
                 return 'fixed_supply_requisition';
@@ -133,54 +143,121 @@ class RequestPdfParser
 
     // ---------------------------------------------------------------- header
 
-    /** @return array<string, mixed> */
     private function extractHeader(array $lines, ?string $docType = null): array
     {
         $header = [
             'request_number' => null,
-            'request_date'   => null,
-            'customer'       => null,
-            'vessel'         => null,
-            'ordered_by'     => null,
-            'notes'          => null,
-            'company'        => null,
+            'request_date' => null,
+            'customer' => null,
+            'vessel' => null,
+            'ordered_by' => null,
+            'notes' => null,
+            'company' => null,
         ];
 
         // Only scan the document header block (above the table / first item line).
         // Body lines carry "EXPIRY DATE", "DUE DATE", etc. which must not become request_date.
         $scanLimit = count($lines);
         foreach ($lines as $idx => $line) {
-            if ($this->isFooter($line)) { $scanLimit = $idx; break; }
-            if ($this->isSectionMarker($line)) { $scanLimit = $idx; break; }
-            if (preg_match('/^\d{2}\.\s/', trim($line))) { $scanLimit = $idx; break; }
-            if (preg_match('/^\s*\d{1,3}\s{2,}/', $line)) { $scanLimit = $idx; break; }
+            if ($this->isFooter($line)) {
+                $scanLimit = $idx;
+                break;
+            }
+            if ($this->isSectionMarker($line)) {
+                $scanLimit = $idx;
+                break;
+            }
+            if (preg_match('/^\d{2}\.\s/', trim($line))) {
+                $scanLimit = $idx;
+                break;
+            }
+            if (preg_match('/^\s*\d{1,3}\s{2,}/', $line)) {
+                $scanLimit = $idx;
+                break;
+            }
         }
+
+        // Vessel Requisition Form specific patterns (Requisition Form from ship)
+        $vesselFormPatterns = [
+            'request_number' => [
+                '/REQUISITION\s*NO\s*[:\\-]?\s*([A-Z0-9][A-Z0-9\/\.\-_]*)/i',
+            ],
+            'request_date' => [
+                '/REQUESTED\s*DATE\s*[:\\-]?\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})/i',
+            ],
+            'vessel' => [
+                '/VESSEL\s*NAME\s*[:\\-]?\s*(.+)/i',
+            ],
+            'ordered_by' => [
+                '/CREATED\s*BY\s*[:\\-]?\s*(.+)/i',
+                '/REVIEWED\/\s*ACK\s*BY\s*[:\\-]?\s*(.+)/i',
+            ],
+            'customer' => [
+                '/ITEM\s*GROUP\s*[:\\-]?\s*(.+)/i',
+            ],
+        ];
+
+        // SPB / Purchase Requisition specific patterns (shore office PR)
+        $spbPatterns = [
+            'request_number' => [
+                '/Nomor\s*[:\\-]?\s*([A-Z0-9][A-Z0-9\.\-_]*)/i',
+                '/(PR\.\d{4}\.\d{2}\.\d{5,})/i',
+            ],
+            'request_date' => [
+                '/Tanggal\s*[:\\-]?\s*(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i',
+                '/(\d{1,2}\s+Des\s+\d{4})/i',
+            ],
+            'customer' => [
+                '/PURCHASE\s+REQUISITION\s+(.+)/i', // company name after title
+            ],
+            'company' => [
+                '/PT\s+INDO\s+SAMUDRA\s+MARITIM/i',
+            ],
+        ];
 
         $patterns = [
             'request_number' => [
-                '/(?:PR\s*No\.?|No\.?\s*PR|Request\s*No\.?|Nomor\s*Request|Req\.?\s*No\.?|Requisition\s*No\.?|MR\s*Number)\s*[:\-]\s*([A-Z0-9][A-Z0-9\/\.\-_]*)/i',
+                '/(?:PR\s*No\.?|No\.?\s*PR|Request\s*No\.?|Nomor\s*Request|Req\.?\s*No\.?|Requisition\s*No\.?|MR\s*Number)\s*[:\\-]\s*([A-Z0-9][A-Z0-9\/\.\-_]*)/i',
             ],
             'request_date' => [
                 '/\bDate\s*:\s*(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i',
-                '/(?<![A-Za-z])(?:Tanggal|Date|Request\s*Date)\s*[:\-]\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})(?!\d)/i',
+                '/(?<![A-Za-z])(?:Tanggal|Date|Request\s*Date)\s*[:\\-]\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})(?!\d)/i',
             ],
             'customer' => [
-                '/(?:Customer|Pelanggan|Klien|Buyer|Kepada)\s*[:\-]\s*(.+)/i',
+                '/(?:Customer|Pelanggan|Klien|Buyer|Kepada)\s*[:\\-]\s*(.+)/i',
             ],
             'vessel' => [
-                '/(?:Kapal|Vessel|Ship)\s*[:\-]\s*(.+)/i',
+                '/(?:Kapal|Vessel|Ship)\s*[:\\-]\s*(.+)/i',
                 '/Engine\s+Fixed\s+Supply\s+[^\r\n]*?-\s*([A-Z0-9\s]+?)(?:\s+Q\d|\s+20\d\d|$)/i',
             ],
             'ordered_by' => [
-                '/(?:Order\s*By|Ordered\s*By|Dipesan\s*Oleh|Dibuat\s*Oleh|Diminta\s*Oleh)\s*[:\-]\s*(.+)/i',
+                '/(?:Order\s*By|Ordered\s*By|Dipesan\s*Oleh|Dibuat\s*Oleh|Diminta\s*Oleh)\s*[:\\-]\s*(.+)/i',
             ],
             'notes' => [
-                '/(?:Catatan|Notes)\s*[:\-]\s*(.+)/i',
+                '/(?:Catatan|Notes)\s*[:\\-]\s*(.+)/i',
             ],
             'company' => [
                 '/([A-Z][A-Za-z\.\s&]*Sillo[A-Za-z\.\s&]*)/',
             ],
         ];
+
+        // Merge doc-type specific patterns
+        if ($docType === 'vessel_requisition_form') {
+            foreach ($vesselFormPatterns as $field => $regexes) {
+                if (! isset($patterns[$field])) {
+                    $patterns[$field] = [];
+                }
+                $patterns[$field] = array_merge($regexes, $patterns[$field]);
+            }
+        }
+        if ($docType === 'purchase_requisition') {
+            foreach ($spbPatterns as $field => $regexes) {
+                if (! isset($patterns[$field])) {
+                    $patterns[$field] = [];
+                }
+                $patterns[$field] = array_merge($regexes, $patterns[$field]);
+            }
+        }
 
         for ($i = 0; $i < $scanLimit; $i++) {
             $line = $lines[$i];
@@ -214,6 +291,16 @@ class RequestPdfParser
         if ($docType === 'deck_store_requisition') {
             $header['ordered_by'] ??= $this->findDeckSignatory($lines, 'chief officer');
             $header['ordered_by'] ??= $this->findDeckSignatory($lines, 'master');
+        }
+
+        if ($docType === 'vessel_requisition_form') {
+            // Prefer CREATED BY (e.g. "2/E") over REVIEWED/ACK BY (e.g. "C/E")
+            // The CREATED BY line may have empty value in layout mode; skip if value contains REVIEWED
+            if (isset($header['ordered_by']) && stripos($header['ordered_by'], 'reviewed') !== false) {
+                unset($header['ordered_by']);
+            }
+            $header['ordered_by'] ??= $this->findSignatory($lines, 'created by');
+            $header['ordered_by'] ??= $this->findSignatory($lines, 'reviewed');
         }
 
         if ($header['request_date']) {
@@ -252,9 +339,22 @@ class RequestPdfParser
     private function normalizeDate(string $date): string
     {
         $date = trim($date);
-        foreach (['d F Y', 'j F Y', 'd M Y', 'j M Y', 'd/m/Y', 'd-m-Y', 'd.m.Y', 'Y-m-d', 'm/d/Y', 'j-M-y', 'd-M-y'] as $fmt) {
-            $dt = \DateTime::createFromFormat('!' . $fmt, $date);
-            if ($dt && $dt->format($fmt) === $date) {
+
+        // Map Indonesian month names to English for DateTime parsing
+        $idMonths = [
+            'Jan' => 'Jan', 'Feb' => 'Feb', 'Mar' => 'Mar', 'Apr' => 'Apr',
+            'Mei' => 'May', 'Jun' => 'Jun', 'Jul' => 'Jul', 'Agu' => 'Aug',
+            'Sep' => 'Sep', 'Okt' => 'Oct', 'Nov' => 'Nov', 'Des' => 'Dec',
+            'Januari' => 'January', 'Februari' => 'February', 'Maret' => 'March',
+            'April' => 'April', 'Agustus' => 'August', 'September' => 'September',
+            'Oktober' => 'October', 'November' => 'November', 'Desember' => 'December',
+        ];
+        $normalized = str_replace(array_keys($idMonths), array_values($idMonths), $date);
+
+        // Try common formats (j = day without leading zero, d = with leading zero)
+        foreach (['d F Y', 'j F Y', 'd M Y', 'j M Y', 'd/m/Y', 'j/m/Y', 'd-m-Y', 'j-m-Y', 'd.m.Y', 'j.m.Y', 'Y-m-d', 'm/d/Y', 'j-M-y', 'd-M-y'] as $fmt) {
+            $dt = \DateTime::createFromFormat('!'.$fmt, $normalized);
+            if ($dt && $dt->format($fmt) === $normalized) {
                 return $dt->format('Y-m-d');
             }
         }
@@ -335,7 +435,7 @@ class RequestPdfParser
                     break; // document ended
                 }
                 $tokens = $this->splitWithOffsets($line);
-                if (!empty($tokens) && $this->isItemRowStart($tokens, $rolePos, $lineNo)) {
+                if (! empty($tokens) && $this->isItemRowStart($tokens, $rolePos, $lineNo)) {
                     $inPageFooter = false; // new item row starts on this page
                 } else {
                     continue; // still in footer block
@@ -348,6 +448,7 @@ class RequestPdfParser
             }
             if ($this->isPageFooter($line)) {
                 $inPageFooter = true;
+
                 continue; // enter page-footer skip mode
             }
             if ($this->isHeaderEcho($line)) {
@@ -355,10 +456,12 @@ class RequestPdfParser
             }
             if ($this->isSectionMarker($line)) {
                 $category = trim(preg_replace('/\s{2,}/', ' ', $this->stripTrailingNoise($line)));
+
                 continue;
             }
             if (preg_match('/^\d{2}\.\s*(.+)$/', $trimmed, $m)) {
                 $category = trim($m[1]);
+
                 continue;
             }
 
@@ -369,21 +472,21 @@ class RequestPdfParser
 
             // Determine if this line starts a new item row
             if ($this->isItemRowStart($tokens, $rolePos, $lineNo)) {
-                if ($lineNo > 0 && !empty($blocks)) {
+                if ($lineNo > 0 && ! empty($blocks)) {
                     // flush previous block
                     $blocks[count($blocks) - 1]['complete'] = true;
                 }
                 $lineNo++;
                 $blocks[] = [
-                    'firstTokens'   => $tokens,
+                    'firstTokens' => $tokens,
                     'continuations' => [],
-                    'category'      => $category,
-                    'lineNo'        => $lineNo,
-                    'complete'      => false,
+                    'category' => $category,
+                    'lineNo' => $lineNo,
+                    'complete' => false,
                 ];
             } else {
                 // Continuation line → append to current block
-                if (!empty($blocks)) {
+                if (! empty($blocks)) {
                     $blocks[count($blocks) - 1]['continuations'][] = $tokens;
                 }
             }
@@ -442,6 +545,7 @@ class RequestPdfParser
         if ($prev !== false && $this->parseNumber($prev['text']) !== null) {
             return true;
         }
+
         return false;
     }
 
@@ -451,7 +555,7 @@ class RequestPdfParser
         // Multi-column layouts (maker, part_number, rob_qty, app_qty declared in header)
         // must use the DP aligner. Return null to disable the heuristic path.
         $alignerRoles = array_intersect(['maker', 'rob_qty', 'app_qty', 'part_number'], array_keys($rolePos));
-        if (!empty($alignerRoles)) {
+        if (! empty($alignerRoles)) {
             return null;
         }
 
@@ -518,7 +622,7 @@ class RequestPdfParser
         $positions = [];
         foreach ($blocks as $block) {
             foreach ($block['continuations'] as $cont) {
-                if (!empty($cont)) {
+                if (! empty($cont)) {
                     $p = $cont[0]['pos'];
                     if ($p >= 15) {
                         $positions[] = $p;
@@ -532,6 +636,7 @@ class RequestPdfParser
         // Mode
         $counts = array_count_values($positions);
         arsort($counts);
+
         return (int) array_key_first($counts);
     }
 
@@ -542,7 +647,9 @@ class RequestPdfParser
         $itemCodePos = $rolePos['item_code'] ?? 10;
         foreach ($blocks as $block) {
             $tokens = $block['firstTokens'];
-            if (count($tokens) < 3) continue;
+            if (count($tokens) < 3) {
+                continue;
+            }
             // token 0 = no, token 1 = maybe item_code
             $idx = 1;
             if ($tokens[1]['pos'] >= $itemCodePos - 2 && $this->looksLikeItemCode($tokens[1]['text'])) {
@@ -552,9 +659,12 @@ class RequestPdfParser
                 $positions[] = $tokens[$idx]['pos'];
             }
         }
-        if (empty($positions)) return null;
+        if (empty($positions)) {
+            return null;
+        }
         $counts = array_count_values($positions);
         arsort($counts);
+
         return (int) array_key_first($counts);
     }
 
@@ -571,7 +681,9 @@ class RequestPdfParser
         $category = $block['category'];
         $lineNo = $block['lineNo'];
 
-        if (count($firstTokens) < 2) return null;
+        if (count($firstTokens) < 2) {
+            return null;
+        }
 
         // No second column detected (single-line rows): fall back to the DP aligner,
         // which handles multi-column layouts with empty cells (ROB/Req/App).
@@ -583,6 +695,7 @@ class RequestPdfParser
             foreach ($continuations as $cont) {
                 $this->appendContinuation($item, $cont);
             }
+
             return $item;
         }
 
@@ -592,9 +705,9 @@ class RequestPdfParser
         $coreTokens = $firstTokens;
         if ($this->hasTrailingQtyUnit($firstTokens)) {
             $unitToken = array_pop($coreTokens);
-            $qtyToken  = array_pop($coreTokens);
+            $qtyToken = array_pop($coreTokens);
             $unit = $this->cleanUnit($unitToken['text']);
-            $qty  = $this->parseNumber($qtyToken['text']);
+            $qty = $this->parseNumber($qtyToken['text']);
         }
 
         // Unit rescue: the real unit may sit on the next line (continuation) while
@@ -604,12 +717,18 @@ class RequestPdfParser
         if ($unit === null || strtolower($unit) === 'unit') {
             $unitPos = $rolePos['unit'] ?? null;
             foreach ($continuations as $ci => $cont) {
-                if (empty($cont)) continue;
+                if (empty($cont)) {
+                    continue;
+                }
                 $lastIdx = count($cont) - 1;
                 $last = $cont[$lastIdx];
-                if ($unitPos !== null && $last['pos'] < $unitPos - 4) continue;
+                if ($unitPos !== null && $last['pos'] < $unitPos - 4) {
+                    continue;
+                }
                 $alt = $this->cleanUnit($last['text']);
-                if ($alt === null || strtolower($alt) === 'unit') continue;
+                if ($alt === null || strtolower($alt) === 'unit') {
+                    continue;
+                }
                 $unit = $alt;
                 array_splice($continuations[$ci], $lastIdx, 1);
                 if (empty($continuations[$ci])) {
@@ -641,7 +760,10 @@ class RequestPdfParser
         if ($detailPos !== null && $nameStart !== null && $detailPos > $nameStart + 8) {
             $hasRemarkInFirst = false;
             for ($j = $idx; $j < count($coreTokens); $j++) {
-                if ($coreTokens[$j]['pos'] >= $detailPos - 2) { $hasRemarkInFirst = true; break; }
+                if ($coreTokens[$j]['pos'] >= $detailPos - 2) {
+                    $hasRemarkInFirst = true;
+                    break;
+                }
             }
             if (! $hasRemarkInFirst && $qtyPos !== null && isset($coreTokens[$idx])) {
                 $firstNamePos = $coreTokens[$idx]['pos'];
@@ -671,7 +793,9 @@ class RequestPdfParser
         }
 
         $nameRaw = trim(implode(' ', $nameTokens));
-        if ($nameRaw === '') return null;
+        if ($nameRaw === '') {
+            return null;
+        }
 
         // Keep description continuations with the item name; other wrapped text is remark.
         $detailTokens = [];
@@ -686,10 +810,10 @@ class RequestPdfParser
                     $nameCont[] = $token['text'];
                 }
             }
-            if (!empty($nameCont)) {
-                $nameRaw .= ' ' . trim(implode(' ', $nameCont));
+            if (! empty($nameCont)) {
+                $nameRaw .= ' '.trim(implode(' ', $nameCont));
             }
-            if (!empty($detailCont)) {
+            if (! empty($detailCont)) {
                 $detailTokens[] = trim(implode(' ', $detailCont));
             }
         }
@@ -701,22 +825,24 @@ class RequestPdfParser
 
         // Confidence
         $confidence = $this->scoreConfidence($qty, $unit, $itemCode);
-        if ($fullRemark !== '') $confidence = min(0.98, $confidence + 0.05);
+        if ($fullRemark !== '') {
+            $confidence = min(0.98, $confidence + 0.05);
+        }
 
         return [
-            'line_no'     => $lineNo,
-            'name_raw'    => $nameRaw,
-            'quantity'    => $qty,
-            'unit'        => $unit,
-            'spec'        => $spec,
-            'confidence'  => $confidence,
-            'item_code'   => $itemCode,
-            'maker'       => null,
+            'line_no' => $lineNo,
+            'name_raw' => $nameRaw,
+            'quantity' => $qty,
+            'unit' => $unit,
+            'spec' => $spec,
+            'confidence' => $confidence,
+            'item_code' => $itemCode,
+            'maker' => null,
             'part_number' => null,
-            'rob_qty'     => null,
-            'app_qty'     => null,
-            'category'    => $category,
-            'remark'      => $remark,
+            'rob_qty' => null,
+            'app_qty' => null,
+            'category' => $category,
+            'remark' => $remark,
         ];
     }
 
@@ -777,6 +903,7 @@ class RequestPdfParser
         if (stripos($trim, 'filled by superintendent') !== false) {
             return true;
         }
+
         return $this->isFooter($line);
     }
 
@@ -786,6 +913,7 @@ class RequestPdfParser
         if ($text === '') {
             return false;
         }
+
         // "Number Qty Qty", "Part Number", "ROB Req App Unit", etc.
         return (bool) preg_match('/^(number|part\s*number|qty|rob|req|app|unit)(\s+(qty|rob|req|app|unit))*$/i', $text);
     }
@@ -800,6 +928,7 @@ class RequestPdfParser
                 $bounds[$role] = $pos[$role];
             }
         }
+
         return $bounds;
     }
 
@@ -829,6 +958,7 @@ class RequestPdfParser
             // "no" only for leading small int at far left
             if (preg_match('/^\d{1,3}$/', $text) && $p < ($bounds['name'] ?? 20)) {
                 $result['no'] = $text;
+
                 continue;
             }
 
@@ -855,15 +985,15 @@ class RequestPdfParser
             }
 
             if ($best !== null) {
-                $result[$best] = trim($result[$best] . ' ' . $text);
+                $result[$best] = trim($result[$best].' '.$text);
             } else {
                 // Fallback to 'name' if before maker, else 'remark'
                 $nameStart = $bounds['name'] ?? 0;
                 $makerStart = $bounds['maker'] ?? PHP_INT_MAX;
                 if ($p < $makerStart) {
-                    $result['name'] = trim($result['name'] . ' ' . $text);
+                    $result['name'] = trim($result['name'].' '.$text);
                 } else {
-                    $result['remark'] = trim($result['remark'] . ' ' . $text);
+                    $result['remark'] = trim($result['remark'].' '.$text);
                 }
             }
         }
@@ -875,6 +1005,7 @@ class RequestPdfParser
     {
         $t = trim(preg_replace('/\s+/', ' ', $text));
         $t = preg_replace('/\s*:\s*/', ': ', $t);
+
         return $t;
     }
 
@@ -918,13 +1049,13 @@ class RequestPdfParser
                 continue;
             }
 
-            $nameCell   = trim($cells['name'] ?? '');
-            $unitCell   = trim($cells['unit'] ?? '');
-            $robCell    = trim($cells['rob_qty'] ?? '');
-            $reqCell    = trim($cells['qty'] ?? '');
-            $appCell    = trim($cells['app_qty'] ?? '');
+            $nameCell = trim($cells['name'] ?? '');
+            $unitCell = trim($cells['unit'] ?? '');
+            $robCell = trim($cells['rob_qty'] ?? '');
+            $reqCell = trim($cells['qty'] ?? '');
+            $appCell = trim($cells['app_qty'] ?? '');
             $remarkCell = trim($cells['remark'] ?? '');
-            $makerCell  = trim($cells['maker'] ?? '');
+            $makerCell = trim($cells['maker'] ?? '');
 
             $hasNumbers = $unitCell !== ''
                 || preg_match('/^-?\d+([.,]\d+)?$/', $reqCell)
@@ -938,13 +1069,14 @@ class RequestPdfParser
                     if ($pending !== null) {
                         $pending['spec'][] = $detail;
                     } elseif (! empty($items)) {
-                        $last =& $items[count($items) - 1];
-                        $last['spec'] = trim(($last['spec'] ?? '') . '; ' . $detail, '; ');
+                        $last = &$items[count($items) - 1];
+                        $last['spec'] = trim(($last['spec'] ?? '').'; '.$detail, '; ');
                         unset($last);
                     }
                 } else {
                     $pending = ['name' => $text, 'spec' => [], 'maker' => null];
                 }
+
                 continue;
             }
 
@@ -967,43 +1099,454 @@ class RequestPdfParser
 
             if ($name === '') {
                 $pending = null;
+
                 continue;
             }
 
             $quantity = $this->parseNumber($reqCell);
-            $robQty   = $this->parseNumber($robCell);
-            $appQty   = $this->parseNumber($appCell);
-            $unit     = $this->cleanUnit($unitCell);
-            $remark   = $remarkCell ?: null;
+            $robQty = $this->parseNumber($robCell);
+            $appQty = $this->parseNumber($appCell);
+            $unit = $this->cleanUnit($unitCell);
+            $remark = $remarkCell ?: null;
 
             $specParts = $spec;
             if ($makerCell) {
-                $specParts[] = 'Maker: ' . $makerCell;
+                $specParts[] = 'Maker: '.$makerCell;
             }
             if ($robQty !== null) {
-                $specParts[] = 'ROB: ' . $robQty;
+                $specParts[] = 'ROB: '.$robQty;
             }
             if ($appQty !== null) {
-                $specParts[] = 'App: ' . $appQty;
+                $specParts[] = 'App: '.$appQty;
             }
 
             $items[] = [
-                'line_no'     => ++$lineNo,
-                'name_raw'    => $name,
-                'quantity'    => $quantity ?? 1,
-                'unit'        => $unit,
-                'spec'        => $specParts ? implode('; ', $specParts) : null,
-                'confidence'  => $this->scoreConfidence($quantity, $unit, null),
-                'item_code'   => null,
-                'maker'       => $makerCell ?: null,
+                'line_no' => ++$lineNo,
+                'name_raw' => $name,
+                'quantity' => $quantity ?? 1,
+                'unit' => $unit,
+                'spec' => $specParts ? implode('; ', $specParts) : null,
+                'confidence' => $this->scoreConfidence($quantity, $unit, null),
+                'item_code' => null,
+                'maker' => $makerCell ?: null,
                 'part_number' => null,
-                'rob_qty'     => $robQty,
-                'app_qty'     => $appQty,
-                'category'    => null,
-                'remark'      => $remark,
+                'rob_qty' => $robQty,
+                'app_qty' => $appQty,
+                'category' => null,
+                'remark' => $remark,
             ];
 
             $pending = null;
+        }
+
+        return $items;
+    }
+
+    /** Extract items from Vessel Requisition Form (table mode). */
+    private function extractVesselRequisitionItems(array $lines): array
+    {
+        // Find header line containing ITEM DESCRIPTION and ROB and REQD/QTY
+        $headerIdx = -1;
+        foreach ($lines as $i => $line) {
+            $lower = strtolower($line);
+            if (str_contains($lower, 'item description')
+                && str_contains($lower, 'rob')
+                && (str_contains($lower, 'reqd') || str_contains($lower, 'qty'))) {
+                $headerIdx = $i;
+                break;
+            }
+        }
+        if ($headerIdx === -1) {
+            return [];
+        }
+
+        $headerTokens = $this->splitWithOffsets($lines[$headerIdx]);
+        $rolesPos = [];
+        foreach ($headerTokens as $tok) {
+            $label = strtolower(trim($tok['text']));
+            $rolesPos[$label] = $tok['pos'];
+        }
+        // Map known labels to our roles
+        $noPos = $rolesPos['no.'] ?? 0;
+        $impaPos = $rolesPos['no'] ?? null; // second NO = IMPA NO
+        $nameLabelPos = $rolesPos['item description'] ?? null;
+        $unitPos = $rolesPos['unit'] ?? null;
+        $robPos = $rolesPos['rob'] ?? null;
+        $qtyPos = $rolesPos['reqd'] ?? $rolesPos['qty'] ?? null;
+        $picPos = $rolesPos['picture item'] ?? null;
+
+        // Derive name column start from data rows (description often starts left of its label)
+        $nameStart = null;
+        for ($i = $headerIdx + 1; $i < min($headerIdx + 10, count($lines)); $i++) {
+            $line = $lines[$i];
+            if (preg_match('/^\s*(\d{1,3})\s{2,}/', $line)) {
+                // first token after number is at some pos
+                $firstSpace = strpos($line, ' ');
+                if ($firstSpace !== false) {
+                    $second = ltrim($line);
+                    $second = ltrim($second, '0123456789');
+                    $second = ltrim($second);
+                    $pos = strpos($line, $second);
+                    if ($pos !== false && $pos > 10) {
+                        $nameStart = $pos;
+                        break;
+                    }
+                }
+            }
+        }
+        if ($nameStart === null) {
+            // fallback: midway between impa and unit
+            if ($impaPos !== null && $unitPos !== null) {
+                $nameStart = $impaPos + 5;
+            } elseif ($nameLabelPos !== null && $unitPos !== null) {
+                $nameStart = $nameLabelPos + 2;
+            } else {
+                $nameStart = 24; // observed for this form
+            }
+        }
+        $nameEnd = ($unitPos !== null ? $unitPos - 3 : 80);
+
+        // Collect blocks: first row (starts with number at left) + continuation lines
+        $blocks = [];
+        $curBlock = null;
+        for ($i = $headerIdx + 1; $i < count($lines); $i++) {
+            $line = $lines[$i];
+            $trimmed = trim($line);
+            if ($trimmed === '' || $line[0] === "\f") {
+                continue;
+            }
+            if ($this->isDocEnd($line) || $this->isPageFooter($line)) {
+                break;
+            }
+            // Check if row starts with item number at left margin
+            if (preg_match('/^\s*(\d{1,3})\s{2,}/', $line)) {
+                if ($curBlock !== null) {
+                    $blocks[] = $curBlock;
+                }
+                $curBlock = [
+                    'lines' => [$line],
+                    'firstLine' => $line,
+                ];
+            } elseif ($curBlock !== null) {
+                // continuation line
+                $curBlock['lines'][] = $line;
+            }
+        }
+        if ($curBlock !== null) {
+            $blocks[] = $curBlock;
+        }
+
+        $items = [];
+        foreach ($blocks as $idx => $block) {
+            // Parse first line for no, impa, name (first part)
+            $firstTokens = $this->splitWithOffsets($block['firstLine']);
+            if (count($firstTokens) < 2) {
+                continue;
+            }
+            $no = (int) $firstTokens[0]['text'];
+            // impa: token between no and nameStart
+            $impa = null;
+            if ($impaPos !== null) {
+                foreach ($firstTokens as $t) {
+                    if ($t['pos'] > $noPos + 2 && $t['pos'] < $nameStart) {
+                        $impa = $t['text'];
+                        break;
+                    }
+                }
+            }
+            // name from first line
+            $nameParts = [];
+            foreach ($firstTokens as $t) {
+                if ($t['pos'] >= $nameStart && $t['pos'] < $nameEnd) {
+                    $nameParts[] = $t['text'];
+                }
+            }
+            // unit, rob, qty from first line
+            $unit = null;
+            $rob = null;
+            $qty = null;
+            foreach ($firstTokens as $t) {
+                if ($unitPos !== null && $t['pos'] >= $unitPos - 3 && $t['pos'] < ($robPos ?? $unitPos + 10)) {
+                    $u = $this->cleanUnit($t['text']);
+                    if ($u) {
+                        $unit = $u;
+                    }
+                }
+                if ($robPos !== null && $t['pos'] >= $robPos - 3 && $t['pos'] < ($qtyPos ?? $robPos + 10)) {
+                    $r = $this->parseNumber($t['text']);
+                    if ($r !== null) {
+                        $rob = $r;
+                    }
+                }
+                if ($qtyPos !== null && $t['pos'] >= $qtyPos - 3 && $t['pos'] < ($picPos ?? $qtyPos + 30)) {
+                    // qty cell may contain "200 KG"
+                    [$parsedQty, $unitFromQty] = $this->parseNumberWithUnit($t['text']);
+                    if ($parsedQty !== null) {
+                        $qty = $parsedQty;
+                        // if unit not found yet and cell has unit word, use it
+                        if ($unit === null && $unitFromQty !== null) {
+                            $unit = $unitFromQty;
+                        }
+                    }
+                }
+            }
+            // Process continuation lines
+            foreach ($block['lines'] as $li => $cline) {
+                if ($li === 0) {
+                    continue;
+                } // skip first line
+                $ctoks = $this->splitWithOffsets($cline);
+                foreach ($ctoks as $t) {
+                    if ($unitPos !== null && $t['pos'] >= $unitPos - 3 && $t['pos'] < ($robPos ?? $unitPos + 10) && $unit === null) {
+                        $u = $this->cleanUnit($t['text']);
+                        if ($u) {
+                            $unit = $u;
+                        }
+                    }
+                    if ($robPos !== null && $t['pos'] >= $robPos - 3 && $t['pos'] < ($qtyPos ?? $robPos + 10) && $rob === null) {
+                        $r = $this->parseNumber($t['text']);
+                        if ($r !== null) {
+                            $rob = $r;
+                        }
+                    }
+                    if ($qtyPos !== null && $t['pos'] >= $qtyPos - 3 && $t['pos'] < ($picPos ?? $qtyPos + 30) && $qty === null) {
+                        [$parsedQty, $unitFromQty] = $this->parseNumberWithUnit($t['text']);
+                        if ($parsedQty !== null) {
+                            $qty = $parsedQty;
+                            if ($unit === null && $unitFromQty !== null) {
+                                $unit = $unitFromQty;
+                            }
+                        }
+                    }
+                    // description continuation into name column
+                    if ($t['pos'] >= $nameStart && $t['pos'] < $nameEnd) {
+                        $nameParts[] = $t['text'];
+                    }
+                }
+            }
+
+            $name = trim(implode(' ', $nameParts));
+            if ($name === '') {
+                continue;
+            }
+
+            $specParts = [];
+            if ($impa) {
+                $specParts[] = 'IMPA: '.$impa;
+            }
+            if ($rob !== null) {
+                $specParts[] = 'ROB: '.$rob;
+            }
+
+            $items[] = [
+                'line_no' => $idx + 1,
+                'name_raw' => $name,
+                'quantity' => $qty,
+                'unit' => $unit,
+                'spec' => $specParts ? implode('; ', $specParts) : null,
+                'confidence' => $this->scoreConfidence($qty, $unit, $impa),
+                'item_code' => $impa,
+                'maker' => null,
+                'part_number' => null,
+                'rob_qty' => $rob,
+                'app_qty' => null,
+                'category' => null,
+                'remark' => null,
+            ];
+        }
+
+        return $items;
+    }
+
+    /** Extract items from SPB (Purchase Requisition) format. */
+    private function extractSpbItems(array $lines): array
+    {
+        // Find header: contains "No.", "Item", "Description", "Qty", "Sat"
+        $headerIdx = -1;
+        foreach ($lines as $i => $line) {
+            $lower = strtolower($line);
+            if (str_contains($lower, 'no.') && str_contains($lower, 'item')
+                && str_contains($lower, 'description') && str_contains($lower, 'qty')
+                && str_contains($lower, 'sat')) {
+                $headerIdx = $i;
+                break;
+            }
+        }
+        if ($headerIdx === -1) {
+            return [];
+        }
+
+        $headerTokens = $this->splitWithOffsets($lines[$headerIdx]);
+        $rolesPos = [];
+        foreach ($headerTokens as $tok) {
+            $label = strtolower(trim($tok['text']));
+            $rolesPos[$label] = $tok['pos'];
+        }
+        $noPos = $rolesPos['no.'] ?? 0;
+        $itemPos = $rolesPos['item'] ?? null;
+        $descPos = $rolesPos['description'] ?? null;
+        $qtyPos = $rolesPos['qty'] ?? null;
+        $satPos = $rolesPos['sat'] ?? null;
+        $ketPos = $rolesPos['keterangan'] ?? $rolesPos['keterangan po'] ?? null;
+        $deptPos = $rolesPos['dept.'] ?? $rolesPos['dept'] ?? null;
+
+        // Derive name start from first data row tokens
+        $nameStart = null;
+        for ($i = $headerIdx + 1; $i < min($headerIdx + 8, count($lines)); $i++) {
+            $line = $lines[$i];
+            if (preg_match('/^\s*(\d{1,3})\s+([A-Z0-9][A-Z0-9\-\/\.]{2,})/', $line)) {
+                $firstTokens = $this->splitWithOffsets($line);
+                // Find token between item code and qty
+                $itemCodePos = null;
+                foreach ($firstTokens as $t) {
+                    if ($t['text'] === $firstTokens[1]['text'] ?? '') {
+                        $itemCodePos = $t['pos'];
+                        break;
+                    }
+                }
+                foreach ($firstTokens as $t) {
+                    if ($t['pos'] > ($itemCodePos ?? $noPos + 5) && $t['pos'] < ($qtyPos ?? 50)) {
+                        $nameStart = $t['pos'];
+                        break;
+                    }
+                }
+                if ($nameStart !== null) {
+                    break;
+                }
+            }
+        }
+        if ($nameStart === null) {
+            $nameStart = $descPos !== null ? $descPos - 10 : 18;
+        }
+        $nameEnd = $qtyPos !== null ? $qtyPos - 3 : 44;
+
+        // Collect blocks
+        $blocks = [];
+        $curBlock = null;
+        for ($i = $headerIdx + 1; $i < count($lines); $i++) {
+            $line = $lines[$i];
+            $trimmed = trim($line);
+            if ($trimmed === '' || $line[0] === "\f") {
+                continue;
+            }
+            if ($this->isDocEnd($line) || $this->isPageFooter($line)) {
+                break;
+            }
+            // Check for Keterangan section (starts remarks, not items)
+            if (str_contains(strtolower($trimmed), 'keterangan') && ! str_contains(strtolower($trimmed), 'po')) {
+                // Remarks section begins; capture next non-empty as notes (handled in header)
+                break;
+            }
+            // Row starts with number at left margin and has item code
+            if (preg_match('/^\s*(\d{1,3})\s+([A-Z0-9][A-Z0-9\-\/\.]{2,})/', $line)) {
+                if ($curBlock !== null) {
+                    $blocks[] = $curBlock;
+                }
+                $curBlock = ['lines' => [$line]];
+            } elseif ($curBlock !== null) {
+                $curBlock['lines'][] = $line;
+            }
+        }
+        if ($curBlock !== null) {
+            $blocks[] = $curBlock;
+        }
+
+        $items = [];
+        foreach ($blocks as $idx => $block) {
+            $firstTokens = $this->splitWithOffsets($block['lines'][0]);
+            if (count($firstTokens) < 3) {
+                continue;
+            }
+            $no = (int) $firstTokens[0]['text'];
+            $itemCode = $firstTokens[1]['text'];
+
+            // name, qty, unit, remark from first line
+            $nameParts = [];
+            $qty = null;
+            $unit = null;
+            $remarkParts = [];
+            foreach ($firstTokens as $t) {
+                if ($t['pos'] >= $nameStart && $t['pos'] < $nameEnd) {
+                    $nameParts[] = $t['text'];
+                }
+                if ($qtyPos !== null && $t['pos'] >= $qtyPos - 3 && $t['pos'] < ($satPos ?? $qtyPos + 10)) {
+                    [$parsedQty, $unitFromQty] = $this->parseNumberWithUnit($t['text']);
+                    if ($parsedQty !== null) {
+                        $qty = $parsedQty;
+                        if ($unit === null && $unitFromQty !== null) {
+                            $unit = $unitFromQty;
+                        }
+                    }
+                }
+                if ($satPos !== null && $t['pos'] >= $satPos - 3 && $t['pos'] < ($ketPos ?? $satPos + 30) && $unit === null) {
+                    $u = $this->cleanUnit($t['text']);
+                    if ($u) {
+                        $unit = $u;
+                    }
+                }
+                if ($ketPos !== null && $t['pos'] >= $ketPos - 3 && $t['pos'] < ($deptPos ?? $ketPos + 30)) {
+                    $remarkParts[] = $t['text'];
+                }
+            }
+
+            // Continuation lines
+            foreach ($block['lines'] as $li => $cline) {
+                if ($li === 0) {
+                    continue;
+                }
+                $ctoks = $this->splitWithOffsets($cline);
+                foreach ($ctoks as $t) {
+                    if ($t['pos'] >= $nameStart && $t['pos'] < $nameEnd) {
+                        $nameParts[] = $t['text'];
+                    }
+                    if ($ketPos !== null && $t['pos'] >= $ketPos - 3 && $t['pos'] < ($deptPos ?? $ketPos + 30)) {
+                        $remarkParts[] = $t['text'];
+                    }
+                    // qty/unit can also appear on continuation (rare)
+                    if ($qtyPos !== null && $t['pos'] >= $qtyPos - 3 && $t['pos'] < ($satPos ?? $qtyPos + 10) && $qty === null) {
+                        [$parsedQty, $unitFromQty] = $this->parseNumberWithUnit($t['text']);
+                        if ($parsedQty !== null) {
+                            $qty = $parsedQty;
+                            if ($unit === null && $unitFromQty !== null) {
+                                $unit = $unitFromQty;
+                            }
+                        }
+                    }
+                    if ($satPos !== null && $t['pos'] >= $satPos - 3 && $t['pos'] < ($ketPos ?? $satPos + 30) && $unit === null) {
+                        $u = $this->cleanUnit($t['text']);
+                        if ($u) {
+                            $unit = $u;
+                        }
+                    }
+                }
+            }
+
+            $name = trim(implode(' ', $nameParts));
+            $remark = trim(implode(' ', $remarkParts));
+            if ($name === '') {
+                continue;
+            }
+
+            $specParts = [];
+            if ($remark) {
+                $specParts[] = 'Remark: '.$remark;
+            }
+
+            $items[] = [
+                'line_no' => $idx + 1,
+                'name_raw' => $name,
+                'quantity' => $qty,
+                'unit' => $unit,
+                'spec' => $specParts ? implode('; ', $specParts) : null,
+                'confidence' => $this->scoreConfidence($qty, $unit, $itemCode),
+                'item_code' => $itemCode,
+                'maker' => null,
+                'part_number' => null,
+                'rob_qty' => null,
+                'app_qty' => null,
+                'category' => null,
+                'remark' => $remark,
+            ];
         }
 
         return $items;
@@ -1057,7 +1600,7 @@ class RequestPdfParser
         $labels = array_keys(self::LABEL_ROLES);
         usort($labels, fn ($a, $b) => strlen($b) <=> strlen($a));
 
-        $pattern = '/(?<![A-Za-z])(' . implode('|', array_map(fn ($l) => preg_quote($l, '/'), $labels)) . ')(?![A-Za-z])/i';
+        $pattern = '/(?<![A-Za-z])('.implode('|', array_map(fn ($l) => preg_quote($l, '/'), $labels)).')(?![A-Za-z])/i';
         if (! preg_match_all($pattern, $line, $m, PREG_OFFSET_CAPTURE)) {
             return [];
         }
@@ -1066,9 +1609,9 @@ class RequestPdfParser
         foreach ($m[0] as $hit) {
             $label = strtolower(preg_replace('/\s+/', ' ', $hit[0]));
             $matches[] = [
-                'role'  => self::LABEL_ROLES[$label] ?? 'remark',
+                'role' => self::LABEL_ROLES[$label] ?? 'remark',
                 'label' => $label,
-                'pos'   => $hit[1],
+                'pos' => $hit[1],
             ];
         }
 
@@ -1130,7 +1673,7 @@ class RequestPdfParser
                     if ($trimmed !== '') {
                         $tokens[] = [
                             'text' => $trimmed,
-                            'pos'   => $restOffset + $p[1],
+                            'pos' => $restOffset + $p[1],
                         ];
                     }
                 }
@@ -1150,7 +1693,7 @@ class RequestPdfParser
             if ($trimmed !== '') {
                 $tokens[] = [
                     'text' => $trimmed,
-                    'pos'   => $p[1],
+                    'pos' => $p[1],
                 ];
             }
         }
@@ -1191,35 +1734,35 @@ class RequestPdfParser
 
         $specParts = [];
         if ($maker) {
-            $specParts[] = 'Maker: ' . $maker;
+            $specParts[] = 'Maker: '.$maker;
         }
         if ($part) {
-            $specParts[] = 'Part: ' . $part;
+            $specParts[] = 'Part: '.$part;
         }
         if ($robQty !== null) {
-            $specParts[] = 'ROB: ' . $robQty;
+            $specParts[] = 'ROB: '.$robQty;
         }
         if ($appQty !== null) {
-            $specParts[] = 'App: ' . $appQty;
+            $specParts[] = 'App: '.$appQty;
         }
         if ($remark) {
             $specParts[] = $remark;
         }
 
         return [
-            'line_no'     => $lineNo,
-            'name_raw'    => $name,
-            'quantity'    => $quantity,
-            'unit'        => $unit,
-            'spec'        => $specParts ? implode('; ', $specParts) : null,
-            'confidence'  => $this->scoreConfidence($quantity, $unit, $itemCode),
-            'item_code'   => $itemCode,
-            'maker'       => $maker,
+            'line_no' => $lineNo,
+            'name_raw' => $name,
+            'quantity' => $quantity,
+            'unit' => $unit,
+            'spec' => $specParts ? implode('; ', $specParts) : null,
+            'confidence' => $this->scoreConfidence($quantity, $unit, $itemCode),
+            'item_code' => $itemCode,
+            'maker' => $maker,
             'part_number' => $part,
-            'rob_qty'     => $robQty,
-            'app_qty'     => $appQty,
-            'category'    => $category,
-            'remark'      => $remark,
+            'rob_qty' => $robQty,
+            'app_qty' => $appQty,
+            'category' => $category,
+            'remark' => $remark,
         ];
     }
 
@@ -1232,7 +1775,7 @@ class RequestPdfParser
      * @param  array<string, int>  $rolePos
      * @return array<string, string>
      */
-     private function alignTokensToRoles(array $tokenTuples, array $roles, array $rolePos = []): array
+    private function alignTokensToRoles(array $tokenTuples, array $roles, array $rolePos = []): array
     {
         $n = count($tokenTuples);
         $m = count($roles);
@@ -1297,6 +1840,7 @@ class RequestPdfParser
             $b = $back[$j][$i];
             if ($b === null) {
                 $j--;
+
                 continue;
             }
             if ($b[0] === 'assign') {
@@ -1322,17 +1866,17 @@ class RequestPdfParser
             return;
         }
         $assigned[$role] = $prepend
-            ? trim($token) . ' ' . $assigned[$role]
-            : $assigned[$role] . ' ' . trim($token);
+            ? trim($token).' '.$assigned[$role]
+            : $assigned[$role].' '.trim($token);
     }
 
     private function skipCost(string $role): float
     {
         return match ($role) {
-            'no'    => 3.0,
-            'name'  => 2.5,
-            'unit'  => 2.0,
-            'qty'   => 1.5,
+            'no' => 3.0,
+            'name' => 2.5,
+            'unit' => 2.0,
+            'qty' => 1.5,
             default => 0.8,
         };
     }
@@ -1472,11 +2016,12 @@ class RequestPdfParser
         $nameAlreadyLong = mb_strlen($item['name_raw']) >= 120;
 
         if ($isSpecMarker || $isDetailMeta || $nameAlreadyLong) {
-            $item['spec'] = $item['spec'] ? $item['spec'] . '; ' . $text : $text;
+            $item['spec'] = $item['spec'] ? $item['spec'].'; '.$text : $text;
+
             return;
         }
 
-        $item['name_raw'] = rtrim($item['name_raw']) . ' ' . $text;
+        $item['name_raw'] = rtrim($item['name_raw']).' '.$text;
     }
 
     private function parseNumber(?string $value): ?float
@@ -1485,11 +2030,32 @@ class RequestPdfParser
             return null;
         }
         $value = trim($value);
-        if ($value === '' || ! preg_match('/^-?\d+(?:[.,]\d+)?$/', $value)) {
+        if ($value === '') {
             return null;
         }
+        // Extract leading number from strings like "200 KG", "100 PCS", etc.
+        if (preg_match('/^(-?\d+(?:[.,]\d+)?)/', $value, $m)) {
+            return (float) str_replace(',', '.', $m[1]);
+        }
 
-        return (float) str_replace(',', '.', $value);
+        return null;
+    }
+
+    /**
+     * Sel qty yang menempel dengan unit (mis. "200 KG") → [qty, unit].
+     *
+     * @return array{0: float|null, 1: string|null}
+     */
+    private function parseNumberWithUnit(string $cell): array
+    {
+        if (preg_match('/^\s*(\d+(?:[.,]\d+)?)\s*([A-Za-z]{1,6})?\s*$/', $cell, $m)) {
+            $qty = (float) str_replace(',', '.', $m[1]);
+            $unit = isset($m[2]) ? $this->cleanUnit($m[2]) : null;
+
+            return [$qty, $unit];
+        }
+
+        return [null, null];
     }
 
     private function scoreConfidence(?float $quantity, ?string $unit, ?string $itemCode): float

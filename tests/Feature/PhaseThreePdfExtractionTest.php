@@ -3,17 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
-use App\Models\ExtractionRun;
 use App\Models\Item;
 use App\Models\Request as RequestModel;
 use App\Models\RequestItem;
-use App\Models\User;
 use App\Models\Unit;
+use App\Models\User;
 use App\Models\Vessel;
 use App\Services\Extraction\RequestPdfParser;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class PhaseThreePdfExtractionTest extends TestCase
@@ -21,9 +21,13 @@ class PhaseThreePdfExtractionTest extends TestCase
     use DatabaseTransactions;
 
     private User $pic;
+
     private Customer $customer;
+
     private Vessel $vessel;
+
     private Item $item;
+
     private Unit $unit;
 
     protected function setUp(): void
@@ -36,7 +40,7 @@ class PhaseThreePdfExtractionTest extends TestCase
         );
 
         // Test DB di-migrate fresh: pastikan role PIC ada sebelum dipakai policy.
-        $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'pic-purchasing', 'guard_name' => 'web']);
+        $role = Role::firstOrCreate(['name' => 'pic-purchasing', 'guard_name' => 'web']);
         $this->pic->syncRoles([$role]);
 
         $this->customer = Customer::firstOrCreate(
@@ -63,7 +67,7 @@ class PhaseThreePdfExtractionTest extends TestCase
     #[Test]
     public function parser_extracts_header_and_items_from_raw_text(): void
     {
-        $rawText = <<<TXT
+        $rawText = <<<'TXT'
 PURCHASE REQUEST
 Customer : PT Pertamina Trans Kontinental
 Kapal    : KM Sillo Express 01
@@ -77,7 +81,7 @@ No  Nama Barang                     Qty  Satuan
 3   Gloves Heavy Duty Leather        5   SET
 TXT;
 
-        $parser = new RequestPdfParser();
+        $parser = new RequestPdfParser;
         $result = $parser->parse($rawText);
 
         $this->assertEquals('PT Pertamina Trans Kontinental', $result['header']['customer']);
@@ -106,26 +110,26 @@ TXT;
     public function review_page_renders_successfully(): void
     {
         $request = RequestModel::create([
-            'request_number'    => 'REQ-TEST-REV-01',
-            'customer_id'       => $this->customer->id,
-            'vessel_id'         => $this->vessel->id,
-            'pic_id'            => $this->pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'REQ-TEST-REV-01',
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'needs_review',
-            'version'           => 1,
+            'version' => 1,
         ]);
 
         $item = $this->item;
         RequestItem::create([
-            'request_id'   => $request->id,
-            'line_no'      => 1,
-            'name_raw'     => $item->name,
-            'item_id'      => $item->id,
-            'quantity'     => 5,
-            'unit_id'      => $item->unit_id,
+            'request_id' => $request->id,
+            'line_no' => 1,
+            'name_raw' => $item->name,
+            'item_id' => $item->id,
+            'quantity' => 5,
+            'unit_id' => $item->unit_id,
             'needs_review' => false,
-            'version'      => 1,
+            'version' => 1,
         ]);
 
         $response = $this->actingAs($this->pic)->get(route('requests.review', $request));
@@ -136,34 +140,34 @@ TXT;
     public function confirm_extraction_transitions_to_in_pricing_and_syncs_items(): void
     {
         $request = RequestModel::create([
-            'request_number'    => 'REQ-TEST-CONF-01',
-            'customer_id'       => $this->customer->id,
-            'vessel_id'         => $this->vessel->id,
-            'pic_id'            => $this->pic->id,
-            'request_date'      => now()->toDateString(),
-            'status'            => 'draft',
+            'request_number' => 'REQ-TEST-CONF-01',
+            'customer_id' => $this->customer->id,
+            'vessel_id' => $this->vessel->id,
+            'pic_id' => $this->pic->id,
+            'request_date' => now()->toDateString(),
+            'status' => 'draft',
             'extraction_status' => 'needs_review',
-            'version'           => 1,
+            'version' => 1,
         ]);
 
         $item = $this->item;
 
         $payload = [
             'header' => [
-                'customer_id'  => $this->customer->id,
-                'vessel_id'    => $this->vessel->id,
+                'customer_id' => $this->customer->id,
+                'vessel_id' => $this->vessel->id,
                 'request_date' => now()->toDateString(),
-                'ordered_by'   => 'Chief Officer',
-                'notes'        => 'Sudah diverifikasi spesifikasi teknis',
+                'ordered_by' => 'Chief Officer',
+                'notes' => 'Sudah diverifikasi spesifikasi teknis',
             ],
             'items' => [
                 [
-                    'line_no'      => 1,
-                    'name_raw'     => $item->name,
-                    'item_id'      => $item->id,
-                    'quantity'     => 12,
-                    'unit_id'      => $item->unit_id,
-                    'spec'         => 'Warna Kuning Standar',
+                    'line_no' => 1,
+                    'name_raw' => $item->name,
+                    'item_id' => $item->id,
+                    'quantity' => 12,
+                    'unit_id' => $item->unit_id,
+                    'spec' => 'Warna Kuning Standar',
                     'needs_review' => false,
                 ],
             ],
@@ -184,7 +188,7 @@ TXT;
     #[Test]
     public function parser_extracts_real_smp_and_efs_sample_pdfs(): void
     {
-        $parser = new RequestPdfParser();
+        $parser = new RequestPdfParser;
 
         $pr1 = file_get_contents(base_path('tests/Fixtures/pr_smp_10_26_000210.txt'));
         $res1 = $parser->parse($pr1);
@@ -214,7 +218,7 @@ TXT;
     #[Test]
     public function parser_extracts_headerless_sbs_calibration_fixture(): void
     {
-        $parser = new RequestPdfParser();
+        $parser = new RequestPdfParser;
         $text = file_get_contents(base_path('tests/Fixtures/pr_sbs_111_11_26_000080.txt'));
         $result = $parser->parse($text);
 
@@ -232,7 +236,7 @@ TXT;
     #[Test]
     public function parser_extracts_deck_store_requisition_fixture(): void
     {
-        $parser = new RequestPdfParser();
+        $parser = new RequestPdfParser;
         $text = file_get_contents(base_path('tests/Fixtures/req_dst_034.txt'));
         $res = $parser->parse($text);
 
@@ -261,7 +265,7 @@ TXT;
     #[Test]
     public function parser_extracts_sbs_ho_fixture_separates_name_and_spec(): void
     {
-        $parser = new RequestPdfParser();
+        $parser = new RequestPdfParser;
         $text = file_get_contents(base_path('tests/Fixtures/pr_sbs_ho_11_26_000033.txt'));
         $res = $parser->parse($text);
 
@@ -281,7 +285,7 @@ TXT;
     #[Test]
     public function parser_extracts_all_pages_of_multi_page_pr_fixture(): void
     {
-        $parser = new RequestPdfParser();
+        $parser = new RequestPdfParser;
         $text = file_get_contents(base_path('tests/Fixtures/pr_stl_gr_12_26_000221.txt'));
         $res = $parser->parse($text);
 

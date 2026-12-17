@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\MasterData;
 
+use App\Http\Controllers\Concerns\ClampsPerPage;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Vessel;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Http\Controllers\Concerns\ClampsPerPage;
 
 class VesselController extends Controller
 {
@@ -22,9 +22,9 @@ class VesselController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('type', 'like', "%{$search}%")
-                  ->orWhereHas('customer', fn($cq) => $cq->where('name', 'like', "%{$search}%"));
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('type', 'like', "%{$search}%")
+                    ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"));
             });
         }
 
@@ -43,6 +43,7 @@ class VesselController extends Controller
         $perPage = $this->perPage($request, 500);
         if ($this->wantsAll($request)) {
             $vessels = $query->latest()->paginate($this->allRowsLimit())->withQueryString();
+
             return Inertia::render('MasterData/Vessels/Index', [
                 'vessels' => $vessels,
                 'customers' => Customer::where('is_active', true)->select('id', 'name', 'code')->get(),
@@ -87,7 +88,8 @@ class VesselController extends Controller
 
     public function show(Vessel $vessel): Response
     {
-        $vessel->load(['customer', 'customerPos' => fn($q) => $q->latest()->limit(5)]);
+        $vessel->load(['customer', 'customerPos' => fn ($q) => $q->latest()->limit(5)]);
+
         return Inertia::render('MasterData/Vessels/Show', [
             'vessel' => $vessel,
         ]);
@@ -105,7 +107,7 @@ class VesselController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => 'required|exists:customers,id',
-            'code' => 'required|string|max:20|unique:vessels,code,' . $vessel->id,
+            'code' => 'required|string|max:20|unique:vessels,code,'.$vessel->id,
             'name' => 'required|string|max:255',
             'type' => 'required|string|max:50',
             'flag' => 'nullable|string|max:50',
@@ -121,6 +123,7 @@ class VesselController extends Controller
     public function destroy(Vessel $vessel)
     {
         $vessel->delete();
+
         return redirect()->route('vessels.index')->with('success', 'Kapal berhasil dihapus (soft delete).');
     }
 }
