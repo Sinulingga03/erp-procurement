@@ -69,6 +69,38 @@ class PhaseThreeXlsxExtractionTest extends TestCase
     }
 
     #[Test]
+    public function parser_extracts_p1_with_multiline_remarks()
+    {
+        $path = base_path('tests/Fixtures/p1_requisition_kd_26_125_d.xlsx');
+        $this->assertFileExists($path);
+
+        $parsed = $this->parser->parse($path);
+
+        $this->assertEquals('spreadsheet_requisition', $parsed['doc_type']);
+        $this->assertEquals('KD-26-125-D', $parsed['header']['request_number']);
+        $this->assertEquals('2026-12-12', $parsed['header']['request_date']);
+        $this->assertEquals('KIRANA DWITYA', $parsed['header']['vessel']);
+        $this->assertEquals('2/O', $parsed['header']['ordered_by']);
+
+        // Single item with multi-line remark
+        $this->assertCount(1, $parsed['items']);
+        $item = $parsed['items'][0];
+        $this->assertEquals('RADIO PORTABLE UHF - MOTOROLA / XiR P66001', $item['name_raw']);
+        $this->assertEquals(6, $item['quantity']);
+        $this->assertEquals('PCS', $item['unit']);
+
+        // Remark should contain all 4 channels joined
+        $this->assertStringContainsString('CH. 1 UHF FREKWENSI = 457.525 Mhz', $item['remark']);
+        $this->assertStringContainsString('CH. 2 UHF FREKWENSI = 457.550 Mhz', $item['remark']);
+        $this->assertStringContainsString('CH. 3 UHF FREKWENSI = 457.575 Mhz', $item['remark']);
+        $this->assertStringContainsString('CH. 4 UHF FREKWENSI = 457.600 Mhz', $item['remark']);
+
+        // Spec should also contain the remarks
+        $this->assertStringContainsString('CH. 1 UHF FREKWENSI = 457.525 Mhz', $item['spec']);
+        $this->assertStringContainsString('CH. 4 UHF FREKWENSI = 457.600 Mhz', $item['spec']);
+    }
+
+    #[Test]
     public function upload_xlsx_creates_request_with_items()
     {
         $user = User::firstOrCreate(

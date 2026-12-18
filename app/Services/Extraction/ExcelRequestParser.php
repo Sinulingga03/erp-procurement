@@ -171,7 +171,17 @@ class ExcelRequestParser
         $best = null;
         foreach ($spreadsheet->getAllSheets() as $sheet) {
             $result = $this->parseSheet($sheet);
-            if ($best === null || count($result['items']) > count($best['items'])) {
+            if ($best === null) {
+                $best = $result;
+
+                continue;
+            }
+            // Prefer sheet with valid requisition header + items
+            $bestHasHeader = $this->hasValidHeader($best['header']);
+            $currHasHeader = $this->hasValidHeader($result['header']);
+            if ($currHasHeader && ! $bestHasHeader) {
+                $best = $result;
+            } elseif ($currHasHeader === $bestHasHeader && count($result['items']) > count($best['items'])) {
                 $best = $result;
             }
         }
@@ -282,6 +292,18 @@ class ExcelRequestParser
                 $no = $this->cell($cells, $columns, 'no');
                 $qtyCell = $this->cell($cells, $columns, 'qty');
                 $unitCell = $this->cell($cells, $columns, 'unit');
+                $rowRemark = $this->cell($cells, $columns, 'remark');
+
+                // Remark yang berlanjut pada baris tanpa item baru tetap milik item sebelumnya.
+                if (($name === null || $name === '') && $no === null && $qtyCell === null && $unitCell === null && $rowRemark !== null && $items !== []) {
+                    $last = count($items) - 1;
+                    $existingRemark = trim((string) ($items[$last]['remark'] ?? ''));
+                    $items[$last]['remark'] = $existingRemark === '' ? $rowRemark : $existingRemark.'; '.$rowRemark;
+                    $existingSpec = trim((string) ($items[$last]['spec'] ?? ''));
+                    $items[$last]['spec'] = $existingSpec === '' ? $rowRemark : $existingSpec.'; '.$rowRemark;
+
+                    continue;
+                }
 
                 // Baris kategori: "02. Filtration" / "A. SPARE PART" tanpa qty
                 if ($name !== null && $no === null && $qtyCell === null) {
@@ -739,6 +761,19 @@ class ExcelRequestParser
             'notes' => null,
             'company' => null,
         ];
+    }
+
+    private function hasValidHeader(array $header): bool
+    {
+        $required = ['request_number', 'vessel', 'ordered_by'];
+        $count = 0;
+        foreach ($required as $field) {
+            if (! empty($header[$field])) {
+                $count++;
+            }
+        }
+
+        return $count >= 2;
     }
 
     /** @return array<string, float> */
