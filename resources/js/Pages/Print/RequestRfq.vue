@@ -390,16 +390,6 @@ import { ref } from 'vue'
                             <div v-if="item.spec && item.spec !== '-'" class="item-sub">Spec: {{ item.spec }}</div>
                             <div v-if="item.remark" class="item-sub">Keterangan: {{ item.remark }}</div>
                         </td>
-                        <td style="width: 120px; vertical-align: top;">
-                            <div v-if="item.options && item.options.length">
-                                <div v-for="(opt, idx) in item.options" :key="idx" class="opt-label" :class="{ 'opt-selected': opt.is_selected }">
-                                    <strong>{{ opt.vendor !== '-' ? opt.vendor : (opt.label || 'Manual') }}</strong> | {{ opt.brand }}
-                                    <span v-if="opt.is_selected" class="tag-sel-mini">✓</span>
-                                    <span v-if="opt.note && opt.note !== '-'" class="opt-note">Catatan: {{ opt.note }}</span>
-                                    <span v-if="opt.attachment" class="opt-att">📎 {{ opt.attachment.name }}</span>
-                                </div>
-                            </div>
-                        </td>
                         <td style="width: 85px; text-align: right;">
                             <span class="item-sub">Qty</span><br>
                             <strong>{{ Number(item.qty).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ item.unit }}</strong>
@@ -419,16 +409,30 @@ import { ref } from 'vue'
                 <table v-if="item.options && item.options.length" class="cmp">
                     <thead>
                         <tr>
-                            <th class="center" style="width: 20%;">Harga Pokok (Satuan)</th>
-                            <th class="center" style="width: 12%;">Disc%</th>
-                            <th class="center" style="width: 20%;">Harga Stlh Disc</th>
-                            <th class="center" style="width: 24%;">Total Harga PPN (12%, 11%, 10%)</th>
-                            <th class="center" style="width: 24%;">Grand Total</th>
+                            <th style="width: 15%;">Vendor</th>
+                            <th style="width: 8%;">Merek</th>
+                            <th style="width: 9%;">Status</th>
+                            <th class="center" style="width: 15%;">Harga Pokok (Satuan)</th>
+                            <th class="center" style="width: 10%;">Disc%</th>
+                            <th class="center" style="width: 15%;">Harga Stlh Disc</th>
+                            <th class="center" style="width: 18%;">Total Harga PPN (12%, 11%, 10%)</th>
+                            <th class="center" style="width: 25%;">Grand Total</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-for="(opt, optIdx) in item.options" :key="optIdx" 
                             :class="[opt.is_selected ? 'chosen' : (optIdx % 2 ? 'alt' : '')]">
+                            <td>
+                                {{ opt.vendor !== '-' ? opt.vendor : (opt.label || 'Manual') }}
+                                <span v-if="opt.is_selected" class="tag-sel">DIPILIH</span>
+                            </td>
+                            <td>{{ opt.brand }}</td>
+                            <td>
+                                <span>{{ opt.availability === '-' ? '-' : opt.availability.charAt(0).toUpperCase() + opt.availability.slice(1) }}</span>
+                                <span v-if="opt.availability?.toLowerCase() === 'indent' && opt.lead_time_days && opt.lead_time_days !== '-'" class="item-sub">
+                                    {{ formatLeadTime(opt.lead_time_days, opt.lead_time_unit) }}
+                                </span>
+                            </td>
                             <td class="center">{{ formatCurrencyInt(opt.base_cost || 0) }}</td>
                             <td class="center">
                                 <span v-if="opt.discount_pct > 0">{{ (opt.discount_pct % 1 === 0 ? opt.discount_pct : opt.discount_pct.toFixed(2)) }}%</span>
@@ -454,7 +458,7 @@ import { ref } from 'vue'
             <table class="cmp">
                 <tbody>
                     <tr class="subtotal-row">
-                        <td colspan="4">Subtotal {{ category }} ({{ grouped[category].length }} items)</td>
+                        <td colspan="7">Subtotal {{ category }} ({{ grouped[category].length }} items)</td>
                         <td class="center" style="font-size: 9px;">{{ formatCurrencyInt(getCategorySubtotal(grouped[category])) }}</td>
                     </tr>
                 </tbody>
@@ -470,7 +474,7 @@ import { ref } from 'vue'
         <table class="cmp" style="margin-top: 10px;">
             <tbody>
                 <tr class="grand-row">
-                    <td colspan="4">GRAND TOTAL ({{ summary.total_items }} items)</td>
+                    <td colspan="7">GRAND TOTAL ({{ summary.total_items }} items)</td>
                     <td class="center" style="font-size: 12px;">{{ formatCurrencyInt(grandTotal) }}</td>
                 </tr>
             </tbody>
