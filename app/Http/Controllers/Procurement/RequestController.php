@@ -464,6 +464,7 @@ SQL;
                 'change_owner' => $admin,
             ],
             'counts' => $this->statusCounts($user, $owner),
+            'myCounts' => $this->statusCounts($user, 'mine'),
             'approval_threshold' => RequestStatusService::approvalThreshold(),
             'user_approval_tier' => $user->approval_tier,
             'is_approver' => $isApprover,

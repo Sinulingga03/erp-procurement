@@ -32,6 +32,7 @@ const props = defineProps({
     },
     can: Object,
     counts: Object,
+    myCounts: Object,
     customers: {
         type: Array,
         default: () => [],
@@ -67,6 +68,11 @@ const props = defineProps({
 
 const page = usePage();
 const isAdminProcurement = computed(() => (page.props.auth?.user?.roles ?? []).includes('admin-procurement'));
+const isPicPurchasing = computed(() => (page.props.auth?.user?.roles ?? []).includes('pic-purchasing'));
+const myStatusSummary = computed(() => (props.statuses || []).map((status) => ({
+    ...status,
+    count: Number(props.myCounts?.[status.value] || 0),
+})));
 
 // Cache master-data lokal: Inertia mengosongkan props lazy pada navigasi status/filter.
 const masterData = ref({ customers: [], companies: [], vessels: [], masterItems: [], units: [], vendors: [], pics: [] });
@@ -2298,39 +2304,62 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 <template>
     <AuthenticatedLayout>
         <template #header>
-                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div>
-                            <h2 class="text-xl font-semibold text-[#1f1e1d]">Requests</h2>
-                            <p class="text-xs text-[#6b6a68] mt-0.5">Smart Request-to-Quotation</p>
-                        </div>
-                        <div class="flex items-center gap-2 w-fit">
-                            <div class="flex border border-[#e5e4df] rounded-lg overflow-hidden bg-white" role="tablist" aria-label="Pilih tampilan">
-                                <button
-                                    v-for="tab in viewTabs"
-                                    :key="tab.id"
-                                    type="button"
-                                    role="tab"
-                                    :aria-selected="viewMode === tab.id"
-                                    @click="viewMode = tab.id"
-                                    class="px-3 py-1.5 text-sm font-medium transition relative"
-                                    :class="viewMode === tab.id
-                                        ? 'bg-[#0F5C4D] text-white z-10'
-                                        : 'text-[#6b6a68] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
-                                >
-                                    {{ tab.label }}
-                                </button>
+                    <div class="flex flex-col gap-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div>
+                                <h2 class="text-xl font-semibold text-[#1f1e1d]">Requests</h2>
+                                <p class="text-xs text-[#6b6a68] mt-0.5">Smart Request-to-Quotation</p>
                             </div>
+                            <div class="flex items-center gap-2 w-fit">
+                                <div class="flex border border-[#e5e4df] rounded-lg overflow-hidden bg-white" role="tablist" aria-label="Pilih tampilan">
+                                    <button
+                                        v-for="tab in viewTabs"
+                                        :key="tab.id"
+                                        type="button"
+                                        role="tab"
+                                        :aria-selected="viewMode === tab.id"
+                                        @click="viewMode = tab.id"
+                                        class="px-3 py-1.5 text-sm font-medium transition relative"
+                                        :class="viewMode === tab.id
+                                            ? 'bg-[#0F5C4D] text-white z-10'
+                                            : 'text-[#6b6a68] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
+                                    >
+                                        {{ tab.label }}
+                                    </button>
+                                </div>
+                                <button
+                                    v-if="can?.create"
+                                    type="button"
+                                    @click="showUploadPdfModal = true"
+                                    class="px-3 py-1.5 text-sm font-medium text-[#0F5C4D] bg-white border border-[#0F5C4D] rounded-lg hover:bg-[#f0faf6] transition"
+                                >
+                                    Upload PDF PR
+                                </button>
+                                <a v-if="can?.create" :href="route('requests.create')" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
+                                    + Request Baru
+                                </a>
+                            </div>
+                        </div>
+                        <div v-if="isPicPurchasing" class="flex flex-wrap items-center gap-1.5">
                             <button
-                                v-if="can?.create"
+                                v-for="status in myStatusSummary"
+                                :key="status.value"
                                 type="button"
-                                @click="showUploadPdfModal = true"
-                                class="px-3 py-1.5 text-sm font-medium text-[#0F5C4D] bg-white border border-[#0F5C4D] rounded-lg hover:bg-[#f0faf6] transition"
+                                @click="ownerFilter = 'mine'; statusFilter = statusFilter === status.value ? '' : status.value"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition"
+                                :class="statusFilter === status.value
+                                    ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                                    : 'bg-white text-[#4a4947] border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D]'"
+                                :aria-pressed="statusFilter === status.value"
                             >
-                                Upload PDF PR
+                                {{ status.label }}
+                                <span
+                                    class="min-w-[1.25rem] text-center px-1 rounded-full text-[11px] font-semibold"
+                                    :class="statusFilter === status.value
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-[#f5f4ef] text-[#4a4947]'"
+                                >{{ status.count }}</span>
                             </button>
-                            <a v-if="can?.create" :href="route('requests.create')" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
-                                + Request Baru
-                            </a>
                         </div>
                     </div>
                 </template>
