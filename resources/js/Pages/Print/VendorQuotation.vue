@@ -11,8 +11,10 @@ const items = (currentRev?.items || []).map((qi, i) => ({
     description: qi.item?.name || qi.item?.code || '-',
     unit: qi.item?.unit?.code || '-',
     qty: qi.quantity ?? 0,
+    costPrice: qi.price_option?.cost_price ?? 0,
     price: qi.unit_price ?? 0,
     total: qi.total_price ?? (Number(qi.quantity || 0) * Number(qi.unit_price || 0)),
+    price_includes_tax: qi.price_option?.price_includes_tax ?? false,
 }))
 
 const subtotal = items.reduce((s, i) => s + i.total, 0)

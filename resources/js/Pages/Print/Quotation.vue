@@ -21,6 +21,7 @@ const items = (currentRev?.items || []).map((qi, i) => ({
     price: qi.unit_price ?? 0,
     total: qi.total_price ?? 0,
     remark: (qi.remark || '').toString().trim(),
+    price_includes_tax: qi.price_option?.price_includes_tax ?? false,
 }))
 
 // Kolom remark hanya muncul bila ada remark yang di-ON-kan untuk dicetak.
