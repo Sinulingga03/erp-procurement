@@ -40,9 +40,10 @@ const toggleSidebar = () => {
 /* Flyout grup saat rail: panel melayang di samping ikon, tidak terpotong overflow nav. */
 const railFlyout = ref(null);
 let flyoutTimer = null;
-const railFlyoutGroup = computed(
-    () => visibleNavigation.value.find((item) => item.key === railFlyout.value?.key) ?? null,
-);
+const railFlyoutGroup = computed(() => {
+    if (!railFlyout.value?.key) return null;
+    return visibleNavigation.value.find((item) => item.key === railFlyout.value.key) ?? null;
+});
 const openRailFlyout = (item, event) => {
     if (!rail.value || !item.children) return;
     clearTimeout(flyoutTimer);
@@ -540,7 +541,7 @@ watch(sidebarOpen, (open) => {
             <div
                 v-if="railFlyoutGroup"
                 class="fixed z-[70] w-60 rounded-xl border border-[#e5e4df] bg-white p-2 shadow-xl"
-                :style="{ top: railFlyout.top + 'px', left: railFlyout.left + 'px' }"
+                :style="railFlyout ? { top: railFlyout.top + 'px', left: railFlyout.left + 'px' } : {}"
                 @mouseenter="keepRailFlyout"
                 @mouseleave="closeRailFlyoutSoon"
             >
