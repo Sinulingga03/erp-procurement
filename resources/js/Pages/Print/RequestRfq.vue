@@ -390,6 +390,16 @@ import { ref } from 'vue'
                             <div v-if="item.spec && item.spec !== '-'" class="item-sub">Spec: {{ item.spec }}</div>
                             <div v-if="item.remark" class="item-sub">Keterangan: {{ item.remark }}</div>
                         </td>
+                        <td style="width: 120px; vertical-align: top;">
+                            <div v-if="item.options && item.options.length">
+                                <div v-for="(opt, idx) in item.options" :key="idx" class="opt-label" :class="{ 'opt-selected': opt.is_selected }">
+                                    <strong>{{ opt.vendor !== '-' ? opt.vendor : (opt.label || 'Manual') }}</strong> | {{ opt.brand }}
+                                    <span v-if="opt.is_selected" class="tag-sel-mini">✓</span>
+                                    <span v-if="opt.note && opt.note !== '-'" class="opt-note">Catatan: {{ opt.note }}</span>
+                                    <span v-if="opt.attachment" class="opt-att">📎 {{ opt.attachment.name }}</span>
+                                </div>
+                            </div>
+                        </td>
                         <td style="width: 85px; text-align: right;">
                             <span class="item-sub">Qty</span><br>
                             <strong>{{ Number(item.qty).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ item.unit }}</strong>
@@ -409,73 +419,30 @@ import { ref } from 'vue'
                 <table v-if="item.options && item.options.length" class="cmp">
                     <thead>
                         <tr>
-                            <th style="width: 15%;">Vendor</th>
-                            <th style="width: 8%;">Merek</th>
-                            <th style="width: 9%;">Status</th>
-                            <th class="center" style="width: 10%;">Harga Satuan</th>
-                            <th class="center" style="width: 10%;">Harga Pokok</th>
-                            <th class="center" style="width: 5%;">Diskon</th>
-                            <th class="center" style="width: 5%;">Pajak</th>
-                            <th class="center" style="width: 11%;">Total (Qty)</th>
-                            <th class="center" style="width: 7%;">Variance</th>
-                            <th style="width: 20%;">Catatan</th>
+                            <th class="center" style="width: 20%;">Harga Pokok (Satuan)</th>
+                            <th class="center" style="width: 12%;">Disc%</th>
+                            <th class="center" style="width: 20%;">Harga Stlh Disc</th>
+                            <th class="center" style="width: 24%;">Total Harga PPN (12%, 11%, 10%)</th>
+                            <th class="center" style="width: 24%;">Grand Total</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-for="(opt, optIdx) in item.options" :key="optIdx" 
                             :class="[opt.is_selected ? 'chosen' : (optIdx % 2 ? 'alt' : '')]">
-                            <td>
-                                {{ opt.vendor !== '-' ? opt.vendor : (opt.label || 'Manual') }}
-                                <span v-if="opt.is_selected" class="tag-sel">DIPILIH</span>
-                            </td>
-                            <td>{{ opt.brand }}</td>
-                            <td>
-                                <span>{{ opt.availability === '-' ? '-' : opt.availability.charAt(0).toUpperCase() + opt.availability.slice(1) }}</span>
-                                <span v-if="opt.availability?.toLowerCase() === 'indent' && opt.lead_time_days && opt.lead_time_days !== '-'" class="item-sub">
-                                    {{ formatLeadTime(opt.lead_time_days, opt.lead_time_unit) }}
-                                </span>
-                            </td>
-                            <td class="center">{{ formatCurrencyInt(opt.dpp) }}</td>
                             <td class="center">{{ formatCurrencyInt(opt.base_cost || 0) }}</td>
                             <td class="center">
                                 <span v-if="opt.discount_pct > 0">{{ (opt.discount_pct % 1 === 0 ? opt.discount_pct : opt.discount_pct.toFixed(2)) }}%</span>
                                 <span v-else>-</span>
                             </td>
+                            <td class="center">{{ formatCurrencyInt(opt.dpp) }}</td>
                             <td class="center">
-                                <span v-if="opt.tax_rate > 0">{{ ((opt.tax_rate * 100) % 1 === 0 ? (opt.tax_rate * 100) : (opt.tax_rate * 100).toFixed(2)) }}%</span>
-                                <span v-else>-</span>
-                            </td>
-                            <td class="center">{{ formatCurrencyInt(opt.total_price) }}</td>
-                            <td class="center">
-                                <span v-if="getPriceVariance(item, opt)" class="var-badge" :class="getVarianceClass(getPriceVariance(item, opt))">
-                                    {{ getVarianceText(getPriceVariance(item, opt)) }}
+                                <span v-if="opt.tax_rate > 0">
+                                    {{ ((opt.tax_rate * 100) % 1 === 0 ? (opt.tax_rate * 100) : (opt.tax_rate * 100).toFixed(2)) }}%
+                                    {{ opt.price_includes_tax ? ' [Termasuk PPN]' : '' }}
                                 </span>
                                 <span v-else>-</span>
                             </td>
-                            <td>
-                                <span v-if="opt.note && opt.note !== '-'" class="note-text">{{ opt.note }}</span>
-                                <span v-if="opt.price_includes_tax" class="tax-note">[Termasuk PPN]</span>
-                                
-                                <!-- Attachment -->
-                                <div v-if="opt.attachment" class="att-wrap">
-                                    <div v-if="opt.attachment.is_image && opt.attachment.data_uri">
-                                        <img class="att-thumb" 
-                                             :src="opt.attachment.data_uri" 
-                                             :alt="opt.attachment.name"
-                                             :data-copy-src="opt.attachment.data_uri">
-                                    </div>
-                                    <div v-else class="att-file">
-                                        Lampiran: {{ opt.attachment.name }} ({{ opt.attachment.extension?.toUpperCase() }})
-                                    </div>
-                                    <div class="att-actions no-print">
-                                        <button type="button" class="btn-mini" @click="copyImage($event.target)">Salin Gambar</button>
-                                        <a class="btn-mini" 
-                                           :href="opt.attachment.data_uri || opt.attachment.url" 
-                                           :download="opt.attachment.name"
-                                           target="_blank" rel="noopener">Unduh</a>
-                                    </div>
-                                </div>
-                            </td>
+                            <td class="center">{{ formatCurrencyInt(opt.total_price) }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -487,9 +454,8 @@ import { ref } from 'vue'
             <table class="cmp">
                 <tbody>
                     <tr class="subtotal-row">
-                        <td colspan="7">Subtotal {{ category }} ({{ grouped[category].length }} items)</td>
+                        <td colspan="4">Subtotal {{ category }} ({{ grouped[category].length }} items)</td>
                         <td class="center" style="font-size: 9px;">{{ formatCurrencyInt(getCategorySubtotal(grouped[category])) }}</td>
-                        <td colspan="2"></td>
                     </tr>
                 </tbody>
             </table>
@@ -504,9 +470,8 @@ import { ref } from 'vue'
         <table class="cmp" style="margin-top: 10px;">
             <tbody>
                 <tr class="grand-row">
-                    <td colspan="7">GRAND TOTAL ({{ summary.total_items }} items)</td>
+                    <td colspan="4">GRAND TOTAL ({{ summary.total_items }} items)</td>
                     <td class="center" style="font-size: 12px;">{{ formatCurrencyInt(grandTotal) }}</td>
-                    <td colspan="2"></td>
                 </tr>
             </tbody>
         </table>
@@ -679,6 +644,29 @@ import { ref } from 'vue'
     display: inline-block; font-size: 6.5px; font-weight: bold;
     background: #0F5C4D; color: #fff; padding: 0 3px; border-radius: 2px;
     margin-left: 3px;
+}
+
+/* Option label in item header */
+.opt-label {
+    font-size: 6.5px;
+    padding: 1px 0;
+    line-height: 1.3;
+    border-bottom: 1px dashed #e0e0e0;
+}
+.opt-label:last-child { border-bottom: none; }
+.opt-selected { background: #EAF5F0; }
+.tag-sel-mini {
+    display: inline-block; font-size: 5.5px; font-weight: bold;
+    background: #0F5C4D; color: #fff; padding: 0 2px; border-radius: 2px;
+    margin-left: 3px;
+}
+.opt-note {
+    display: block; font-size: 5.5px; color: #92400E;
+    margin-top: 1px; font-style: italic;
+}
+.opt-att {
+    display: block; font-size: 5.5px; color: #0B4A3D;
+    margin-top: 1px; font-weight: bold;
 }
 
 /* Variance Badge */
