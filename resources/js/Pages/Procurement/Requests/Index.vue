@@ -67,8 +67,8 @@ const props = defineProps({
 });
 
 const page = usePage();
-const isAdminProcurement = computed(() => (page.props.auth?.user?.roles ?? []).includes('admin-procurement'));
-const isPicPurchasing = computed(() => (page.props.auth?.user?.roles ?? []).includes('pic-purchasing'));
+const isAdminProcurement = computed(() => (page.props.auth?.roles ?? []).includes('admin-procurement'));
+const isPicPurchasing = computed(() => (page.props.auth?.roles ?? []).includes('pic-purchasing'));
 const myStatusSummary = computed(() => (props.statuses || []).map((status) => ({
     ...status,
     count: Number(props.myCounts?.[status.value] || 0),
