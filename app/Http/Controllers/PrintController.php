@@ -502,7 +502,21 @@ class PrintController extends Controller
             return $pdf->download("RFQ-{$safeNumber}-{$today}.pdf");
         }
 
-        return view('print.rfq', $data);
+        // Web view: render Vue component
+        return Inertia::render('Print/RequestRfq', [
+            'request' => $req,
+            'rfqPic' => $rfqPic,
+            'company' => $company,
+            'items' => $items,
+            'grouped' => $grouped,
+            'summary' => [
+                'total_value' => $totalValue,
+                'total_items' => count($items),
+                'vendor_count' => $uniqueVendors,
+                'largest_item' => $largestItem,
+            ],
+            'today' => $today,
+        ]);
     }
 
     /**
