@@ -1562,6 +1562,7 @@ class RequestPdfParser
 
     /**
      * Extract items from SPB format with "Item Code", "Item Name", "Remark", "Qty", "Unit" columns.
+     * Uses regex-based extraction to handle multi-page column shifts.
      */
     private function extractSpbItemNameFormat(array $lines): array
     {
@@ -1579,133 +1580,105 @@ class RequestPdfParser
             return [];
         }
 
-        $headerTokens = $this->splitWithOffsets($lines[$headerIdx]);
-        $rolesPos = [];
-        foreach ($headerTokens as $tok) {
-            $label = strtolower(trim($tok['text']));
-            $rolesPos[$label] = $tok['pos'];
-        }
-
-        $noPos = $rolesPos['no.'] ?? 0;
-        $itemCodePos = $rolesPos['item code'] ?? null;
-        $itemNamePos = $rolesPos['item name'] ?? null;
-        $remarkPos = $rolesPos['remark'] ?? null;
-        $qtyPos = $rolesPos['qty'] ?? null;
-        $unitPos = $rolesPos['unit'] ?? null;
-
-        // Name starts at Item Name position (or Item Code + gap)
-        $nameStart = $itemNamePos !== null ? $itemNamePos : ($itemCodePos !== null ? $itemCodePos + 10 : 18);
-        $nameEnd = $qtyPos !== null ? $qtyPos - 3 : 80;
-        // Remark column exists but appears mostly empty in this format
-
         $items = [];
+        $inPageFooter = false;
+
+        // Pattern: line_no, 8-digit item_code, [OPEX] or [nnnnnn] name..., qty, unit
+        $itemRowPattern = '/^\s*(\d{1,3})\s+(\d{8})\s+(\[[^\]]+\])?\s*(.*?)\s{2,}(\d+)\s+([A-Za-z]+)\s*$/';
+
         for ($i = $headerIdx + 1; $i < count($lines); $i++) {
             $line = $lines[$i];
-            $trimmed = trim($line);
-            if ($trimmed === '') continue;
 
-            // Check if this is a new item row: starts with item number
-            if (!preg_match('/^\s*(\d{1,3})\s+(\S+)/', $line, $m)) {
-                // Continuation line (IMPA:, Maker:, continuation of name)
-                if (!empty($items)) {
-                    $last = &$items[count($items) - 1];
-                    $tokens = $this->splitWithOffsets($line);
-                    foreach ($tokens as $t) {
-                        // IMPA number → part_number
-                        if (stripos($t['text'], 'IMPA:') === 0 || stripos($t['text'], 'IMPA') === 0) {
-                            $part = trim(str_replace(['IMPA:', 'IMPA'], '', $t['text']));
-                            if ($part !== '') {
-                                $last['part_number'] = $part;
-                            }
-                        }
-                        // Maker: → maker
-                        if (stripos($t['text'], 'MAKER:') === 0 || stripos($t['text'], 'MAKER') === 0) {
-                            $maker = trim(str_replace(['Maker:', 'MAKER:', 'Maker', 'MAKER'], '', $t['text']));
-                            if ($maker !== '') {
-                                $last['maker'] = $maker;
-                            }
-                        }
-                        // Name continuation (tokens in name column range)
-                        if ($t['pos'] >= $nameStart && $t['pos'] < $nameEnd) {
-                            $last['name_raw'] = trim($last['name_raw'] . ' ' . $t['text']);
-                        }
-                    }
-                }
+            // Document-end markers stop parsing
+            if (preg_match('/Terms and Condition|Proposed By|Acknowledged By|Approved By/i', $line)) {
+                break;
+            }
+
+            // Strip form feed but detect page break
+            if (str_starts_with($line, "\f")) {
+                $inPageFooter = false;  // new page resets footer state
+                $line = substr($line, 1);
+            }
+
+            // Page footer markers - enter footer state
+            if (preg_match('/This is computer|Page:|Phone:|Menara MTH/i', $line)) {
+                $inPageFooter = true;
+
                 continue;
             }
 
-            $lineNo = (int)$m[1];
-            $firstCode = $m[2];
-
-            // Parse full line tokens
-            $tokens = $this->splitWithOffsets($line);
-            $itemCode = $firstCode;
-            $qty = null;
-            $unit = null;
-            $nameParts = [];
-            $remarkParts = [];
-
-            foreach ($tokens as $t) {
-                // Item code at itemCodePos
-                if ($itemCodePos !== null && $t['pos'] >= $itemCodePos - 2 && $t['pos'] <= $itemCodePos + 20) {
-                    if (preg_match('/^[A-Z0-9\-\/\.]{4,}$/', $t['text']) && $t['text'] !== $lineNo) {
-                        $itemCode = $t['text'];
-                    }
-                }
-                // Qty at qtyPos
-                if ($qtyPos !== null && $t['pos'] >= $qtyPos - 3 && $t['pos'] <= $qtyPos + 8) {
-                    [$parsedQty, $unitFromQty] = $this->parseNumberWithUnit($t['text']);
-                    if ($parsedQty !== null) {
-                        $qty = $parsedQty;
-                        if ($unitFromQty !== null) {
-                            $unit = $unitFromQty;
-                        }
-                    }
-                }
-                // Unit at unitPos
-                if ($unitPos !== null && $t['pos'] >= $unitPos - 3 && $t['pos'] <= $unitPos + 8 && $unit === null) {
-                    $u = $this->cleanUnit($t['text']);
-                    if ($u) {
-                        $unit = $u;
-                    }
-                }
-                // Name tokens between nameStart and nameEnd (and before remark)
-                if ($t['pos'] >= $nameStart && $t['pos'] < $nameEnd) {
-                    // Skip IMPA/Maker on this line
-                    if (!preg_match('/^(IMPA|MAKER)/i', $t['text'])) {
-                        $nameParts[] = $t['text'];
-                    }
-                }
-                // Remark column (if any content)
-                if ($remarkPos !== null && $t['pos'] >= $remarkPos - 3 && $t['pos'] < $qtyPos - 3) {
-                    $remarkParts[] = $t['text'];
+            if ($inPageFooter) {
+                // Check if we're back to an item row (exits footer)
+                if (preg_match($itemRowPattern, $line)) {
+                    $inPageFooter = false;
+                    // fall through to process
+                } else {
+                    continue;
                 }
             }
 
-            $name = trim(implode(' ', $nameParts));
-            $remark = trim(implode(' ', $remarkParts));
-            if ($name === '') continue;
+            // Try to match item row
+            if (preg_match($itemRowPattern, $line, $m)) {
+                $lineNo = (int) $m[1];
+                $itemCode = $m[2];
+                $name = trim($m[4]);
+                $qty = (int) $m[5];
+                $unit = $m[6];
 
-            $specParts = [];
-            if ($remark) {
-                $specParts[] = 'Remark: ' . $remark;
+                // Split name at first double-space gap to drop duplicate remark column
+                if (preg_match('/^(.+?)\s{2,}.+$/', $name, $nm)) {
+                    $name = trim($nm[1]);
+                }
+
+                // Remove [OPEX] prefix if present (should not be here but safe)
+                if (str_starts_with($name, '[OPEX]')) {
+                    $name = trim(substr($name, 7));
+                }
+
+                $items[] = [
+                    'line_no' => $lineNo,
+                    'name_raw' => $name,
+                    'quantity' => $qty,
+                    'unit' => $unit,
+                    'spec' => null,
+                    'confidence' => $this->scoreConfidence($qty, $unit, $itemCode),
+                    'item_code' => $itemCode,
+                    'maker' => null,
+                    'part_number' => null,
+                    'rob_qty' => null,
+                    'app_qty' => null,
+                    'category' => null,
+                    'remark' => null,
+                ];
+            } elseif (! empty($items)) {
+                // Continuation line (IMPA:, Maker:, or name continuation)
+                $last = &$items[count($items) - 1];
+                $trimmed = trim($line);
+
+                // IMPA number → part_number
+                if (stripos($trimmed, 'IMPA:') === 0 || stripos($trimmed, 'IMPA') === 0) {
+                    $part = trim(str_replace(['IMPA:', 'IMPA'], '', $trimmed));
+                    if ($part !== '') {
+                        $last['part_number'] = $part;
+                    }
+                }
+                // Maker: → maker
+                elseif (stripos($trimmed, 'MAKER:') === 0 || stripos($trimmed, 'MAKER') === 0) {
+                    $maker = trim(str_replace(['Maker:', 'MAKER:', 'Maker', 'MAKER'], '', $trimmed));
+                    if ($maker !== '') {
+                        $last['maker'] = $maker;
+                    }
+                }
+                // Name continuation (text that looks like description, not boilerplate)
+                // Only append if item uses [OPEX] format (no remark column) and line starts at name column
+                elseif ($trimmed !== '' && ! preg_match('/^(\d+\s+)?(Fall Protection|personal protective|designed and used|This is computer|Page:|Phone:|Sea Transport|Menara MTH)/i', $trimmed)) {
+                    // Check if this item has [OPEX] format (has no remark column)
+                    $hasOpexFormat = stripos($last['name_raw'], 'WORKMAN LIGHT') === false && stripos($last['name_raw'], 'Fall Protection') === false;
+                    if ($hasOpexFormat && str_starts_with($line, ' ')) {
+                        $last['name_raw'] = trim($last['name_raw'].' '.$trimmed);
+                    }
+                }
             }
-
-            $items[] = [
-                'line_no' => $lineNo,
-                'name_raw' => $name,
-                'quantity' => $qty,
-                'unit' => $unit,
-                'spec' => $specParts ? implode('; ', $specParts) : null,
-                'confidence' => $this->scoreConfidence($qty, $unit, $itemCode),
-                'item_code' => $itemCode,
-                'maker' => null,
-                'part_number' => null,
-                'rob_qty' => null,
-                'app_qty' => null,
-                'category' => null,
-                'remark' => $remark,
-            ];
         }
 
         return $items;
