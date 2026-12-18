@@ -130,7 +130,14 @@
         .var-low { background: #DDF0E8; color: #0B4A3D; }
         .var-med { background: #FEF3C7; color: #92400E; }
         .var-high { background: #FEE2E2; color: #991B1B; }
-        
+
+        /* Tax indicator */
+        .tax-note {
+            display: inline-block; font-size: 6px; font-weight: bold;
+            background: #FEF3C7; color: #92400E; padding: 1px 4px;
+            border-radius: 2px; margin-left: 4px; border: 1px solid #FDE68A;
+        }
+
         /* Subtotal row */
         .subtotal-row {
             background: #E8F4F1; font-weight: bold; border-top: 2px solid #0F5C4D;
@@ -303,8 +310,8 @@
                             <th style="width: 15%;">Vendor</th>
                             <th style="width: 8%;">Merek</th>
                             <th style="width: 9%;">Status</th>
-                            <th class="center" style="width: 10%;">Harga Pokok</th>
                             <th class="center" style="width: 10%;">Harga Satuan</th>
+                            <th class="center" style="width: 10%;">Harga Pokok</th>
                             <th class="center" style="width: 5%;">Diskon</th>
                             <th class="center" style="width: 5%;">Pajak</th>
                             <th class="center" style="width: 11%;">Total (Qty)</th>
@@ -333,8 +340,8 @@
                                     @endphp
                                     {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
                                 </td>
-                                <td class="center">{{ number_format((float) ($opt['base_cost'] ?? 0), 0, ',', '.') }}</td>
                                 <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
+                                <td class="center">{{ number_format((float) ($opt['base_cost'] ?? 0), 0, ',', '.') }}</td>
                                 <td class="center">
                                     @if((float) ($opt['discount_pct'] ?? 0) > 0)
                                         {{ rtrim(rtrim(number_format((float) $opt['discount_pct'], 2, ',', '.'), '0'), ',') }}%
@@ -353,6 +360,9 @@
                                 <td class="center"><span class="var-badge {{ $varClass }}">{{ $varText }}</span></td>
                                 <td>
                                     {{ $opt['note'] }}
+                                    @if(!empty($opt['price_includes_tax']))
+                                        <span class="tax-note">[Termasuk PPN]</span>
+                                    @endif
                                     @if(!empty($opt['attachment']))
                                         <div class="att-wrap">
                                             @if($opt['attachment']['is_image'] && !empty($opt['attachment']['data_uri']))
@@ -467,6 +477,7 @@
             $copyRows[] = $base + [
                 'vendor' => '-', 'brand' => '-', 'opt_status' => '-',
                 'price' => 0.0, 'discount' => 0.0, 'tax' => 0.0, 'total' => 0.0,
+                'tax_included' => false,
                 'note' => '-', 'file' => '', 'selected' => false,
             ];
             continue;
@@ -483,6 +494,7 @@
                 'discount'   => (float) ($opt['discount_pct'] ?? 0),
                 'tax'        => (float) $opt['tax_rate'] * 100,
                 'total'      => (float) $opt['total_price'],
+                'tax_included' => ! empty($opt['price_includes_tax']),
                 'note'       => (string) ($opt['note'] ?: '-'),
                 'file'       => !empty($opt['attachment']) ? (string) $opt['attachment']['name'] : '',
                 'selected'   => !empty($opt['is_selected']),
@@ -525,11 +537,13 @@
                     'Catatan', 'Lampiran'];
         var lines = [head.join('\t')];
         payload.rows.forEach(function (r) {
+            var catatan = clean(r.note);
+            if (r.tax_included) { catatan += ' [Termasuk PPN]'; }
             lines.push([
                 r.no, clean(r.item), clean(r.code), clean(r.spec), r.qty, clean(r.unit),
                 clean(r.status), clean(r.lead), clean(r.vendor), clean(r.brand), clean(r.opt_status),
                 Math.round(Number(r.price) || 0), (Number(r.discount) || 0).toFixed(2), (Number(r.tax) || 0).toFixed(2),
-                Math.round(Number(r.total) || 0), clean(r.note), clean(r.file)
+                Math.round(Number(r.total) || 0), catatan, clean(r.file)
             ].join('\t'));
         });
         return lines.join('\r\n');
@@ -559,6 +573,7 @@
                 + ' | ' + rupiah(r.price);
             if (Number(r.discount) > 0) { line += ' - Diskon ' + (Number(r.discount) % 1 === 0 ? Number(r.discount) : Number(r.discount).toFixed(2)) + '%'; }
             if (Number(r.tax) > 0) { line += ' + PPN ' + (Number(r.tax) % 1 === 0 ? Number(r.tax) : Number(r.tax).toFixed(2)) + '%'; }
+            if (r.tax_included) { line += ' [Termasuk PPN]'; }
             line += ' | Total ' + rupiah(r.total);
             if (r.selected) { line = line.replace('   - ', '   - [DIPILIH] '); }
             out.push(line);
