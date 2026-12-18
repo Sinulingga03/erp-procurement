@@ -2304,90 +2304,105 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 <template>
     <AuthenticatedLayout>
         <template #header>
-                    <div class="flex flex-col gap-3">
-                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                            <div>
-                                <h2 class="text-xl font-semibold text-[#1f1e1d]">Requests</h2>
-                                <p class="text-xs text-[#6b6a68] mt-0.5">Smart Request-to-Quotation</p>
-                            </div>
-                            <div class="flex items-center gap-2 w-fit">
-                                <div class="flex border border-[#e5e4df] rounded-lg overflow-hidden bg-white" role="tablist" aria-label="Pilih tampilan">
-                                    <button
-                                        v-for="tab in viewTabs"
-                                        :key="tab.id"
-                                        type="button"
-                                        role="tab"
-                                        :aria-selected="viewMode === tab.id"
-                                        @click="viewMode = tab.id"
-                                        class="px-3 py-1.5 text-sm font-medium transition relative"
-                                        :class="viewMode === tab.id
-                                            ? 'bg-[#0F5C4D] text-white z-10'
-                                            : 'text-[#6b6a68] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
-                                    >
-                                        {{ tab.label }}
-                                    </button>
-                                </div>
-                                <button
-                                    v-if="can?.create"
-                                    type="button"
-                                    @click="showUploadPdfModal = true"
-                                    class="px-3 py-1.5 text-sm font-medium text-[#0F5C4D] bg-white border border-[#0F5C4D] rounded-lg hover:bg-[#f0faf6] transition"
-                                >
-                                    Upload PDF PR
-                                </button>
-                                <a v-if="can?.create" :href="route('requests.create')" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
-                                    + Request Baru
-                                </a>
-                            </div>
-                        </div>
-                        <div v-if="isPicPurchasing" class="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                            <span class="text-xs font-medium text-[#6b6a68] whitespace-nowrap">Status Saya:</span>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    @click="ownerFilter = 'mine'; statusFilter = ''"
-                                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition min-w-[100px] justify-center"
-                                    :class="!statusFilter
-                                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D] shadow-sm'
-                                        : 'bg-white text-[#4a4947] border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D] hover:bg-[#f0faf6]'"
-                                    :aria-pressed="!statusFilter"
-                                    :title="`Semua request saya (${props.myCounts?.all || 0})`"
-                                >
-                                    Semua
-                                    <span
-                                        class="px-2 py-0.5 rounded-full text-xs font-semibold"
-                                        :class="!statusFilter
-                                            ? 'bg-white/20 text-white'
-                                            : 'bg-[#f5f4ef] text-[#4a4947]'"
-                                    >{{ props.myCounts?.all || 0 }}</span>
-                                </button>
-                                <button
-                                    v-for="status in myStatusSummary"
-                                    :key="status.value"
-                                    type="button"
-                                    @click="ownerFilter = 'mine'; statusFilter = statusFilter === status.value ? '' : status.value"
-                                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition min-w-[100px] justify-center"
-                                    :class="statusFilter === status.value
-                                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D] shadow-sm'
-                                        : 'bg-white text-[#4a4947] border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D] hover:bg-[#f0faf6]'"
-                                    :aria-pressed="statusFilter === status.value"
-                                    :title="`Filter: ${status.label} (${status.count} request)`"
-                                >
-                                    {{ status.label }}
-                                    <span
-                                        class="px-2 py-0.5 rounded-full text-xs font-semibold"
-                                        :class="statusFilter === status.value
-                                            ? 'bg-white/20 text-white'
-                                            : 'bg-[#f5f4ef] text-[#4a4947]'"
-                                    >{{ status.count }}</span>
-                                </button>
-                            </div>
-                        </div>
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h2 class="text-xl font-semibold text-[#1f1e1d]">Requests</h2>
+                    <p class="text-xs text-[#6b6a68] mt-0.5">Smart Request-to-Quotation</p>
+                </div>
+                <div class="flex items-center gap-2 w-fit">
+                    <div class="flex border border-[#e5e4df] rounded-lg overflow-hidden bg-white" role="tablist" aria-label="Pilih tampilan">
+                        <button
+                            v-for="tab in viewTabs"
+                            :key="tab.id"
+                            type="button"
+                            role="tab"
+                            :aria-selected="viewMode === tab.id"
+                            @click="viewMode = tab.id"
+                            class="px-3 py-1.5 text-sm font-medium transition relative"
+                            :class="viewMode === tab.id
+                                ? 'bg-[#0F5C4D] text-white z-10'
+                                : 'text-[#6b6a68] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
+                        >
+                            {{ tab.label }}
+                        </button>
                     </div>
-                </template>
+                    <button
+                        v-if="can?.create"
+                        type="button"
+                        @click="showUploadPdfModal = true"
+                        class="px-3 py-1.5 text-sm font-medium text-[#0F5C4D] bg-white border border-[#0F5C4D] rounded-lg hover:bg-[#f0faf6] transition"
+                    >
+                        Upload PDF PR
+                    </button>
+                    <a v-if="can?.create" :href="route('requests.create')" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition">
+                        + Request Baru
+                    </a>
+                </div>
+            </div>
+        </template>
 
         <div class="bg-white rounded-xl border border-[#e5e4df] p-4 sm:p-6">
             <Head title="Requests" />
+            
+            <!-- Status Summary untuk PIC Purchasing -->
+            <div v-if="isPicPurchasing" class="mb-5 p-4 bg-[#faf9f5] rounded-lg border border-[#eef0ec]">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <span class="text-sm font-semibold text-[#4a4947] whitespace-nowrap">Status Request Saya:</span>
+                        <div class="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter status request saya">
+                            <button
+                                type="button"
+                                @click="ownerFilter = 'mine'; statusFilter = ''"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition whitespace-nowrap"
+                                :class="!statusFilter
+                                    ? 'bg-[#0F5C4D] text-white shadow-sm'
+                                    : 'bg-white text-[#4a4947] border border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D] hover:bg-[#f0faf6]'"
+                                :aria-pressed="!statusFilter"
+                                :title="`Semua request saya (${props.myCounts?.all || 0})`"
+                            >
+                                <span class="font-medium">Semua</span>
+                                <span
+                                    class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                                    :class="!statusFilter
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-[#f5f4ef] text-[#4a4947]'"
+                                >{{ props.myCounts?.all || 0 }}</span>
+                            </button>
+                            <button
+                                v-for="status in myStatusSummary"
+                                :key="status.value"
+                                type="button"
+                                @click="ownerFilter = 'mine'; statusFilter = statusFilter === status.value ? '' : status.value"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition whitespace-nowrap"
+                                :class="statusFilter === status.value
+                                    ? 'bg-[#0F5C4D] text-white shadow-sm'
+                                    : 'bg-white text-[#4a4947] border border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D] hover:bg-[#f0faf6]'"
+                                :aria-pressed="statusFilter === status.value"
+                                :title="`Filter: ${status.label} (${status.count} request)`"
+                            >
+                                <span class="font-medium">{{ status.label }}</span>
+                                <span
+                                    class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                                    :class="statusFilter === status.value
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-[#f5f4ef] text-[#4a4947]'"
+                                >{{ status.count }}</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div v-if="statusFilter" class="flex items-center gap-2 sm:ml-auto">
+                        <span class="text-xs text-[#6b6a68]">Filter aktif:</span>
+                        <button
+                            type="button"
+                            @click="ownerFilter = 'all'; statusFilter = ''"
+                            class="text-xs font-medium text-[#0F5C4D] hover:underline"
+                        >
+                            Tampilkan semua
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
                 <div>
                     <InputLabel value="Cari" />
