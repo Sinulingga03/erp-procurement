@@ -2340,26 +2340,48 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </a>
                             </div>
                         </div>
-                        <div v-if="isPicPurchasing" class="flex flex-wrap items-center gap-1.5">
-                            <button
-                                v-for="status in myStatusSummary"
-                                :key="status.value"
-                                type="button"
-                                @click="ownerFilter = 'mine'; statusFilter = statusFilter === status.value ? '' : status.value"
-                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition"
-                                :class="statusFilter === status.value
-                                    ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
-                                    : 'bg-white text-[#4a4947] border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D]'"
-                                :aria-pressed="statusFilter === status.value"
-                            >
-                                {{ status.label }}
-                                <span
-                                    class="min-w-[1.25rem] text-center px-1 rounded-full text-[11px] font-semibold"
+                        <div v-if="isPicPurchasing" class="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                            <span class="text-xs font-medium text-[#6b6a68] whitespace-nowrap">Status Saya:</span>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    @click="ownerFilter = 'mine'; statusFilter = ''"
+                                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition min-w-[100px] justify-center"
+                                    :class="!statusFilter
+                                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D] shadow-sm'
+                                        : 'bg-white text-[#4a4947] border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D] hover:bg-[#f0faf6]'"
+                                    :aria-pressed="!statusFilter"
+                                    :title="`Semua request saya (${props.myCounts?.all || 0})`"
+                                >
+                                    Semua
+                                    <span
+                                        class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                                        :class="!statusFilter
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-[#f5f4ef] text-[#4a4947]'"
+                                    >{{ props.myCounts?.all || 0 }}</span>
+                                </button>
+                                <button
+                                    v-for="status in myStatusSummary"
+                                    :key="status.value"
+                                    type="button"
+                                    @click="ownerFilter = 'mine'; statusFilter = statusFilter === status.value ? '' : status.value"
+                                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition min-w-[100px] justify-center"
                                     :class="statusFilter === status.value
-                                        ? 'bg-white/20 text-white'
-                                        : 'bg-[#f5f4ef] text-[#4a4947]'"
-                                >{{ status.count }}</span>
-                            </button>
+                                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D] shadow-sm'
+                                        : 'bg-white text-[#4a4947] border-[#e5e4df] hover:border-[#0F5C4D] hover:text-[#0F5C4D] hover:bg-[#f0faf6]'"
+                                    :aria-pressed="statusFilter === status.value"
+                                    :title="`Filter: ${status.label} (${status.count} request)`"
+                                >
+                                    {{ status.label }}
+                                    <span
+                                        class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                                        :class="statusFilter === status.value
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-[#f5f4ef] text-[#4a4947]'"
+                                    >{{ status.count }}</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </template>
