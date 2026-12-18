@@ -31,6 +31,27 @@ const grandTotal = computed(() => {
     }, 0)
 })
 
+// Variance calculation: compare each option's cost_price to other vendors' prices for same item
+const getPriceVariance = (item, currentOpt) => {
+    const otherPrices = item.options
+        .filter(opt => opt.id !== currentOpt.id && opt.cost_price > 0)
+        .map(opt => opt.cost_price)
+    
+    if (otherPrices.length === 0) return null
+    
+    const minOtherPrice = Math.min(...otherPrices)
+    const currentPrice = currentOpt.cost_price
+    
+    if (currentPrice <= 0 || minOtherPrice <= 0) return null
+    
+    const variancePct = ((currentPrice - minOtherPrice) / minOtherPrice) * 100
+    return {
+        percentage: variancePct,
+        isHigher: variancePct > 0,
+        referencePrice: minOtherPrice
+    }
+}
+
 const grandTotalTax = computed(() => {
     return props.items.reduce((sum, item) => {
         const selected = item.options.find(opt => opt.is_selected)
@@ -116,12 +137,13 @@ const grandSubtotal = computed(() => {
                         <th style="width: 5%">Unit</th>
                         <th style="width: 10%">Vendor</th>
                         <th style="width: 9%">Brand</th>
-                        <th style="width: 9%">Harga Pokok<br>(Satuan)</th>
+                        <th style="width: 10%">Harga Pokok<br>(Satuan)</th>
                         <th style="width: 5%">Disc %</th>
-                        <th style="width: 9%">Harga Stlh<br>Disc</th>
+                        <th style="width: 10%">Harga Stlh<br>Disc</th>
                         <th style="width: 9%">Total Harga</th>
                         <th style="width: 7%">PPN</th>
                         <th style="width: 10%">Grand Total</th>
+                        <th style="width: 9%">Catatan</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -153,13 +175,23 @@ const grandSubtotal = computed(() => {
                                 <td class="break-words text-xs">{{ opt.brand }}</td>
 
                                 <!-- Harga Pokok per unit (base_cost / qty) -->
-                                <td class="text-right">{{ formatCurrency(opt.base_cost / item.qty) }}</td>
+                                <td class="text-right">
+                                    {{ formatCurrency(opt.base_cost / item.qty) }}
+                                    <div v-if="getPriceVariance(item, opt)" class="variance-chip" :class="{ higher: getPriceVariance(item, opt).isHigher, lower: !getPriceVariance(item, opt).isHigher }">
+                                        {{ getPriceVariance(item, opt).isHigher ? '+' : '' }}{{ getPriceVariance(item, opt).percentage.toFixed(1) }}%
+                                    </div>
+                                </td>
 
                                 <!-- Disc % -->
                                 <td class="text-center">{{ opt.discount_pct > 0 ? opt.discount_pct + '%' : '-' }}</td>
 
                                 <!-- Harga setelah disc (cost_price per unit) -->
-                                <td class="text-right">{{ formatCurrency(opt.cost_price) }}</td>
+                                <td class="text-right">
+                                    {{ formatCurrency(opt.cost_price) }}
+                                    <div v-if="getPriceVariance(item, opt)" class="variance-chip" :class="{ higher: getPriceVariance(item, opt).isHigher, lower: !getPriceVariance(item, opt).isHigher }">
+                                        {{ getPriceVariance(item, opt).isHigher ? '+' : '' }}{{ getPriceVariance(item, opt).percentage.toFixed(1) }}%
+                                    </div>
+                                </td>
 
                                 <!-- Total harga (DPP * qty, subtotal sebelum pajak) -->
                                 <td class="text-right font-medium">{{ formatCurrency(opt.dpp * item.qty) }}</td>
@@ -175,11 +207,17 @@ const grandSubtotal = computed(() => {
 
                                 <!-- Grand Total -->
                                 <td class="text-right font-bold">{{ formatCurrency(opt.total_price) }}</td>
+
+                                <!-- Catatan / Over Barang/Jasa -->
+                                <td class="text-xs">
+                                    <div v-if="opt.note && opt.note !== '-'" class="notes-cell">{{ opt.note }}</div>
+                                    <div v-else class="text-gray-400">-</div>
+                                </td>
                             </tr>
                         </template>
                         <!-- Remark row (jika ada) -->
                         <tr v-if="item.remark" class="remark-row">
-                            <td colspan="13" class="text-xs">
+                            <td colspan="14" class="text-xs">
                                 <span class="font-medium">Catatan:</span> {{ item.remark }}
                             </td>
                         </tr>
@@ -605,5 +643,40 @@ const grandSubtotal = computed(() => {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border-width: 0;
+}
+
+/* Variance chips */
+.variance-chip {
+    display: inline-block;
+    font-size: 0.625rem;
+    font-weight: 600;
+    padding: 0.125rem 0.375rem;
+    border-radius: 9999px;
+    margin-top: 0.125rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+.variance-chip.higher {
+    background: #fef2f2;
+    color: #dc2626;
+    border: 1px solid #fecaca;
+}
+.variance-chip.lower {
+    background: #f0fdf4;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+}
+
+/* Notes cell */
+.notes-cell {
+    background: #fef3c7;
+    color: #92400e;
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.25rem;
+    font-style: italic;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 </style>
