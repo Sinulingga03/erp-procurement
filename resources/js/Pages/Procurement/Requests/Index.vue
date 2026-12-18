@@ -2307,7 +2307,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                     <h2 class="text-xl font-semibold text-[#1f1e1d]">Requests</h2>
-                    <p class="text-xs text-[#6b6a68] mt-0.5">Smart Request-to-Quotation</p>
+                    <p class="text-xs text-[#4a4a46] mt-0.5">Smart Request-to-Quotation</p>
                 </div>
                 <div class="flex items-center gap-2 w-fit">
                     <div class="flex border border-[#e5e4df] rounded-lg overflow-hidden bg-white" role="tablist" aria-label="Pilih tampilan">
@@ -2321,7 +2321,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             class="px-3 py-1.5 text-sm font-medium transition relative"
                             :class="viewMode === tab.id
                                 ? 'bg-[#0F5C4D] text-white z-10'
-                                : 'text-[#6b6a68] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
+                                : 'text-[#4a4a46] hover:bg-[#f5f4ef] hover:text-[#1f1e1d]'"
                         >
                             {{ tab.label }}
                         </button>
@@ -2391,7 +2391,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         </div>
                     </div>
                     <div v-if="statusFilter" class="flex items-center gap-2 sm:ml-auto">
-                        <span class="text-xs text-[#6b6a68]">Filter aktif:</span>
+                        <span class="text-xs text-[#4a4a46]">Filter aktif:</span>
                         <button
                             type="button"
                             @click="ownerFilter = 'all'; statusFilter = ''"
@@ -2543,7 +2543,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                     type="button"
                     @click="clickStatusPill(key)"
                     class="px-2.5 py-1 text-xs font-medium rounded-full transition"
-                    :class="(key === 'all' ? statusFilter === '' : statusFilter === key) ? 'bg-[#0F5C4D] text-white' : 'bg-[#f5f4ef] text-[#6b6a68] hover:bg-[#e5e4df]'"
+                    :class="(key === 'all' ? statusFilter === '' : statusFilter === key) ? 'bg-[#0F5C4D] text-white' : 'bg-[#f5f4ef] text-[#4a4a46] hover:bg-[#e5e4df]'"
                 >
                     {{ key === 'all' ? 'Semua' : statusLabel(key) }} ({{ count }})
                 </button>
@@ -2564,25 +2564,25 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         <col class="w-[3%]" />
                     </colgroup>
                     <thead>
-                        <tr class="border-b border-[#e5e4df] bg-[#faf9f5]">
+                        <tr class="border-b-2 border-[#c9c7c1] bg-[#f5f3ed]">
                             <th class="px-2 py-3 w-8"></th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Nomor Request</th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Tanggal</th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Pelanggan</th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Kapal</th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Dokumen sumber</th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">PIC</th>
-                            <th class="px-2 py-3 text-left font-medium text-[#6b6a68]">Status</th>
-                            <th class="px-2 py-3 text-right font-medium text-[#6b6a68]">Total</th>
-                            <th class="px-2 py-3 text-right font-medium text-[#6b6a68]">Item</th>
-                        
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">Nomor Request</th>
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">Tanggal</th>
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">Pelanggan</th>
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">Kapal</th>
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">Dokumen sumber</th>
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">PIC</th>
+                            <th class="px-2 py-3 text-left font-semibold text-[#1f1e1d]">Status</th>
+                            <th class="px-2 py-3 text-right font-semibold text-[#1f1e1d]">Total</th>
+                            <th class="px-2 py-3 text-right font-semibold text-[#1f1e1d]">Item</th>
+                       
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-[#e5e4df]">
+                    <tbody class="divide-y divide-[#d5d3cc]">
                         <template v-for="req in items.data" :key="req.id">
                             <tr class="hover:bg-[#faf9f5] cursor-pointer" :class="expandedId === req.id ? 'bg-[#f0faf6]' : ''" @click="toggleExpand(req)">
                                 <td class="px-2 py-3 break-words">
-                                    <svg class="w-4 h-4 text-[#6b6a68] transition-transform" :class="expandedId === req.id ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                                    <svg class="w-4 h-4 text-[#4a4a46] transition-transform" :class="expandedId === req.id ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
                                 </td>
                                 <td class="px-2 py-3 font-medium text-[#1f1e1d] break-words" @click.stop="req.can?.change_number && startEdit(req, 'request_number')">
                                     <div v-if="isEditing(req, 'request_number')" @click.stop class="relative">
@@ -2625,7 +2625,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                         </a>
                                     </div>
                                 </td>
-                                <td class="px-2 py-3 text-[#6b6a68]" @click.stop="startEdit(req, 'request_date')">
+                                <td class="px-2 py-3 text-[#4a4a46]" @click.stop="startEdit(req, 'request_date')">
                                     <div v-if="isEditing(req, 'request_date')" @click.stop class="relative">
                                         <input data-inline-editor type="date" v-model="inlineValue" class="w-full rounded border border-[#0F5C4D] px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown.enter.prevent="saveInline(req)" @keydown.esc.prevent="cancelInline" @blur="saveInline(req)" />
                                         <div v-if="inlineError && isEditing(req, 'request_date')" class="text-xs text-red-600 mt-0.5 whitespace-nowrap">{{ inlineError }}</div>
@@ -2673,7 +2673,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                     <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded-full" :class="getBadgeClass(req.extraction_status)">{{ statusLabel(req.extraction_status) }}</span>
                                 </td>
                                 <td class="px-2 py-3 text-right text-[#1f1e1d] font-medium">{{ fmtRupiah(req.request_total) }}</td>
-                                <td class="px-2 py-3 text-right text-[#6b6a68]">{{ req.items_count ?? detailFor(req).items?.length ?? 0 }}</td>
+                                <td class="px-2 py-3 text-right text-[#4a4a46]">{{ req.items_count ?? detailFor(req).items?.length ?? 0 }}</td>
                             </tr>
 
                             <tr v-if="expandedId === req.id">
@@ -2687,11 +2687,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                             </div>
 
                                             <div v-if="!editingRequest" class="grid grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
-                                                <div><div class="text-[#6b6a68]">Tanggal</div><div class="font-medium">{{ formatDate(req.request_date) }}</div></div>
-                                                <div><div class="text-[#6b6a68]">Pelanggan</div><div class="font-medium">{{ req.customer?.name ?? '-' }}</div></div>
-                                                <div><div class="text-[#6b6a68]">Perusahaan (PT/CV)</div><div class="font-medium">{{ req.company?.name ?? '-' }}</div></div>
-                                                <div><div class="text-[#6b6a68]">Kapal</div><div class="font-medium">{{ req.vessel?.name ?? req.vessel_name_custom ?? '-' }}</div></div>
-                                                <div><div class="text-[#6b6a68]">PIC</div><div class="font-medium flex items-center gap-1.5">
+                                                <div><div class="text-[#4a4a46]">Tanggal</div><div class="font-medium">{{ formatDate(req.request_date) }}</div></div>
+                                                <div><div class="text-[#4a4a46]">Pelanggan</div><div class="font-medium">{{ req.customer?.name ?? '-' }}</div></div>
+                                                <div><div class="text-[#4a4a46]">Perusahaan (PT/CV)</div><div class="font-medium">{{ req.company?.name ?? '-' }}</div></div>
+                                                <div><div class="text-[#4a4a46]">Kapal</div><div class="font-medium">{{ req.vessel?.name ?? req.vessel_name_custom ?? '-' }}</div></div>
+                                                <div><div class="text-[#4a4a46]">PIC</div><div class="font-medium flex items-center gap-1.5">
                                                     <span>{{ req.pic?.name ?? '-' }}</span>
                                                     <span
                                                         v-if="hasDelegatedPics(req)"
@@ -2701,9 +2701,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         {{ delegatedPicNames(req) }}
                                                     </span>
                                                 </div></div>
-                                                <div v-if="MARKUP_STATUSES.includes(req.extraction_status)"><div class="text-[#6b6a68]">Markup Harga (%)</div><div class="font-medium">{{ effectiveMarkupPct(req) }}%</div></div>
+                                                <div v-if="MARKUP_STATUSES.includes(req.extraction_status)"><div class="text-[#4a4a46]">Markup Harga (%)</div><div class="font-medium">{{ effectiveMarkupPct(req) }}%</div></div>
                                                 <div class="col-span-2 lg:col-span-4">
-                                                    <div class="text-[#6b6a68]">File PDF PR</div>
+                                                    <div class="text-[#4a4a46]">File PDF PR</div>
                                                     <a
                                                         v-if="req.source_attachment_id && (req.source_attachment?.original_name || req.sourceAttachment?.original_name)"
                                                         :href="route('requests.source-pdf', req.id)"
@@ -2711,9 +2711,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         rel="noopener noreferrer"
                                                         class="font-medium text-[#0F5C4D] hover:underline break-all"
                                                     >{{ req.source_attachment?.original_name || req.sourceAttachment?.original_name }}</a>
-                                                    <div v-else class="font-medium text-[#6b6a68]">-</div>
+                                                    <div v-else class="font-medium text-[#4a4a46]">-</div>
                                                 </div>
-                                                <div class="col-span-2 lg:col-span-4" v-if="req.notes"><div class="text-[#6b6a68]">Catatan</div><div class="whitespace-pre-line">{{ req.notes }}</div></div>
+                                                <div class="col-span-2 lg:col-span-4" v-if="req.notes"><div class="text-[#4a4a46]">Catatan</div><div class="whitespace-pre-line">{{ req.notes }}</div></div>
                                             </div>
 
                                             <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2734,7 +2734,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         class="mt-2 w-full"
                                                         @input="editingRequest.vessel_id = ''"
                                                     />
-                                                    <p class="mt-1 text-xs text-[#6b6a68]">Isi salah satu: pilih kapal pelanggan atau ketik nama kapal khusus.</p>
+                                                    <p class="mt-1 text-xs text-[#4a4a46]">Isi salah satu: pilih kapal pelanggan atau ketik nama kapal khusus.</p>
                                                 </div>
                                                 <div v-if="can?.change_owner">
                                                     <InputLabel value="PIC" />
@@ -2747,7 +2747,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                 <div v-if="MARKUP_STATUSES.includes(req.extraction_status)">
                                                     <InputLabel value="Custom Markup (%)" />
                                                     <TextInput v-model="editingRequest.markup_pct" type="number" step="0.01" min="0" max="1000" placeholder="10" class="mt-1 w-full" />
-                                                    <p class="mt-1 text-xs text-[#6b6a68]">Kosongkan untuk default 10% (desimal, mis. 12.5).</p>
+                                                    <p class="mt-1 text-xs text-[#4a4a46]">Kosongkan untuk default 10% (desimal, mis. 12.5).</p>
                                                 </div>
                                                 <div class="sm:col-span-2 lg:col-span-4">
                                                     <InputLabel value="Catatan" />
@@ -2778,18 +2778,18 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 
                                             <div v-if="bulkAssignDialog === req.id" class="mb-3 rounded-lg border border-[#cfe3da] bg-[#f6fbf9] p-3">
                                                 <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-                                                    <label class="text-xs text-[#6b6a68]">
+                                                    <label class="text-xs text-[#4a4a46]">
                                                         <span class="block mb-1">PIC tujuan</span>
                                                         <select v-model="bulkAssignForm.picId" class="w-full px-2 py-1.5 text-sm border border-[#e5e4df] rounded-lg bg-white">
                                                             <option :value="null">— pilih PIC —</option>
                                                             <option v-for="p in (detailFor(req).pics?.length ? detailFor(req).pics : pics)" :key="p.id" :value="p.id">{{ p.name }}</option>
                                                         </select>
                                                     </label>
-                                                    <label class="text-xs text-[#6b6a68]">
+                                                    <label class="text-xs text-[#4a4a46]">
                                                         <span class="block mb-1">Dari baris</span>
                                                         <input v-model.number="bulkAssignForm.lineFrom" type="number" min="1" class="w-full px-2 py-1.5 text-sm border border-[#e5e4df] rounded-lg bg-white" />
                                                     </label>
-                                                    <label class="text-xs text-[#6b6a68]">
+                                                    <label class="text-xs text-[#4a4a46]">
                                                         <span class="block mb-1">Sampai baris</span>
                                                         <input v-model.number="bulkAssignForm.lineTo" type="number" min="1" class="w-full px-2 py-1.5 text-sm border border-[#e5e4df] rounded-lg bg-white" />
                                                     </label>
@@ -2797,28 +2797,28 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         <button @click="saveBulkAssign(req)" :disabled="bulkAssignSaving" class="px-3 py-1.5 text-sm font-medium text-white bg-[#0F5C4D] rounded-lg hover:bg-[#0d4d41] transition disabled:opacity-60">
                                                             {{ bulkAssignSaving ? 'Menyimpan…' : 'Tugaskan' }}
                                                         </button>
-                                                        <button @click="closeBulkAssign" class="px-3 py-1.5 text-sm rounded-lg border border-[#e5e4df] text-[#6b6a68] bg-white">Batal</button>
+                                                        <button @click="closeBulkAssign" class="px-3 py-1.5 text-sm rounded-lg border border-[#e5e4df] text-[#4a4a46] bg-white">Batal</button>
                                                     </div>
                                                 </div>
-                                                <p class="mt-2 text-xs text-[#6b6a68]">Baris di luar rentang tetap memakai PIC request ({{ req.pic?.name ?? '-' }}). Nomor baris mengikuti kolom No pada tabel.</p>
+                                                <p class="mt-2 text-xs text-[#4a4a46]">Baris di luar rentang tetap memakai PIC request ({{ req.pic?.name ?? '-' }}). Nomor baris mengikuti kolom No pada tabel.</p>
                                             </div>
 
                                             <div class="overflow-x-auto">
                                                 <table class="w-full text-sm min-w-[880px]">
                                                     <thead>
-                                                        <tr class="border-b border-[#e5e4df] bg-white">
-                                                            <th class="px-3 py-2 w-10 text-left font-medium text-[#6b6a68]">No</th>
-                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Item</th>
-                                                            <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Qty</th>
-                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Satuan</th>
-                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Status Ketersediaan</th>
-                                                            <th class="px-3 py-2 text-left font-medium text-[#6b6a68]">Vendor</th>
-                                                            <th class="px-3 py-2 text-right font-medium text-[#6b6a68]">Harga Terpilih</th>
-                                                            <th v-if="hasAnyDelegation(req)" class="px-3 py-2 text-left font-medium text-[#6b6a68]">PIC</th>
+                                                        <tr class="border-b-2 border-[#c9c7c1] bg-[#f5f3ed]">
+                                                            <th class="px-3 py-2 w-10 text-left font-semibold text-[#1f1e1d]">No</th>
+                                                            <th class="px-3 py-2 text-left font-semibold text-[#1f1e1d]">Item</th>
+                                                            <th class="px-3 py-2 text-right font-semibold text-[#1f1e1d]">Qty</th>
+                                                            <th class="px-3 py-2 text-left font-semibold text-[#1f1e1d]">Satuan</th>
+                                                            <th class="px-3 py-2 text-left font-semibold text-[#1f1e1d]">Status Ketersediaan</th>
+                                                            <th class="px-3 py-2 text-left font-semibold text-[#1f1e1d]">Vendor</th>
+                                                            <th class="px-3 py-2 text-right font-semibold text-[#1f1e1d]">Harga Terpilih</th>
+                                                            <th v-if="hasAnyDelegation(req)" class="px-3 py-2 text-left font-semibold text-[#1f1e1d]">PIC</th>
                                                             <th class="px-3 py-2"></th>
                                                         </tr>
                                                     </thead>
-                                                    <tbody class="divide-y divide-[#e5e4df] bg-white">
+                                                    <tbody class="divide-y divide-[#d5d3cc] bg-white">
                                                         <template v-for="(it, idx) in detailFor(req).items" :key="it.id">
                                                             <tr
                                                                 v-if="!editingItem || editingItem.id !== it.id"
@@ -2826,10 +2826,10 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 :class="[expandedItemId === it.id ? 'bg-[#f0faf6]' : '', selectedPrice(it) ? 'transition-colors duration-300' : '']"
                                                                 @click="toggleItemExpand(it)"
                                                             >
-                                                                <td class="px-3 py-2 text-[#6b6a68]">
+                                                                <td class="px-3 py-2 text-[#4a4a46]">
                                                                     <div class="flex items-center gap-1.5">
                                                                         <svg
-                                                                            class="w-3.5 h-3.5 text-[#6b6a68] transition-transform shrink-0"
+                                                                            class="w-3.5 h-3.5 text-[#4a4a46] transition-transform shrink-0"
                                                                             :class="expandedItemId === it.id ? 'rotate-90 text-[#0F5C4D]' : ''"
                                                                             fill="none" stroke="currentColor" viewBox="0 0 24 24"
                                                                         >
@@ -2846,11 +2846,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'quantity'" v-model="inlineItemDraft" type="number" min="0.0001" step="any" class="inline-item-editor w-24 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                     <button v-else type="button" class="text-right rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit jumlah" @click.stop="startInlineItemEdit(req, it, 'quantity')">{{ it.quantity }}</button>
                                                                 </td>
-                                                                <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
+                                                                <td class="px-3 py-2 text-[#4a4a46]" @click.stop>
                                                                     <SelectInput v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'unit_id'" v-model="inlineItemDraft" :options="units" placeholder="Pilih satuan" @update:modelValue="saveInlineItemEdit(req, it)" @keydown="inlineItemKeydown($event, req, it)" @blur="cancelInlineItemEdit" />
                                                                     <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit satuan" @click.stop="startInlineItemEdit(req, it, 'unit_id')">{{ it.unit?.name ?? it.item?.unit?.name ?? '-' }}</button>
                                                                 </td>
-                                                                <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
+                                                                <td class="px-3 py-2 text-[#4a4a46]" @click.stop>
                                                                     <div class="flex items-center gap-2">
                                                                         <SelectInput
                                                                             v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'availability'"
@@ -2867,7 +2867,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         </button>
                                                                         <span v-if="selectedPrice(it)?.availability" class="text-[10px] font-medium text-[#0F5C4D]" title="Mengikuti opsi harga terpilih">opsi</span>
                                                                         <template v-if="String(selectedAvailability(it)).toLowerCase() === 'indent'">
-                                                                            <span class="text-xs text-[#6b6a68]">·</span>
+                                                                            <span class="text-xs text-[#4a4a46]">·</span>
                                                                             <input
                                                                                 v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'lead_time'"
                                                                                 v-model.number="inlineItemDraft"
@@ -2894,7 +2894,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     </div>
                                                                 </td>
                                                                 <!-- Vendor: antara Satuan dan Harga Terpilih; autocomplete server + auto-simpan vendor baru -->
-                                                                <td class="px-3 py-2 text-[#6b6a68]" @click.stop>
+                                                                <td class="px-3 py-2 text-[#4a4a46]" @click.stop>
                                                                     <VendorAutocomplete
                                                                         v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'vendor_id'"
                                                                         v-model="inlineItemDraft"
@@ -2911,7 +2911,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'price'" v-model="inlineItemDraft" type="number" min="0" step="any" placeholder="0" class="inline-item-editor w-32 px-2 py-1 text-right border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                     <template v-else-if="selectedPrice(it)">
                                                                         <button type="button" class="font-mono text-[#0F5C4D] rounded px-1 hover:bg-[#e8f1ed] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update || !it.item_id" :title="!it.item_id ? 'Item belum di-map ke master' : 'Klik untuk edit harga'" @click.stop="startInlineItemEdit(req, it, 'price')">{{ formatCurrency(markedUpBreakdown(selectedPrice(it), req).total) }}</button>
-                                                                        <div class="text-[10px] text-[#6b6a68]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}<span v-if="markedUpBreakdown(selectedPrice(it), req).marked_up" class="ml-1 text-[#0b4a3d] font-semibold">· markup {{ markedUpBreakdown(selectedPrice(it), req).markup_pct }}%</span></div>
+                                                                        <div class="text-[10px] text-[#4a4a46]">{{ taxOf(selectedPrice(it))?.name || 'Tanpa pajak' }}<span v-if="markedUpBreakdown(selectedPrice(it), req).marked_up" class="ml-1 text-[#0b4a3d] font-semibold">· markup {{ markedUpBreakdown(selectedPrice(it), req).markup_pct }}%</span></div>
                                                                     </template>
                                                                     <button v-else type="button" class="text-[#9a9995] rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update || !it.item_id" :title="!it.item_id ? 'Item belum di-map ke master' : 'Klik untuk isi harga'" @click.stop="startInlineItemEdit(req, it, 'price')">-</button>
                                                                 </td>
@@ -2977,7 +2977,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                             class="w-24"
                                                                         />
                                                                         <template v-if="String(editingItem.availability).toLowerCase() === 'indent'">
-                                                                            <span class="text-xs text-[#6b6a68]">·</span>
+                                                                            <span class="text-xs text-[#4a4a46]">·</span>
                                                                             <input
                                                                                 type="number"
                                                                                 v-model.number="editingItem.lead_time"
@@ -2990,13 +2990,13 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         </template>
                                                                     </div>
                                                                 </td>
-                                                                <td class="px-3 py-2 text-[#6b6a68]">{{ vendorNameOf(it) || '-' }}</td>
-                                                                <td class="px-3 py-2 text-[#6b6a68]">-</td>
-                                                                <td v-if="hasAnyDelegation(req)" class="px-3 py-2 text-[#6b6a68] text-xs">{{ req.pic?.name ?? '-' }}</td>
+                                                                <td class="px-3 py-2 text-[#4a4a46]">{{ vendorNameOf(it) || '-' }}</td>
+                                                                <td class="px-3 py-2 text-[#4a4a46]">-</td>
+                                                                <td v-if="hasAnyDelegation(req)" class="px-3 py-2 text-[#4a4a46] text-xs">{{ req.pic?.name ?? '-' }}</td>
                                                                 <td class="px-3 py-2">
                                                                     <div class="flex items-center justify-end gap-2">
                                                                         <button @click="saveItem" class="text-xs font-medium text-[#0F5C4D] hover:underline">Simpan</button>
-                                                                        <button @click="editingItem = null" class="text-xs text-[#6b6a68] hover:underline">Batal</button>
+                                                                        <button @click="editingItem = null" class="text-xs text-[#4a4a46] hover:underline">Batal</button>
                                                                     </div>
                                                                 </td>
                                                             </tr>
@@ -3010,7 +3010,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                         <!-- Remark / Deskripsi (baris bisa ditambah, tiap baris bisa dipilih dicetak) -->
                                                                         <div class="space-y-2">
                                                                             <div class="flex items-center justify-between">
-                                                                                <span class="text-xs font-semibold uppercase tracking-wide text-[#6b6a68]">Remark / Deskripsi</span>
+                                                                                <span class="text-xs font-semibold uppercase tracking-wide text-[#4a4a46]">Remark / Deskripsi</span>
                                                                                 <button
                                                                                     v-if="req.can?.update"
                                                                                     type="button"
@@ -3025,7 +3025,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                     :key="'rv-' + it.id + '-' + col.id"
                                                                                     class="flex items-start gap-2 bg-white border border-[#e5e4df] rounded-lg px-2.5 py-1.5"
                                                                                 >
-                                                                                    <span class="text-[10px] font-semibold text-[#6b6a68] mt-2 w-3 shrink-0">{{ idx + 1 }}</span>
+                                                                                    <span class="text-[10px] font-semibold text-[#4a4a46] mt-2 w-3 shrink-0">{{ idx + 1 }}</span>
                                                                                     <div class="w-32 shrink-0 pt-1.5 space-y-1">
                                                                                                                                                                             <span class="block text-[11px] font-medium text-[#1f1e1d]">Remark / Deskripsi</span>
                                                                                                                                                                             <button
@@ -3066,14 +3066,14 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                     >×</button>
                                                                                 </div>
                                                                             </div>
-                                                                            <p v-else class="px-3 py-2 text-xs text-[#6b6a68] bg-white border border-dashed border-[#e5e4df] rounded-lg">Belum ada baris remark. Klik "+ Tambah Baris".</p>
+                                                                            <p v-else class="px-3 py-2 text-xs text-[#4a4a46] bg-white border border-dashed border-[#e5e4df] rounded-lg">Belum ada baris remark. Klik "+ Tambah Baris".</p>
                                                                             <p v-if="remarkErr(req)" class="text-xs text-red-600">{{ remarkErr(req) }}</p>
                                                                         </div>
 
                                                                         <!-- Opsi Harga -->
                                                                         <div class="space-y-2 pt-3 border-t border-[#e5e4df]">
                                                                             <div class="flex items-center justify-between">
-                                                                                <span class="text-xs font-semibold uppercase tracking-wide text-[#6b6a68]">Opsi Sumber & Harga</span>
+                                                                                <span class="text-xs font-semibold uppercase tracking-wide text-[#4a4a46]">Opsi Sumber & Harga</span>
                                                                                 <button 
                                                                                     v-if="req.can?.update" 
                                                                                     type="button" 
@@ -3081,8 +3081,8 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                     :title="!it.item_id ? 'Item belum di-map ke master. Link item terlebih dahulu.' : `Tambah opsi harga untuk ${it.name || it.description || 'item'}`"
                                                                                     :aria-label="`Tambah opsi harga untuk ${it.name || it.description || 'item'}`" 
                                                                                     @click.stop="openAddPriceOption(req, it)" 
-                                                                                    class="text-xs font-medium text-[#0F5C4D] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-                                                                                >+ Opsi</button>
+                                                                                    class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#0F5C4D] bg-[#0F5C4D] px-3 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0B4A3D] hover:border-[#0B4A3D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5C4D] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:border-[#A9B5AF] disabled:bg-[#E8EDE9] disabled:text-[#66736C] disabled:shadow-none"
+                                                                                ><span aria-hidden="true" class="text-lg leading-none">+</span>Tambah opsi</button>
                                                                             </div>
                                                                             <p v-if="!it.item_id" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
                                                                                 <span class="font-medium">⚠</span> Item belum di-link ke master. Mapping item diperlukan sebelum input harga.
@@ -3099,11 +3099,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                         <div class="space-y-2.5" @click.stop @keydown.esc.stop="cancelInlinePriceOptionEdit">
                                                                                             <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                                                                                                 <div class="sm:col-span-3">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Jenis Sumber</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Jenis Sumber</label>
                                                                                                     <SelectInput v-model="editingPriceOptionForm.kind" :options="kindOpts" class="w-full text-xs" />
                                                                                                 </div>
                                                                                                 <div class="sm:col-span-5">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">{{ editingPriceOptionForm.kind === 'vendor' ? 'Nama Vendor *' : 'Label / Nama Sumber *' }}</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">{{ editingPriceOptionForm.kind === 'vendor' ? 'Nama Vendor *' : 'Label / Nama Sumber *' }}</label>
                                                                                                     <VendorAutocomplete
                                                                                                         v-if="editingPriceOptionForm.kind === 'vendor'"
                                                                                                         v-model="editingPriceOptionForm.label"
@@ -3121,7 +3121,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     />
                                                                                                 </div>
                                                                                                 <div class="sm:col-span-4">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Merek / Brand</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Merek / Brand</label>
                                                                                                     <input
                                                                                                         v-model="editingPriceOptionForm.brand"
                                                                                                         type="text"
@@ -3134,7 +3134,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 
                                                                                             <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                                                                                                 <div class="sm:col-span-4">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Harga Pokok (Rp) *</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Harga Pokok (Rp) *</label>
                                                                                                     <input
                                                                                                         v-model="editingPriceOptionForm.cost_price"
                                                                                                         type="number"
@@ -3146,11 +3146,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     />
                                                                                                 </div>
                                                                                                 <div class="sm:col-span-3">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Pajak</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Pajak</label>
                                                                                                     <SelectInput v-model="editingPriceOptionForm.tax_rate_id" :options="taxOptions" placeholder="Tanpa Pajak" class="w-full text-xs" />
                                                                                                 </div>
                                                                                                 <div class="sm:col-span-2">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Diskon (%)</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Diskon (%)</label>
                                                                                                     <input
                                                                                                         v-model.number="editingPriceOptionForm.discount_pct"
                                                                                                         type="number"
@@ -3163,7 +3163,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     />
                                                                                                 </div>
                                                                                                 <div class="sm:col-span-3">
-                                                                                                    <label class="block text-[11px] font-medium text-[#6b6a68] mb-0.5">Ketersediaan</label>
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Ketersediaan</label>
                                                                                                     <div class="flex items-center gap-1.5">
                                                                                                         <SelectInput
                                                                                                             v-model="editingPriceOptionForm.availability"
@@ -3197,7 +3197,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     />
                                                                                                     <span class="text-[#1f1e1d]">Harga sudah termasuk pajak</span>
                                                                                                 </label>
-                                                                                                <div class="text-[11px] text-[#6b6a68] font-mono">
+                                                                                                <div class="text-[11px] text-[#4a4a46] font-mono">
                                                                                                     <template v-if="inlinePriceOptionBreakdown.discount > 0">Diskon -{{ formatCurrency(inlinePriceOptionBreakdown.discount) }} · </template>DPP {{ formatCurrency(inlinePriceOptionBreakdown.dpp) }} · Pajak {{ formatCurrency(inlinePriceOptionBreakdown.tax) }} · <span class="font-semibold text-[#0F5C4D]">Total {{ formatCurrency(inlinePriceOptionBreakdown.total) }}</span>
                                                                                                 </div>
                                                                                             </div>
@@ -3216,7 +3216,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                         type="button"
                                                                                                         :disabled="isPriceBusy(req)"
                                                                                                         @click="cancelInlinePriceOptionEdit"
-                                                                                                        class="px-2.5 py-1 text-xs text-[#6b6a68] hover:text-[#1f1e1d] border border-[#e5e4df] bg-white rounded disabled:opacity-50"
+                                                                                                        class="px-2.5 py-1 text-xs text-[#4a4a46] hover:text-[#1f1e1d] border border-[#e5e4df] bg-white rounded disabled:opacity-50"
                                                                                                     >Batal</button>
                                                                                                     <button
                                                                                                         type="button"
@@ -3240,7 +3240,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                         />
                                                                                         <div class="flex-1 min-w-0 cursor-pointer" @click="req.can?.update && !opt.is_selected && selectPriceOption(req, opt)">
                                                                                             <div class="text-sm font-medium text-[#1f1e1d] break-words">{{ opt.label || (opt.kind === 'vendor' ? 'Vendor' : 'Stok') }}</div>
-                                                                                            <div class="text-xs text-[#6b6a68] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                                                                            <div class="text-xs text-[#4a4a46] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                                                                                 <span>{{ opt.kind === 'vendor' ? 'Vendor' : (opt.kind === 'stock' ? 'Stok Internal' : 'Lainnya') }}</span>
                                                                                                 <span v-if="opt.vendor?.name">· {{ opt.vendor.name }}</span>
                                                                                                 <span v-if="opt.availability" class="inline-flex px-1.5 py-0.5 text-[10px] font-medium rounded" :class="opt.availability === 'indent' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'">
@@ -3248,7 +3248,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                 </span>
                                                                                             </div>
                                                                                             <div v-if="opt.brand" class="mt-1 inline-flex items-center gap-1 rounded bg-[#f0faf6] px-2 py-0.5 text-xs text-[#0F5C4D]"><span class="font-semibold">Merek:</span> {{ opt.brand }}</div>
-                                                                                            <div v-if="opt.note" class="mt-1 text-xs text-[#6b6a68] whitespace-pre-line">{{ opt.note }}</div>
+                                                                                            <div v-if="opt.note" class="mt-1 text-xs text-[#4a4a46] whitespace-pre-line">{{ opt.note }}</div>
                                                                                             <div v-if="(opt.attachments || []).length" class="mt-2 space-y-1">
                                                                                                 <div v-for="att in opt.attachments" :key="att.id" class="flex items-center gap-2 rounded border border-[#e5e4df] bg-white px-2 py-1" @click.stop>
                                                                                                     <a v-if="att.is_image" :href="att.url" target="_blank" rel="noopener" class="shrink-0">
@@ -3257,7 +3257,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     <span v-else class="shrink-0 inline-flex h-10 w-10 items-center justify-center rounded bg-[#f0faf6] text-[10px] font-bold uppercase text-[#0F5C4D]">{{ att.extension }}</span>
                                                                                                     <div class="min-w-0 flex-1">
                                                                                                         <a :href="att.url" target="_blank" rel="noopener" class="block truncate text-xs font-medium text-[#0F5C4D] hover:underline">{{ att.name }}</a>
-                                                                                                        <div class="text-[10px] text-[#6b6a68]">{{ (att.size / 1024 / 1024).toFixed(2) }} MB · {{ att.is_image ? 'Klik untuk lihat' : 'Klik untuk unduh' }}</div>
+                                                                                                        <div class="text-[10px] text-[#4a4a46]">{{ (att.size / 1024 / 1024).toFixed(2) }} MB · {{ att.is_image ? 'Klik untuk lihat' : 'Klik untuk unduh' }}</div>
                                                                                                     </div>
                                                                                                     <button v-if="req.can?.update" type="button" @click.stop.prevent="deletePriceOptionAttachment(req, opt, att)" class="shrink-0 text-xs text-red-500 hover:text-red-700">Hapus</button>
                                                                                                 </div>
@@ -3269,7 +3269,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                         </div>
                                                                                         <div class="text-right">
                                                                                             <div class="text-sm font-mono text-[#0F5C4D]">{{ formatCurrency(markedUpBreakdown(opt, req).total) }}</div>
-                                                                                            <div class="text-[10px] text-[#6b6a68]">
+                                                                                            <div class="text-[10px] text-[#4a4a46]">
                                                                                                 <template v-if="Number(opt.discount_pct) > 0">
                                                                                                     Diskon {{ Number(opt.discount_pct) }}% · 
                                                                                                 </template>
@@ -3285,7 +3285,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                 </div>
                                                                             </div>
 
-                                                                            <p v-else class="px-3 py-2 text-xs text-[#6b6a68]">Belum ada opsi harga untuk item ini.</p>
+                                                                            <p v-else class="px-3 py-2 text-xs text-[#4a4a46]">Belum ada opsi harga untuk item ini.</p>
                                                                             <p v-if="priceErr(req)" class="text-xs text-red-600">{{ priceErr(req) }}</p>
                                                                         </div>
                                                                     </div>
@@ -3316,17 +3316,17 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     </template>
                                                                 </div>
                                                             </td>
-                                                            <td class="px-3 py-2 text-[#6b6a68]">-</td>
+                                                            <td class="px-3 py-2 text-[#4a4a46]">-</td>
                                                             <td class="px-3 py-2">
                                                                 <div class="flex items-center justify-end gap-2">
                                                                     <button @click="saveItem" class="text-xs font-medium text-[#0F5C4D] hover:underline">Simpan</button>
-                                                                    <button @click="editingItem = null" class="text-xs text-[#6b6a68] hover:underline">Batal</button>
+                                                                    <button @click="editingItem = null" class="text-xs text-[#4a4a46] hover:underline">Batal</button>
                                                                 </div>
                                                             </td>
                                                         </tr>
 
                                                         <tr v-if="!detailFor(req).items?.length && !editingItem && !detailLoading(req)" class="bg-[#f0faf6]">
-                                                            <td colspan="9" class="px-3 py-6 text-center text-[#6b6a68]">Belum ada item. Klik "Tambah Item".</td>
+                                                            <td colspan="9" class="px-3 py-6 text-center text-[#4a4a46]">Belum ada item. Klik "Tambah Item".</td>
                                                         </tr>
                                                     </tbody>
                                                 </table>
@@ -3338,7 +3338,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                     <div class="flex items-start justify-between gap-4 mb-3">
                                                                                         <div>
                                                                                             <h4 class="font-semibold text-[#1f1e1d]">Lampiran</h4>
-                                                                                            <p class="text-xs text-[#6b6a68] mt-1">PDF, Excel (.xls/.xlsx), atau gambar JPG/JPEG. Maks. 20 MB per file.</p>
+                                                                                            <p class="text-xs text-[#4a4a46] mt-1">PDF, Excel (.xls/.xlsx), atau gambar JPG/JPEG. Maks. 20 MB per file.</p>
                                                                                         </div>
                                                                                         <div class="flex items-center gap-2" v-if="req.can?.update">
                                                                                             <input :ref="el => { if (el) attachmentInputs[req.id] = el }" type="file" multiple accept=".pdf,.xls,.xlsx,.jpg,.jpeg" class="hidden" @change="uploadRequestAttachments(req, $event)" />
@@ -3363,18 +3363,18 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                 </span>
                                                                                                 <div class="min-w-0">
                                                                                                     <a :href="a.url" class="block text-sm font-medium text-[#0F5C4D] hover:underline truncate" :title="a.name">{{ a.name }}</a>
-                                                                                                    <span class="text-xs text-[#6b6a68]">{{ formatBytes(a.size) }}</span>
+                                                                                                    <span class="text-xs text-[#4a4a46]">{{ formatBytes(a.size) }}</span>
                                                                                                 </div>
                                                                                             </div>
                                                                                             <div class="flex items-center gap-2 shrink-0">
-                                                                                                <a :href="a.url" class="text-xs px-2 py-1 rounded border border-[#e5e4df] text-[#6b6a68] hover:bg-[#faf9f5]">Unduh</a>
+                                                                                                <a :href="a.url" class="text-xs px-2 py-1 rounded border border-[#e5e4df] text-[#4a4a46] hover:bg-[#faf9f5]">Unduh</a>
                                                                                                 <button v-if="req.can?.update" type="button" @click="deleteAttachment(req, a)"
                                                                                                         class="text-xs px-2 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50">
                                                                                                     Hapus
                                                                                                 </button>
                                                                                             </div>
                                                                                         </div>
-                                                                                        <div v-if="!attachmentListFor(req).length" class="px-3 py-6 text-center text-sm text-[#6b6a68]">
+                                                                                        <div v-if="!attachmentListFor(req).length" class="px-3 py-6 text-center text-sm text-[#4a4a46]">
                                                                                             Belum ada lampiran.
                                                                                         </div>
                                                                                     </div>
@@ -3405,7 +3405,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                     Unduh PDF RFQ
                                                 </a>
                                                 <template v-if="hasAnyDelegation(req)">
-                                                    <span class="text-xs text-[#6b6a68] mx-2 self-center">Per PIC:</span>
+                                                    <span class="text-xs text-[#4a4a46] mx-2 self-center">Per PIC:</span>
                                                     <a
                                                         v-for="pic in uniquePicsInRequest(req)"
                                                         :key="pic.id"
@@ -3440,12 +3440,12 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                         class="px-3 py-1.5 text-sm font-medium rounded-lg transition"
                                                         :class="actionVariant(action) === 'primary' ? 'bg-[#0F5C4D] text-white hover:bg-[#0d4d41]'
                                                             : actionVariant(action) === 'danger' ? 'bg-red-600 text-white hover:bg-red-500'
-                                                            : 'bg-white border border-[#e5e4df] text-[#6b6a68] hover:bg-[#faf9f5]'"
+                                                            : 'bg-white border border-[#e5e4df] text-[#4a4a46] hover:bg-[#faf9f5]'"
                                                     >
                                                         {{ actionLabels[action] }}
                                                     </button>
                                                 </template>
-                                                <span class="text-xs text-[#6b6a68] ml-auto">versi {{ req.version }}</span>
+                                                <span class="text-xs text-[#4a4a46] ml-auto">versi {{ req.version }}</span>
                                             </div>
                                             <InputError :message="versionErrors.transition" class="mt-2" />
                                         </section>
@@ -3455,7 +3455,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         </template>
 
                         <tr v-if="!items.data.length">
-                            <td colspan="8" class="px-4 py-10 text-center text-[#6b6a68]">Tidak ada request ditemukan.</td>
+                            <td colspan="8" class="px-4 py-10 text-center text-[#4a4a46]">Tidak ada request ditemukan.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -3470,13 +3470,13 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                     <div class="space-y-2">
                         <button v-for="req in group.requests" :key="req.id" type="button" @click="toggleExpand(req)" class="w-full text-left rounded-lg bg-white border border-[#e5e4df] p-3 hover:border-[#0F5C4D] transition">
                             <div class="font-semibold text-sm text-[#0F5C4D]">{{ req.request_number }}</div>
-                            <div class="text-xs text-[#6b6a68] mt-1">{{ req.customer?.name || '-' }} · {{ req.vessel?.name || req.vessel_name_custom || '-' }}</div>
-                            <div class="flex justify-between text-xs text-[#6b6a68] mt-2"><span>{{ req.pic?.name || 'Tanpa PIC' }}</span><span>{{ req.items_count || 0 }} item</span></div>
+                            <div class="text-xs text-[#4a4a46] mt-1">{{ req.customer?.name || '-' }} · {{ req.vessel?.name || req.vessel_name_custom || '-' }}</div>
+                            <div class="flex justify-between text-xs text-[#4a4a46] mt-2"><span>{{ req.pic?.name || 'Tanpa PIC' }}</span><span>{{ req.items_count || 0 }} item</span></div>
                         </button>
                         <p v-if="!group.requests.length" class="text-xs text-[#9b9994] py-3 text-center">Tidak ada request</p>
                     </div>
                 </section>
-                <p v-if="!statusViewRows.length" class="text-sm text-[#6b6a68] col-span-full py-8 text-center">Tidak ada data pada halaman ini.</p>
+                <p v-if="!statusViewRows.length" class="text-sm text-[#4a4a46] col-span-full py-8 text-center">Tidak ada data pada halaman ini.</p>
             </div>
 
             <div v-else-if="viewMode === 'pivot'" class="overflow-x-auto mt-4">
@@ -3496,12 +3496,12 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </div>
                             </td>
                         </tr>
-                        <tr v-if="!picPivotRows.length"><td colspan="4" class="px-3 py-8 text-center text-[#6b6a68]">Tidak ada data.</td></tr>
+                        <tr v-if="!picPivotRows.length"><td colspan="4" class="px-3 py-8 text-center text-[#4a4a46]">Tidak ada data.</td></tr>
                         <tr v-if="picPivotRows.length && picPivotTotals" class="border-t-2 border-[#1f1e1d] font-semibold bg-[#faf9f5]">
                             <td class="px-3 py-2">Total</td>
                             <td class="px-3 py-2 text-right">{{ picPivotTotals.requests }}</td>
                             <td class="px-3 py-2 text-right">{{ picPivotTotals.items }}</td>
-                            <td class="px-3 py-2 text-[#6b6a68] text-xs">Ringkasan seluruh filter aktif</td>
+                            <td class="px-3 py-2 text-[#4a4a46] text-xs">Ringkasan seluruh filter aktif</td>
                         </tr>
                     </tbody>
                 </table>
@@ -3510,11 +3510,11 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 
             <div v-else-if="viewMode === 'graph'" class="space-y-3 mt-4 max-w-3xl">
                 <div v-for="row in statusViewRows" :key="row.key" class="grid grid-cols-[8rem_1fr_3rem] items-center gap-3 text-sm">
-                    <span class="truncate text-[#6b6a68]">{{ row.label }}</span>
+                    <span class="truncate text-[#4a4a46]">{{ row.label }}</span>
                     <div class="h-3 rounded-full bg-[#f0efea] overflow-hidden"><div class="h-full rounded-full bg-[#0F5C4D] transition-all" :style="{ width: `${(row.count / maxStatusCount) * 100}%` }"></div></div>
                     <span class="text-right font-medium">{{ row.count }}</span>
                 </div>
-                <p v-if="!statusViewRows.length" class="text-sm text-[#6b6a68] py-8 text-center">Tidak ada data pada halaman ini.</p>
+                <p v-if="!statusViewRows.length" class="text-sm text-[#4a4a46] py-8 text-center">Tidak ada data pada halaman ini.</p>
                 <p class="text-xs text-[#9b9994]">Jumlah request per status, dihitung dari data halaman aktif.</p>
             </div>
 
@@ -3524,7 +3524,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showDeleteModal" @close="showDeleteModal = false" maxWidth="sm">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus item ini?</h3>
-                <p class="text-sm text-[#6b6a68] mb-3">Item akan dihapus dari request dan riwayatnya tetap tersimpan.</p>
+                <p class="text-sm text-[#4a4a46] mb-3">Item akan dihapus dari request dan riwayatnya tetap tersimpan.</p>
                 <InputLabel value="Alasan penghapusan" />
                 <TextInput v-model="deleteReason" class="w-full mt-1 mb-2" required />
                 <InputError :message="versionErrors.item" />
@@ -3538,7 +3538,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showStatusModal" @close="showStatusModal = false" maxWidth="md">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">{{ actionLabels[pendingTransition?.action] }} — {{ pendingTransition?.request?.request_number }}</h3>
-                <p class="text-sm text-[#6b6a68] mb-4">Status saat ini: {{ statusLabel(pendingTransition?.request?.extraction_status) }}</p>
+                <p class="text-sm text-[#4a4a46] mb-4">Status saat ini: {{ statusLabel(pendingTransition?.request?.extraction_status) }}</p>
 
                 <div v-if="needsReason(pendingTransition?.action)" class="mb-4">
                     <InputLabel :value="pendingTransition?.action === 'cancel' ? 'Alasan pembatalan (wajib)' : 'Alasan penolakan harga (wajib)'" />
@@ -3548,7 +3548,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         :placeholder="pendingTransition?.action === 'cancel' ? 'Contoh: PO dibatalkan oleh vendor / duplikat PR' : 'Contoh: harga di atas HPS'"
                         class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent"
                     />
-                    <p class="mt-1 text-xs text-[#6b6a68]">Alasan disimpan pada audit log dan ditampilkan pada riwayat status.</p>
+                    <p class="mt-1 text-xs text-[#4a4a46]">Alasan disimpan pada audit log dan ditampilkan pada riwayat status.</p>
                 </div>
 
                 <InputError :message="versionErrors.transition" class="mb-4" />
@@ -3571,7 +3571,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showRemarkColumnModal" @close="showRemarkColumnModal = false" maxWidth="md">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">Tambah Kolom Keterangan Dinamis</h3>
-                <p class="text-xs text-[#6b6a68] mb-4">Kolom kustom untuk mencatat spesifikasi, nomor referensi, atau detail tambahan per item.</p>
+                <p class="text-xs text-[#4a4a46] mb-4">Kolom kustom untuk mencatat spesifikasi, nomor referensi, atau detail tambahan per item.</p>
 
                 <div class="space-y-4">
                     <div>
@@ -3607,7 +3607,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showDeleteColumnModal" @close="showDeleteColumnModal = false" maxWidth="sm">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus Kolom Keterangan</h3>
-                <p class="text-sm text-[#6b6a68] mb-4">
+                <p class="text-sm text-[#4a4a46] mb-4">
                     Kolom <span class="font-semibold text-[#1f1e1d]">"{{ deletingColumn?.column?.label }}"</span> beserta seluruh isian pada item di request ini akan dihapus.
                 </p>
                 <div class="flex justify-end gap-2">
@@ -3621,14 +3621,14 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showPriceOptionModal" @close="showPriceOptionModal = false" maxWidth="lg">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-1">Tambah Opsi Harga</h3>
-                <p class="text-sm text-[#6b6a68] mb-4">
+                <p class="text-sm text-[#4a4a46] mb-4">
                     Item: <span class="font-medium text-[#1f1e1d]">{{ pendingPriceOptionItem?.item?.item?.name ?? pendingPriceOptionItem?.item?.name_raw ?? 'Item' }}</span>
                 </p>
 
                 <div class="mb-4 rounded-lg border border-[#d6e7e1] bg-[#f4faf8] p-3">
                     <div class="flex items-center justify-between gap-2 mb-2">
                         <span class="text-xs font-semibold text-[#0F5C4D]">Referensi Harga — semua barang (urut kemiripan nama)</span>
-                        <span class="text-[11px] text-[#6b6a68] shrink-0">
+                        <span class="text-[11px] text-[#4a4a46] shrink-0">
                             <template v-if="priceSuggestionsLoading">Memuat...</template>
                             <template v-else>{{ priceSuggestions.length }} data</template>
                         </span>
@@ -3651,7 +3651,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             <div class="min-w-0">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="font-medium text-[#1f1e1d] truncate">{{ s.vendor_name || '-' }}</span>
-                                    <span v-if="s.brand" class="text-[11px] text-[#6b6a68]">({{ s.brand }})</span>
+                                    <span v-if="s.brand" class="text-[11px] text-[#4a4a46]">({{ s.brand }})</span>
                                     <span
                                         v-if="s.similarity >= 90"
                                         class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold"
@@ -3662,7 +3662,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                     <span v-if="s.is_approved" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">Approved</span>
                                     <span v-else-if="s.is_other_pic" class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-medium">PIC: {{ s.pic_name || 'Lain' }}</span>
                                 </div>
-                                <div class="text-[11px] text-[#6b6a68] mt-0.5">
+                                <div class="text-[11px] text-[#4a4a46] mt-0.5">
                                     <span class="font-mono font-semibold text-[#0F5C4D]">{{ formatCurrency(s.cost_price) }}</span>
                                     · {{ s.tax_rate_name || 'Tanpa pajak' }}
                                     · {{ s.availability === 'indent' ? `Indent ${s.lead_time_days ? leadTimeLabel(s.lead_time_days, s.lead_time_unit) : '?'}` : 'Ready' }}
@@ -3671,7 +3671,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                 </div>
                                 <div v-if="s.item_name || s.printed_remark" class="text-[11px] text-[#4b4a48] mt-0.5 truncate">
                                     <span class="font-medium">{{ s.item_name }}</span>
-                                    <span v-if="s.printed_remark" class="text-[#6b6a68]"> · Remark cetak: {{ s.printed_remark }}</span>
+                                    <span v-if="s.printed_remark" class="text-[#4a4a46]"> · Remark cetak: {{ s.printed_remark }}</span>
                                 </div>
                             </div>
                             <button
@@ -3683,7 +3683,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             </button>
                         </div>
                     </div>
-                    <p v-else-if="!priceSuggestionsLoading" class="text-[11px] text-[#6b6a68] px-1 py-2">
+                    <p v-else-if="!priceSuggestionsLoading" class="text-[11px] text-[#4a4a46] px-1 py-2">
                         {{ priceSuggestionsSearchQuery ? 'Tidak ada harga yang cocok dengan pencarian.' : 'Belum ada riwayat harga untuk ditampilkan.' }}
                     </p>
                 </div>
@@ -3774,15 +3774,15 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         />
                     </div>
                     <div class="sm:col-span-2 rounded-lg border border-[#e5e4df] bg-[#faf9f5] px-3 py-2 space-y-1 text-sm">
-                        <div v-if="formBreakdown.discount > 0" class="flex justify-between text-[#6b6a68]">
+                        <div v-if="formBreakdown.discount > 0" class="flex justify-between text-[#4a4a46]">
                             <span>Diskon ({{ Number(formBreakdown.discount_pct).toFixed(formBreakdown.discount_pct % 1 === 0 ? 0 : 2) }}%)</span>
                             <span class="font-mono text-red-600">-{{ formatCurrency(formBreakdown.discount) }}</span>
                         </div>
-                        <div class="flex justify-between text-[#6b6a68]">
+                        <div class="flex justify-between text-[#4a4a46]">
                             <span>DPP</span>
                             <span class="font-mono">{{ formatCurrency(formBreakdown.dpp) }}</span>
                         </div>
-                        <div class="flex justify-between text-[#6b6a68]">
+                        <div class="flex justify-between text-[#4a4a46]">
                             <span>Pajak ({{ (formBreakdown.rate * 100).toFixed(formBreakdown.rate * 100 % 1 === 0 ? 0 : 1) }}%)</span>
                             <span class="font-mono">{{ formatCurrency(formBreakdown.tax) }}</span>
                         </div>
@@ -3790,7 +3790,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                             <span>Total</span>
                             <span class="font-mono">{{ formatCurrency(formBreakdown.total) }}</span>
                         </div>
-                        <p v-if="priceOptionForm.price_includes_tax" class="text-[11px] text-[#6b6a68]">
+                        <p v-if="priceOptionForm.price_includes_tax" class="text-[11px] text-[#4a4a46]">
                             Harga pokok dianggap sudah termasuk pajak; DPP dihitung mundur.
                         </p>
                     </div>
@@ -3814,7 +3814,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                     </div>
                     <div class="sm:col-span-2 rounded-lg border border-dashed border-[#c8d8d2] bg-[#f7fbf9] p-3">
                         <InputLabel value="Lampiran Opsi Harga (Opsional)" />
-                        <p class="mt-1 text-xs text-[#6b6a68]">Pilih satu file PDF, Excel (.xls/.xlsx), atau foto JPG/JPEG. Maksimal 20 MB. File akan ditampilkan pada preview dan cetak RFQ.</p>
+                        <p class="mt-1 text-xs text-[#4a4a46]">Pilih satu file PDF, Excel (.xls/.xlsx), atau foto JPG/JPEG. Maksimal 20 MB. File akan ditampilkan pada preview dan cetak RFQ.</p>
                         <input type="file" accept=".pdf,.xls,.xlsx,.jpg,.jpeg" @change="onPriceOptionModalFileChange" class="mt-2 block w-full text-sm text-[#1f1e1d] file:mr-3 file:rounded-md file:border-0 file:bg-[#0F5C4D] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-[#0B4A3D]" />
                         <p v-if="priceOptionForm.attachment" class="mt-2 text-xs text-[#0F5C4D]">Terpilih: {{ priceOptionForm.attachment.name }} ({{ (priceOptionForm.attachment.size / 1024 / 1024).toFixed(2) }} MB)</p>
                     </div>
@@ -3841,7 +3841,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showDeletePriceOptionModal" @close="showDeletePriceOptionModal = false" maxWidth="sm">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus Opsi Harga</h3>
-                <p class="text-sm text-[#6b6a68] mb-4">
+                <p class="text-sm text-[#4a4a46] mb-4">
                     Hapus opsi harga <span class="font-semibold text-[#1f1e1d]">"{{ deletingPriceOptionData?.option?.label }}"</span>?
                 </p>
                 <div class="flex justify-end gap-2">
@@ -3855,7 +3855,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showDeleteRequestModal" @close="showDeleteRequestModal = false" maxWidth="md">
             <div class="p-6">
                 <h3 class="text-base font-semibold text-[#1f1e1d] mb-2">Hapus Request</h3>
-                <p class="text-sm text-[#6b6a68] mb-4">
+                <p class="text-sm text-[#4a4a46] mb-4">
                     Hapus request <span class="font-semibold text-[#1f1e1d]">{{ deletingRequest?.request_number }}</span>?
                     Request akan dibatalkan dan dihapus (soft delete), riwayat tetap tercatat di audit.
                 </p>
@@ -3878,7 +3878,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
         <Modal :show="showUploadPdfModal" @close="showUploadPdfModal = false" maxWidth="md">
             <div class="p-6 space-y-4">
                 <h3 class="text-base font-semibold text-[#1f1e1d]">Upload Dokumen Purchase Request</h3>
-                <p class="text-sm text-[#6b6a68]">Pilih file PDF atau Excel (XLSX/XLS) PR dari customer. Sistem akan mengekstrak header dan item secara otomatis.</p>
+                <p class="text-sm text-[#4a4a46]">Pilih file PDF atau Excel (XLSX/XLS) PR dari customer. Sistem akan mengekstrak header dan item secara otomatis.</p>
 
                 <div v-if="uploadPdfForm.errors.file" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                     {{ uploadPdfForm.errors.file }}
@@ -3892,7 +3892,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         @change="onPdfFileSelected"
                         class="mt-1 w-full px-3 py-2 border border-[#e5e4df] rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D] focus:border-transparent"
                     />
-                    <p class="text-xs text-[#6b6a68] mt-1">Max 10MB. Format PDF, XLSX, atau XLS.</p>
+                    <p class="text-xs text-[#4a4a46] mt-1">Max 10MB. Format PDF, XLSX, atau XLS.</p>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
