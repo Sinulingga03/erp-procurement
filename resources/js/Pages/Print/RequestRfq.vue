@@ -443,7 +443,27 @@ import { ref } from 'vue'
                         </tr>
                     </tbody>
                 </table>
-                
+                <div v-if="item.options && item.options.length" class="option-details">
+                    <div v-for="(opt, optIdx) in item.options" :key="`detail-${optIdx}`" class="option-detail">
+                        <div v-if="opt.note && opt.note !== '-'" class="option-note">
+                            <strong>Catatan {{ opt.vendor !== '-' ? opt.vendor : (opt.label || 'Vendor') }}:</strong> {{ opt.note }}
+                        </div>
+                        <div v-if="opt.attachment" class="option-attachment">
+                            <template v-if="opt.attachment.is_image && opt.attachment.url">
+                                <a :href="opt.attachment.url" target="_blank" rel="noopener noreferrer" class="attachment-link">
+                                    <img :src="opt.attachment.url" :alt="opt.attachment.name" class="attachment-thumb" loading="lazy">
+                                    <span>{{ opt.attachment.name }}</span>
+                                </a>
+                            </template>
+                            <a v-else-if="opt.attachment.url" :href="opt.attachment.url" target="_blank" rel="noopener noreferrer" class="attachment-link">
+                                <span class="attachment-icon" aria-hidden="true">📎</span>
+                                <span>{{ opt.attachment.name }}</span>
+                                <span v-if="opt.attachment.size" class="attachment-size">({{ Math.max(1, Math.round(opt.attachment.size / 1024)) }} KB)</span>
+                            </a>
+                            <span v-else class="attachment-link"><span class="attachment-icon" aria-hidden="true">📎</span>{{ opt.attachment.name }}</span>
+                        </div>
+                    </div>
+                </div>
                 <div v-else class="empty-opt" style="margin-left:16px;">Belum ada opsi harga vendor untuk item ini.</div>
             </div>
 
@@ -715,6 +735,14 @@ import { ref } from 'vue'
     display: inline-block;
 }
 .btn-mini:hover { background: #EAF5F0; }
+.option-details { margin: 2px 0 5px 16px; font-size: 7.5px; }
+.option-detail { border: 1px solid #DDE4DF; border-top: 0; padding: 2px 4px; break-inside: avoid; }
+.option-note { color: #34423B; white-space: pre-wrap; overflow-wrap: anywhere; }
+.option-attachment { margin-top: 2px; }
+.attachment-link { display: inline-flex; align-items: center; gap: 4px; color: #0F5C4D; text-decoration: underline; overflow-wrap: anywhere; }
+.attachment-icon { font-size: 9px; text-decoration: none; }
+.attachment-size { color: #66736D; text-decoration: none; }
+.attachment-thumb { width: 44px; height: 32px; object-fit: cover; border: 1px solid #CFD8D5; border-radius: 2px; }
 .empty-opt { font-size: 7.5px; color: #888; font-style: italic; padding: 3px 4px; }
 
 /* Request Notes */
