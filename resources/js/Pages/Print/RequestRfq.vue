@@ -509,7 +509,7 @@ import { ref } from 'vue'
         <button @click="copyRfqText" class="copy-btn">Salin semua teks</button>
         <button @click="copyRfqTable" class="copy-btn">Salin tabel item</button>
         <button @click="printPage" class="print-btn">Cetak / Simpan PDF</button>
-        <a :href="`/print/request-rfq/${request.id}?format=pdf`" target="_blank" class="pdf-btn">Download PDF</a>
+        <a :href="`${route('print.request-rfq', request.id)}?format=pdf`" target="_blank" class="pdf-btn">Download PDF</a>
         <span v-if="copyStatus" class="copy-status" aria-live="polite">{{ copyStatus }}</span>
     </div>
 </template>
