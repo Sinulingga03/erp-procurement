@@ -104,6 +104,7 @@ Route::middleware('auth')->group(function () {
     Route::get('requests/search-vendors', [RequestController::class, 'searchVendors'])->name('requests.search-vendors')->middleware($staff);
     Route::get('requests/price-suggestions', [RequestController::class, 'priceSuggestions'])->name('requests.price-suggestions')->middleware($staff);
     Route::get('item-prices', [ItemPriceController::class, 'index'])->name('item-prices.index')->middleware($staff);
+    Route::get('item-prices/export', [ItemPriceController::class, 'export'])->name('item-prices.export')->middleware($staff);
     Route::get('item-prices/options', [ItemPriceController::class, 'options'])->name('item-prices.options')->middleware($staff);
     Route::resource('requests', RequestController::class);
     Route::get('requests/{request}/detail', [RequestController::class, 'detail'])->name('requests.detail');
