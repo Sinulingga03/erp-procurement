@@ -2905,9 +2905,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 :class="[expandedItemId === it.id ? 'bg-[#f0faf6]' : '', selectedPrice(it) ? 'transition-colors duration-300' : '']"
                                                                 @click="toggleItemExpand(it)"
                                                             >
-                                                                <td class="px-3 py-2 text-[#4a4a46]" @click.stop>
+                                                                <td class="px-3 py-2 text-[#4a4a46]">
                                                                     <div class="flex items-center gap-1.5">
-                                                                        <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'line_no'" v-model="inlineItemDraft" type="number" min="1" step="1" class="inline-item-editor w-16 px-2 py-1 border border-[#0F5C4D] rounded text-sm" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
+                                                                        <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'line_no'" v-model="inlineItemDraft" type="number" min="1" step="1" class="inline-item-editor w-16 px-2 py-1 border border-[#0F5C4D] rounded text-sm" @click.stop @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
                                                                         <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit nomor item" @click.stop="startInlineItemEdit(req, it, 'line_no')">{{ itemNo(it, idx) }}</button>
                                                                         <svg v-if="inlineItemEdit?.itemId !== it.id || inlineItemEdit.field !== 'line_no'"
                                                                             class="w-3.5 h-3.5 text-[#4a4a46] transition-transform shrink-0"
