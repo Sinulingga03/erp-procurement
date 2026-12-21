@@ -43,6 +43,9 @@ class PriceOptionController extends Controller
             'lead_time_days' => 'nullable|integer|min:0|max:3650',
             'lead_time_unit' => 'nullable|string|in:hari,minggu,bulan',
             'cost_price' => 'required|numeric|min:0',
+            'currency_code' => 'nullable|string|exists:currencies,code',
+            'exchange_rate' => 'nullable|numeric|gt:0',
+            'foreign_price' => 'nullable|numeric|min:0',
             'price_includes_tax' => 'boolean',
             'tax_rate_id' => 'nullable|exists:tax_rates,id',
             'discount_pct' => 'nullable|numeric|min:0|max:100',
@@ -84,6 +87,18 @@ class PriceOptionController extends Controller
                 }
             }
 
+            $currencyCode = strtoupper((string) ($v['currency_code'] ?? 'IDR'));
+            $exchangeRate = $currencyCode === 'IDR' ? 1.0 : (float) ($v['exchange_rate'] ?? 0);
+            if ($currencyCode !== 'IDR' && $exchangeRate <= 0) {
+                throw ValidationException::withMessages(['exchange_rate' => 'Kurs wajib lebih besar dari 0 untuk mata uang asing.']);
+            }
+            $foreignPrice = $currencyCode === 'IDR'
+                ? null
+                : (float) ($v['foreign_price'] ?? $v['cost_price']);
+            $idrCostPrice = $currencyCode === 'IDR'
+                ? (float) $v['cost_price']
+                : round($foreignPrice * $exchangeRate, 2);
+
             $createdOption = $item->priceOptions()->create([
                 'kind' => $kind,
                 'label' => $label !== '' ? $label : 'Harga manual',
@@ -92,7 +107,10 @@ class PriceOptionController extends Controller
                 'availability' => $v['availability'] ?? null,
                 'lead_time_days' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_days'] ?? null) : null,
                 'lead_time_unit' => ($v['availability'] ?? null) === 'indent' ? ($v['lead_time_unit'] ?? 'hari') : 'hari',
-                'cost_price' => $v['cost_price'],
+                'cost_price' => $idrCostPrice,
+                'currency_code' => $currencyCode,
+                'exchange_rate' => $exchangeRate,
+                'foreign_price' => $foreignPrice,
                 'price_includes_tax' => (bool) ($v['price_includes_tax'] ?? false),
                 'tax_rate_id' => $v['tax_rate_id'] ?? null,
                 'discount_pct' => $v['discount_pct'] ?? 0,
@@ -178,6 +196,9 @@ class PriceOptionController extends Controller
             'lead_time_days' => 'sometimes|nullable|integer|min:0|max:3650',
             'lead_time_unit' => 'sometimes|nullable|string|in:hari,minggu,bulan',
             'cost_price' => 'sometimes|required|numeric|min:0',
+            'currency_code' => 'sometimes|nullable|string|exists:currencies,code',
+            'exchange_rate' => 'sometimes|nullable|numeric|gt:0',
+            'foreign_price' => 'sometimes|nullable|numeric|min:0',
             'price_includes_tax' => 'sometimes|boolean',
             'tax_rate_id' => 'sometimes|nullable|exists:tax_rates,id',
             'discount_pct' => 'sometimes|nullable|numeric|min:0|max:100',
@@ -187,7 +208,7 @@ class PriceOptionController extends Controller
 
         $version = (int) $v['version'];
         unset($v['version']);
-        $old = $option->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'note']);
+        $old = $option->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'currency_code', 'exchange_rate', 'foreign_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'note']);
 
         DB::transaction(function () use ($procurementRequest, $option, &$v, $version) {
             $locked = RequestModel::whereKey($procurementRequest->id)->lockForUpdate()->firstOrFail();
@@ -222,6 +243,29 @@ class PriceOptionController extends Controller
                 $v['discount_pct'] = 0;
             }
 
+            $hasCurrencyInput = array_key_exists('currency_code', $v)
+                || array_key_exists('exchange_rate', $v)
+                || array_key_exists('foreign_price', $v)
+                || array_key_exists('cost_price', $v);
+
+            if ($hasCurrencyInput) {
+                $currencyCode = strtoupper((string) ($v['currency_code'] ?? $option->currency_code ?? 'IDR'));
+                $v['currency_code'] = $currencyCode;
+                if ($currencyCode === 'IDR') {
+                    $v['exchange_rate'] = 1.0;
+                    $v['foreign_price'] = null;
+                } else {
+                    $rate = (float) ($v['exchange_rate'] ?? $option->exchange_rate ?? 0);
+                    if ($rate <= 0) {
+                        throw ValidationException::withMessages(['exchange_rate' => 'Kurs wajib lebih besar dari 0 untuk mata uang asing.']);
+                    }
+                    $foreignPrice = (float) ($v['foreign_price'] ?? $v['cost_price'] ?? $option->foreign_price ?? 0);
+                    $v['exchange_rate'] = $rate;
+                    $v['foreign_price'] = $foreignPrice;
+                    $v['cost_price'] = round($foreignPrice * $rate, 2);
+                }
+            }
+
             $option->update($v);
 
             $locked->version = $locked->version + 1;
@@ -232,7 +276,7 @@ class PriceOptionController extends Controller
         $this->auditLogger->record(
             'price_option.updated', $procurementRequest, $option,
             $old,
-            $option->fresh()->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'note']),
+            $option->fresh()->only(['kind', 'label', 'vendor_id', 'brand', 'availability', 'lead_time_days', 'lead_time_unit', 'cost_price', 'currency_code', 'exchange_rate', 'foreign_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'note']),
             null
         );
 

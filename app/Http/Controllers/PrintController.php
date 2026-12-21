@@ -437,7 +437,7 @@ class PrintController extends Controller
                         'label' => $opt->label ?? '',
                         'brand' => $opt->brand ?? '-',
                         'availability' => $opt->availability ?? '-',
-                        'base_cost' => round($baseCost * $qty, 2),
+                        'base_cost' => round($baseCost, 2),
                         'cost_price' => round($gross, 2),
                         'discount_pct' => $discountPct,
                         'discount' => round($discountAmount, 2),

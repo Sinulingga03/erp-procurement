@@ -437,6 +437,8 @@ SQL;
             'picPivotTotals' => $picPivotTotals,
             'taxRates' => TaxRate::where('active', true)
                 ->orderBy('rate')->get(['id', 'name', 'rate']),
+            'currencies' => \App\Models\Currency::where('is_active', true)
+                ->orderBy('sort_order')->orderBy('code')->get(['id', 'code', 'name', 'symbol']),
             'filters' => [
                 'search' => $request->query('search', ''),
                 'status' => $request->query('status', ''),
@@ -542,6 +544,9 @@ SQL;
                                 'brand' => $opt->brand,
                                 'availability' => $opt->availability,
                                 'cost_price' => $opt->cost_price,
+                                'currency_code' => $opt->currency_code,
+                                'exchange_rate' => $opt->exchange_rate,
+                                'foreign_price' => $opt->foreign_price,
                                 'price_includes_tax' => $opt->price_includes_tax,
                                 'tax_rate_id' => $opt->tax_rate_id,
                                 'discount_pct' => (float) ($opt->discount_pct ?? 0),
@@ -999,7 +1004,7 @@ SQL;
                     'item.unit:id,name,code',
                     'unit:id,name,code',
                     'pic:id,name',
-                    'priceOptions' => fn ($p) => $p->select('id', 'request_item_id', 'kind', 'label', 'vendor_id', 'brand', 'availability', 'cost_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'lead_time_days', 'lead_time_unit', 'valid_until', 'note', 'is_selected')->with('taxRate:id,name,rate'),
+                    'priceOptions' => fn ($p) => $p->select('id', 'request_item_id', 'kind', 'label', 'vendor_id', 'brand', 'availability', 'cost_price', 'currency_code', 'exchange_rate', 'foreign_price', 'price_includes_tax', 'tax_rate_id', 'discount_pct', 'lead_time_days', 'lead_time_unit', 'valid_until', 'note', 'is_selected')->with('taxRate:id,name,rate'),
                     'remarks',
                 ]),
             'quotations' => fn ($q) => $q->select('id', 'request_id', 'quotation_number', 'status', 'current_revision')

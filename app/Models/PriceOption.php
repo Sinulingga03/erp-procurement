@@ -16,6 +16,9 @@ class PriceOption extends Model
         'brand',
         'availability',
         'cost_price',
+        'currency_code',
+        'exchange_rate',
+        'foreign_price',
         'price_includes_tax',
         'tax_rate_id',
         'discount_pct',
@@ -30,6 +33,8 @@ class PriceOption extends Model
 
     protected $casts = [
         'cost_price' => 'decimal:2',
+        'exchange_rate' => 'decimal:4',
+        'foreign_price' => 'decimal:2',
         'discount_pct' => 'decimal:2',
         'price_includes_tax' => 'boolean',
         'lead_time_days' => 'integer',
@@ -51,6 +56,31 @@ class PriceOption extends Model
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(Vendor::class);
+    }
+
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class, 'currency_code', 'code');
+    }
+
+    public function effectiveIdrCost(): float
+    {
+        return (float) $this->cost_price;
+    }
+
+    public function originalPrice(): float
+    {
+        $code = strtoupper((string) ($this->currency_code ?: 'IDR'));
+
+        if ($code === 'IDR') {
+            return (float) $this->cost_price;
+        }
+
+        if ($this->foreign_price !== null) {
+            return (float) $this->foreign_price;
+        }
+
+        return $this->effectiveIdrCost() / max(0.0001, (float) ($this->exchange_rate ?: 1));
     }
 
     public function createdBy(): BelongsTo

@@ -53,6 +53,10 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    currencies: {
+        type: Array,
+        default: () => [],
+    },
     units: {
         type: Array,
         default: () => [],
@@ -75,13 +79,21 @@ const myStatusSummary = computed(() => (props.statuses || []).map((status) => ({
 })));
 
 // Cache master-data lokal: Inertia mengosongkan props lazy pada navigasi status/filter.
-const masterData = ref({ customers: [], companies: [], vessels: [], masterItems: [], units: [], vendors: [], pics: [] });
-watch(() => [props.customers, props.companies, props.vessels, props.masterItems, props.units, props.vendors, props.pics], ([customers, companies, vessels, masterItems, units, vendors, pics]) => {
-    for (const [key, value] of Object.entries({ customers, companies, vessels, masterItems, units, vendors, pics })) {
+const masterData = ref({ customers: [], companies: [], vessels: [], masterItems: [], units: [], vendors: [], pics: [], currencies: [] });
+watch(() => [props.customers, props.companies, props.vessels, props.masterItems, props.units, props.vendors, props.pics, props.currencies], ([customers, companies, vessels, masterItems, units, vendors, pics, currencies]) => {
+    for (const [key, value] of Object.entries({ customers, companies, vessels, masterItems, units, vendors, pics, currencies })) {
         if (Array.isArray(value) && value.length) masterData.value[key] = value;
     }
 }, { immediate: true });
 const customers = computed(() => masterData.value.customers);
+const currencies = computed(() => masterData.value.currencies.length ? masterData.value.currencies : [{ code: 'IDR', name: 'Rupiah Indonesia', symbol: 'Rp' }]);
+const currencyOptions = computed(() => currencies.value.map(c => ({ value: c.code, label: `${c.code} - ${c.name}` })));
+const toIdrAmount = (amount, code, rate) => {
+    const value = Number(amount) || 0;
+    if (String(code || 'IDR').toUpperCase() === 'IDR') return value;
+    return value * (Number(rate) || 0);
+};
+const isForeignCurrency = (code) => String(code || 'IDR').toUpperCase() !== 'IDR';
 const companies = computed(() => masterData.value.companies);
 const vessels = computed(() => masterData.value.vessels);
 const masterItems = computed(() => masterData.value.masterItems);
@@ -423,6 +435,8 @@ const priceOptionForm = ref({
     lead_time_days: null,
     lead_time_unit: 'hari',
     cost_price: '',
+    currency_code: 'IDR',
+    exchange_rate: 1,
     price_includes_tax: false,
     tax_rate_id: null,
     discount_pct: 0,
@@ -443,6 +457,8 @@ const editingPriceOptionForm = ref({
     lead_time_days: null,
     lead_time_unit: 'hari',
     cost_price: '',
+    currency_code: 'IDR',
+    exchange_rate: 1,
     price_includes_tax: false,
     tax_rate_id: null,
     discount_pct: 0,
@@ -1782,7 +1798,11 @@ const applyPriceSuggestion = (s) => {
     priceOptionForm.value.vendor_id = s.vendor_id || null;
     priceOptionForm.value.label = s.vendor_name || s.label || '';
     priceOptionForm.value.brand = s.brand || '';
-    priceOptionForm.value.cost_price = s.cost_price ?? '';
+    priceOptionForm.value.cost_price = s.currency_code && s.currency_code !== 'IDR'
+        ? (s.foreign_price ?? s.cost_price ?? '')
+        : (s.cost_price ?? '');
+    priceOptionForm.value.currency_code = s.currency_code || 'IDR';
+    priceOptionForm.value.exchange_rate = s.exchange_rate ?? 1;
     priceOptionForm.value.price_includes_tax = Boolean(s.price_includes_tax);
     priceOptionForm.value.tax_rate_id = s.tax_rate_id || defaultTaxId();
     priceOptionForm.value.discount_pct = s.discount_pct ?? 0;
@@ -1804,6 +1824,8 @@ const openAddPriceOption = (request, item) => {
         lead_time_days: null,
         lead_time_unit: 'hari',
         cost_price: '',
+        currency_code: 'IDR',
+        exchange_rate: 1,
         price_includes_tax: false,
         tax_rate_id: defaultTaxId(),
         discount_pct: 0,
@@ -1930,6 +1952,7 @@ const submitPriceOption = async () => {
     versionErrors.value.priceOption = '';
     setPriceErr(target, '');
     try {
+        const idrPrice = toIdrAmount(form.cost_price, form.currency_code, form.exchange_rate);
         const data = await jsonRequest('POST', route('requests.items.price-options.store', [requestId, item.id]), {
             kind: form.kind,
             label: form.label.trim(),
@@ -1940,7 +1963,10 @@ const submitPriceOption = async () => {
                 ? leadTimeToDays(form.lead_time_days, form.lead_time_unit)
                 : null,
             lead_time_unit: form.availability === 'indent' ? (form.lead_time_unit || 'hari') : 'hari',
-            cost_price: parseFloat(form.cost_price),
+            cost_price: idrPrice,
+            currency_code: form.currency_code || 'IDR',
+            exchange_rate: form.exchange_rate || 1,
+            foreign_price: isForeignCurrency(form.currency_code) ? parseFloat(form.cost_price) : null,
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
             discount_pct: form.discount_pct !== '' && form.discount_pct !== null && form.discount_pct !== undefined ? Math.min(100, Math.max(0, parseFloat(form.discount_pct) || 0)) : 0,
@@ -2008,9 +2034,10 @@ const selectPriceOption = async (request, option) => {
     }
 };
 
-const inlinePriceOptionBreakdown = computed(() => {
+const editingBreakdown = computed(() => {
     const tax = (props.taxRates || []).find(t => String(t.id) === String(editingPriceOptionForm.value.tax_rate_id)) || null;
-    return priceBreakdown(editingPriceOptionForm.value.cost_price, tax, !!editingPriceOptionForm.value.price_includes_tax, editingPriceOptionForm.value.discount_pct);
+    const idrPrice = toIdrAmount(editingPriceOptionForm.value.cost_price, editingPriceOptionForm.value.currency_code, editingPriceOptionForm.value.exchange_rate);
+    return priceBreakdown(idrPrice, tax, !!editingPriceOptionForm.value.price_includes_tax, editingPriceOptionForm.value.discount_pct);
 });
 
 const startInlinePriceOptionEdit = (request, opt) => {
@@ -2025,7 +2052,11 @@ const startInlinePriceOptionEdit = (request, opt) => {
         availability: opt.availability || 'ready',
         lead_time_days: opt.availability === 'indent' ? leadTimeAmount(opt.lead_time_days ?? null, opt.lead_time_unit || 'hari') : null,
         lead_time_unit: ['hari', 'minggu', 'bulan'].includes(opt.lead_time_unit) ? opt.lead_time_unit : 'hari',
-        cost_price: opt.cost_price ?? '',
+        cost_price: opt.currency_code && opt.currency_code !== 'IDR'
+            ? (opt.foreign_price ?? opt.cost_price ?? '')
+            : (opt.cost_price ?? ''),
+        currency_code: opt.currency_code || 'IDR',
+        exchange_rate: opt.exchange_rate ?? 1,
         price_includes_tax: Boolean(opt.price_includes_tax),
         tax_rate_id: opt.tax_rate_id || null,
         discount_pct: opt.discount_pct ?? 0,
@@ -2050,6 +2081,7 @@ const saveInlinePriceOptionEdit = async (request, opt) => {
     setPriceBusy(request, true);
     setPriceErr(request, '');
     try {
+        const idrPrice = toIdrAmount(form.cost_price, form.currency_code, form.exchange_rate);
         const data = await jsonRequest('PATCH', route('requests.price-options.update', [request.id, opt.id]), {
             kind: form.kind || 'vendor',
             label,
@@ -2060,7 +2092,10 @@ const saveInlinePriceOptionEdit = async (request, opt) => {
                 ? leadTimeToDays(form.lead_time_days, form.lead_time_unit)
                 : null,
             lead_time_unit: form.availability === 'indent' ? (form.lead_time_unit || 'hari') : 'hari',
-            cost_price: parseFloat(cost),
+            cost_price: idrPrice,
+            currency_code: form.currency_code || 'IDR',
+            exchange_rate: form.exchange_rate || 1,
+            foreign_price: isForeignCurrency(form.currency_code) ? parseFloat(form.cost_price) : null,
             price_includes_tax: Boolean(form.price_includes_tax),
             tax_rate_id: form.tax_rate_id ? Number(form.tax_rate_id) : null,
             discount_pct: form.discount_pct !== '' && form.discount_pct !== null && form.discount_pct !== undefined ? Math.min(100, Math.max(0, parseFloat(form.discount_pct) || 0)) : 0,
@@ -2197,7 +2232,8 @@ const markedUpBreakdown = (option, request) => {
 };
 const formBreakdown = computed(() => {
     const tax = (props.taxRates || []).find(t => String(t.id) === String(priceOptionForm.value.tax_rate_id)) || null;
-    return priceBreakdown(priceOptionForm.value.cost_price, tax, !!priceOptionForm.value.price_includes_tax, priceOptionForm.value.discount_pct);
+    const idrPrice = toIdrAmount(priceOptionForm.value.cost_price, priceOptionForm.value.currency_code, priceOptionForm.value.exchange_rate);
+    return priceBreakdown(idrPrice, tax, !!priceOptionForm.value.price_includes_tax, priceOptionForm.value.discount_pct);
 });
 const remarkColumnsOf = (request) => {
     const detail = requestDetails.value[request.id];
@@ -3133,8 +3169,12 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                             </div>
 
                                                                                             <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                                                                                <div class="sm:col-span-4">
-                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Harga Pokok (Rp) *</label>
+                                                                                                <div class="sm:col-span-3">
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Mata Uang</label>
+                                                                                                    <SelectInput v-model="editingPriceOptionForm.currency_code" :options="currencyOptions" class="w-full text-xs" />
+                                                                                                </div>
+                                                                                                <div class="sm:col-span-3">
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Harga Pokok ({{ editingPriceOptionForm.currency_code }}) *</label>
                                                                                                     <input
                                                                                                         v-model="editingPriceOptionForm.cost_price"
                                                                                                         type="number"
@@ -3144,6 +3184,13 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                         class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs font-mono bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
                                                                                                         @keydown.enter.prevent="saveInlinePriceOptionEdit(req, opt)"
                                                                                                     />
+                                                                                                </div>
+                                                                                                <div v-if="isForeignCurrency(editingPriceOptionForm.currency_code)" class="sm:col-span-3">
+                                                                                                    <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Kurs 1 {{ editingPriceOptionForm.currency_code }} = berapa IDR? *</label>
+                                                                                                    <input v-model="editingPriceOptionForm.exchange_rate" type="number" min="0.0001" step="any" class="w-full px-2 py-1.5 border border-[#e5e4df] rounded text-xs font-mono bg-white focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                </div>
+                                                                                                <div class="sm:col-span-3 text-[10px] text-[#6b6a65] self-end pb-2">
+                                                                                                    ≈ {{ formatCurrency(toIdrAmount(editingPriceOptionForm.cost_price, editingPriceOptionForm.currency_code, editingPriceOptionForm.exchange_rate)) }} IDR
                                                                                                 </div>
                                                                                                 <div class="sm:col-span-3">
                                                                                                     <label class="block text-[11px] font-medium text-[#4a4a46] mb-0.5">Pajak</label>
@@ -3198,7 +3245,7 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                                                     <span class="text-[#1f1e1d]">Harga sudah termasuk pajak</span>
                                                                                                 </label>
                                                                                                 <div class="text-[11px] text-[#4a4a46] font-mono">
-                                                                                                    <template v-if="inlinePriceOptionBreakdown.discount > 0">Diskon -{{ formatCurrency(inlinePriceOptionBreakdown.discount) }} · </template>DPP {{ formatCurrency(inlinePriceOptionBreakdown.dpp) }} · Pajak {{ formatCurrency(inlinePriceOptionBreakdown.tax) }} · <span class="font-semibold text-[#0F5C4D]">Total {{ formatCurrency(inlinePriceOptionBreakdown.total) }}</span>
+                                                                                                    <template v-if="editingBreakdown.discount > 0">Diskon -{{ formatCurrency(editingBreakdown.discount) }} · </template>DPP {{ formatCurrency(editingBreakdown.dpp) }} · Pajak {{ formatCurrency(editingBreakdown.tax) }} · <span class="font-semibold text-[#0F5C4D]">Total {{ formatCurrency(editingBreakdown.total) }}</span>
                                                                                                 </div>
                                                                                             </div>
 
@@ -3743,14 +3790,26 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                         </div>
                     </div>
                     <div>
-                        <InputLabel value="Harga Pokok (Rp) *" />
+                        <InputLabel value="Mata Uang" />
+                        <SelectInput v-model="priceOptionForm.currency_code" :options="currencyOptions" class="mt-1" />
+                    </div>
+                    <div>
+                        <InputLabel :value="`Harga Pokok (${priceOptionForm.currency_code}) *`" />
                         <TextInput
                             v-model="priceOptionForm.cost_price"
                             type="number"
+                            min="0"
                             step="any"
                             placeholder="0"
                             class="mt-1 w-full"
                         />
+                    </div>
+                    <div v-if="isForeignCurrency(priceOptionForm.currency_code)">
+                        <InputLabel :value="`Kurs 1 ${priceOptionForm.currency_code} = berapa IDR? *`" />
+                        <TextInput v-model="priceOptionForm.exchange_rate" type="number" min="0.0001" step="any" placeholder="Contoh: kurs hari ini" class="mt-1 w-full" />
+                    </div>
+                    <div class="flex items-end text-xs text-[#6b6a65] pb-2">
+                        ≈ {{ formatCurrency(toIdrAmount(priceOptionForm.cost_price, priceOptionForm.currency_code, priceOptionForm.exchange_rate)) }} IDR
                     </div>
                     <div>
                         <InputLabel value="Pajak" />

@@ -112,6 +112,7 @@ const navigation = [
             { name: 'Vendor', route: 'vendors.index' },
             { name: 'Item (Barang/Jasa)', route: 'items.index' },
             { name: 'Satuan', route: 'units.index' },
+            { name: 'Mata Uang', route: 'currencies.index' },
         ],
     },
     {
@@ -172,6 +173,7 @@ const navGate = {
     // Master data
     'companies.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
     'units.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
+    'currencies.index': () => hasAnyRole('super-admin', 'it-admin', 'finance-admin'),
     // Procurement
     'requests.index': () => hasAnyRole(...STAFF_ROLES),
     'item-prices.index': () => hasAnyRole(...STAFF_ROLES),

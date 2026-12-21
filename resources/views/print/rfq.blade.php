@@ -310,8 +310,8 @@
                             <th style="width: 15%;">Vendor</th>
                             <th style="width: 8%;">Merek</th>
                             <th style="width: 9%;">Status</th>
-                            <th class="center" style="width: 10%;">Harga Satuan</th>
-                            <th class="center" style="width: 10%;">Harga Pokok</th>
+                            <th class="center" style="width: 10%;">Harga Stlh Disc</th>
+                            <th class="center" style="width: 10%;">Harga Pokok (Satuan)</th>
                             <th class="center" style="width: 5%;">Diskon</th>
                             <th class="center" style="width: 5%;">Pajak</th>
                             <th class="center" style="width: 11%;">Total (Qty)</th>
@@ -340,7 +340,7 @@
                                     @endphp
                                     {{ $av }}{{ strtolower($opt['availability']) === 'indent' ? $lt : '' }}
                                 </td>
-                                <td class="center">{{ number_format((float) $opt['dpp'], 0, ',', '.') }}</td>
+                                <td class="center">@if((float) ($opt['discount_pct'] ?? 0) > 0){{ number_format((float) $opt['dpp'], 0, ',', '.') }}@endif</td>
                                 <td class="center">{{ number_format((float) ($opt['base_cost'] ?? 0), 0, ',', '.') }}</td>
                                 <td class="center">
                                     @if((float) ($opt['discount_pct'] ?? 0) > 0)

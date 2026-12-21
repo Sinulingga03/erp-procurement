@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InertiaPageBootController;
 use App\Http\Controllers\LogsController;
 use App\Http\Controllers\MasterData\CompanyController;
+use App\Http\Controllers\MasterData\CurrencyController;
 use App\Http\Controllers\MasterData\UnitController;
 use App\Http\Controllers\MasterData\UserController;
 use App\Http\Controllers\PrintController;
@@ -84,6 +85,7 @@ Route::middleware('auth')->group(function () {
             ->only(['index', 'show'])->middleware($masterRead);
     }
     Route::resource('units', UnitController::class)->middleware('role:super-admin|it-admin|finance-admin');
+    Route::resource('currencies', CurrencyController::class)->only(['index', 'store', 'update', 'destroy'])->middleware('role:super-admin|it-admin|finance-admin');
 
     // Kelola user: hanya super-admin dan it-admin.
     Route::middleware('role:super-admin|it-admin')->group(function () {

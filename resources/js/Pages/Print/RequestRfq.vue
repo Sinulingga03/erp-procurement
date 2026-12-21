@@ -434,7 +434,7 @@ import { ref } from 'vue'
                                 <span v-if="opt.discount_pct > 0">{{ (opt.discount_pct % 1 === 0 ? opt.discount_pct : opt.discount_pct.toFixed(2)) }}%</span>
                                 <span v-else>-</span>
                             </td>
-                            <td class="center">{{ formatCurrencyInt(opt.dpp) }}</td>
+                            <td class="center">{{ opt.discount_pct > 0 ? formatCurrencyInt(opt.dpp) : '' }}</td>
                             <td class="center">
                                 <span v-if="opt.tax_rate > 0">
                                     {{ ((opt.tax_rate * 100) % 1 === 0 ? (opt.tax_rate * 100) : (opt.tax_rate * 100).toFixed(2)) }}%
