@@ -415,7 +415,7 @@ import { ref } from 'vue'
                             <th class="center" style="width: 15%;">Harga Pokok (Satuan)</th>
                             <th class="center" style="width: 10%;">Disc%</th>
                             <th class="center" style="width: 15%;">Harga Stlh Disc</th>
-                            <th class="center" style="width: 18%;">Total Harga PPN (12%, 11%, 10%)</th>
+                            <th class="center" style="width: 18%;">PPN</th>
                             <th class="center" style="width: 25%;">Grand Total</th>
                         </tr>
                     </thead>
@@ -454,15 +454,7 @@ import { ref } from 'vue'
                 <div v-else class="empty-opt" style="margin-left:16px;">Belum ada opsi harga vendor untuk item ini.</div>
             </div>
 
-            <!-- Category Subtotal -->
-            <table class="cmp">
-                <tbody>
-                    <tr class="subtotal-row">
-                        <td colspan="7">Subtotal {{ category }} ({{ grouped[category].length }} items)</td>
-                        <td class="center" style="font-size: 9px;">{{ formatCurrencyInt(getCategorySubtotal(grouped[category])) }}</td>
-                    </tr>
-                </tbody>
-            </table>
+            
         </div>
 
         <!-- Request Notes -->
