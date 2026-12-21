@@ -301,13 +301,6 @@ import { ref } from 'vue'
 </script>
 
 <template>
-    <div class="toolbar no-print">
-        <span class="tb-title">Salin RFQ</span>
-        <button type="button" @click="copyRfqText">Salin semua teks</button>
-        <button type="button" @click="copyRfqTable">Salin tabel item</button>
-        <span class="tb-msg" aria-live="polite">{{ copyStatus }}</span>
-    </div>
-
     <div class="a4-sheet">
         <!-- Header Table -->
         <table class="header-table">
@@ -505,8 +498,11 @@ import { ref } from 'vue'
 
     <!-- Print controls (fixed) -->
     <div class="print-controls no-print">
+        <button @click="copyRfqText" class="copy-btn">Salin semua teks</button>
+        <button @click="copyRfqTable" class="copy-btn">Salin tabel item</button>
         <button @click="printPage" class="print-btn">Cetak / Simpan PDF</button>
         <a :href="`/print/request-rfq/${request.id}?format=pdf`" target="_blank" class="pdf-btn">Download PDF</a>
+        <span v-if="copyStatus" class="copy-status" aria-live="polite">{{ copyStatus }}</span>
     </div>
 </template>
 
@@ -732,19 +728,32 @@ import { ref } from 'vue'
     z-index: 50;
     display: flex;
     gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
 }
-.print-btn, .pdf-btn {
+.print-btn, .pdf-btn, .copy-btn {
     padding: 0.5rem 1rem;
     border-radius: 0.375rem;
     font-weight: 500;
     cursor: pointer;
     border: none;
     transition: all 0.2s;
+    font-size: 14px;
 }
 .print-btn { background: #15803d; color: white; }
 .print-btn:hover { background: #166534; }
 .pdf-btn { background: #dc2626; color: white; text-decoration: none; display: inline-block; }
 .pdf-btn:hover { background: #b91c1c; }
+.copy-btn { background: #0F5C4D; color: white; }
+.copy-btn:hover { background: #0B4A3D; }
+.copy-status {
+    font-size: 11px;
+    color: #0F5C4D;
+    background: #EAF5F0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
+    max-width: 200px;
+}
 
 /* Print styles */
 @media print {
@@ -755,5 +764,6 @@ import { ref } from 'vue'
     .cmp { font-size: 7px; }
     .cmp th, .cmp td { padding: 2px 2px; }
     .item-head td { padding: 1px 2px; font-size: 7px; }
+    .grand-row td { color: #000 !important; font-weight: bold !important; }
 }
 </style>
