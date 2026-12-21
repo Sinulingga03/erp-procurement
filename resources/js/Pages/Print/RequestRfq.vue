@@ -260,15 +260,17 @@ const copyRfqTable = () => {
 }
 
 // Copy image to clipboard
-const copyImage = async (btn) => {
-    const box = btn.closest('.att-wrap')
-    const img = box ? box.querySelector('.att-thumb') : null
-    if (!img) {
-        copyStatus.value = 'Gambar lampiran tidak ditemukan.'
-        return
+const copyImage = async (srcOrBtn) => {
+    let src = typeof srcOrBtn === 'string' ? srcOrBtn : null
+    if (!src) {
+        const box = srcOrBtn?.closest?.('.att-wrap, .option-attachment')
+        const img = box ? box.querySelector('.att-thumb') : null
+        if (!img) {
+            copyStatus.value = 'Gambar lampiran tidak ditemukan.'
+            return
+        }
+        src = img.getAttribute('data-copy-src') || img.src
     }
-    
-    const src = img.getAttribute('data-copy-src') || img.src
     
     const fallback = () => {
         window.open(src, '_blank', 'noopener')
@@ -402,14 +404,15 @@ import { ref } from 'vue'
                 <table v-if="item.options && item.options.length" class="cmp">
                     <thead>
                         <tr>
-                            <th style="width: 15%;">Vendor</th>
-                            <th style="width: 8%;">Merek</th>
-                            <th style="width: 9%;">Status</th>
-                            <th class="center" style="width: 15%;">Harga Pokok (Satuan)</th>
-                            <th class="center" style="width: 10%;">Disc%</th>
-                            <th class="center" style="width: 15%;">Harga Stlh Disc</th>
-                            <th class="center" style="width: 18%;">Total Harga PPN (12%, 11%, 10%)</th>
-                            <th class="center" style="width: 25%;">Grand Total</th>
+                            <th style="width: 13%;">Vendor</th>
+                            <th style="width: 7%;">Merek</th>
+                            <th style="width: 8%;">Status</th>
+                            <th class="center" style="width: 12%;">Harga Pokok (Satuan)</th>
+                            <th class="center" style="width: 7%;">Disc%</th>
+                            <th class="center" style="width: 12%;">Harga Stlh Disc</th>
+                            <th class="center" style="width: 15%;">Total Harga PPN (12%, 11%, 10%)</th>
+                            <th class="center" style="width: 14%;">Grand Total</th>
+                            <th style="width: 12%;">Catatan</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -440,30 +443,31 @@ import { ref } from 'vue'
                                 <span v-else>-</span>
                             </td>
                             <td class="center">{{ formatCurrencyInt(opt.total_price) }}</td>
+                            <td class="option-note-cell">
+                                <div v-if="opt.note && opt.note !== '-'" class="option-note">{{ opt.note }}</div>
+                                <span v-if="opt.price_includes_tax" class="tax-note">[Termasuk PPN]</span>
+                                <div v-if="opt.attachment" class="option-attachment att-wrap">
+                                    <template v-if="opt.attachment.is_image && (opt.attachment.data_uri || opt.attachment.url)">
+                                        <a :href="opt.attachment.data_uri || opt.attachment.url" target="_blank" rel="noopener noreferrer" class="attachment-link">
+                                            <img :src="opt.attachment.data_uri || opt.attachment.url" :alt="opt.attachment.name" class="attachment-thumb" loading="lazy">
+                                            <span>{{ opt.attachment.name }}</span>
+                                        </a>
+                                    </template>
+                                    <a v-else-if="opt.attachment.url" :href="opt.attachment.url" target="_blank" rel="noopener noreferrer" class="attachment-link">
+                                        <span class="attachment-icon" aria-hidden="true">📎</span>
+                                        <span>{{ opt.attachment.name }}</span>
+                                        <span v-if="opt.attachment.size" class="attachment-size">({{ Math.max(1, Math.round(opt.attachment.size / 1024)) }} KB)</span>
+                                    </a>
+                                    <span v-else class="attachment-link"><span class="attachment-icon" aria-hidden="true">📎</span>{{ opt.attachment.name }}</span>
+                                </div>
+                                <div v-if="opt.attachment?.url" class="attachment-actions no-print">
+                                    <button v-if="opt.attachment.is_image && opt.attachment.data_uri" type="button" class="btn-mini" @click="copyImage(opt.attachment.data_uri)">Salin Gambar</button>
+                                    <a class="btn-mini" :href="opt.attachment.data_uri || opt.attachment.url" :download="opt.attachment.name" target="_blank" rel="noopener noreferrer">Unduh</a>
+                                </div>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
-                <div v-if="item.options && item.options.length" class="option-details">
-                    <div v-for="(opt, optIdx) in item.options" :key="`detail-${optIdx}`" class="option-detail">
-                        <div v-if="opt.note && opt.note !== '-'" class="option-note">
-                            <strong>Catatan {{ opt.vendor !== '-' ? opt.vendor : (opt.label || 'Vendor') }}:</strong> {{ opt.note }}
-                        </div>
-                        <div v-if="opt.attachment" class="option-attachment">
-                            <template v-if="opt.attachment.is_image && opt.attachment.url">
-                                <a :href="opt.attachment.url" target="_blank" rel="noopener noreferrer" class="attachment-link">
-                                    <img :src="opt.attachment.url" :alt="opt.attachment.name" class="attachment-thumb" loading="lazy">
-                                    <span>{{ opt.attachment.name }}</span>
-                                </a>
-                            </template>
-                            <a v-else-if="opt.attachment.url" :href="opt.attachment.url" target="_blank" rel="noopener noreferrer" class="attachment-link">
-                                <span class="attachment-icon" aria-hidden="true">📎</span>
-                                <span>{{ opt.attachment.name }}</span>
-                                <span v-if="opt.attachment.size" class="attachment-size">({{ Math.max(1, Math.round(opt.attachment.size / 1024)) }} KB)</span>
-                            </a>
-                            <span v-else class="attachment-link"><span class="attachment-icon" aria-hidden="true">📎</span>{{ opt.attachment.name }}</span>
-                        </div>
-                    </div>
-                </div>
                 <div v-else class="empty-opt" style="margin-left:16px;">Belum ada opsi harga vendor untuk item ini.</div>
             </div>
 
@@ -735,14 +739,15 @@ import { ref } from 'vue'
     display: inline-block;
 }
 .btn-mini:hover { background: #EAF5F0; }
-.option-details { margin: 2px 0 5px 16px; font-size: 7.5px; }
-.option-detail { border: 1px solid #DDE4DF; border-top: 0; padding: 2px 4px; break-inside: avoid; }
-.option-note { color: #34423B; white-space: pre-wrap; overflow-wrap: anywhere; }
+.option-note-cell { vertical-align: top; padding: 2px 3px; font-size: 7px; }
+.option-note { color: #34423B; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 2px; }
 .option-attachment { margin-top: 2px; }
-.attachment-link { display: inline-flex; align-items: center; gap: 4px; color: #0F5C4D; text-decoration: underline; overflow-wrap: anywhere; }
-.attachment-icon { font-size: 9px; text-decoration: none; }
-.attachment-size { color: #66736D; text-decoration: none; }
-.attachment-thumb { width: 44px; height: 32px; object-fit: cover; border: 1px solid #CFD8D5; border-radius: 2px; }
+.attachment-link { display: inline-flex; align-items: center; gap: 3px; color: #0F5C4D; text-decoration: underline; overflow-wrap: anywhere; }
+.attachment-icon { font-size: 8px; text-decoration: none; }
+.attachment-size { color: #66736D; text-decoration: none; font-size: 6px; }
+.attachment-thumb { max-width: 60px; max-height: 40px; object-fit: cover; border: 1px solid #CFD8D5; border-radius: 2px; display: block; margin-bottom: 1px; }
+.attachment-actions { margin-top: 2px; display: flex; gap: 2px; flex-wrap: wrap; }
+.tax-note { color: #66736D; font-size: 6px; display: block; margin-top: 1px; }
 .empty-opt { font-size: 7.5px; color: #888; font-style: italic; padding: 3px 4px; }
 
 /* Request Notes */
