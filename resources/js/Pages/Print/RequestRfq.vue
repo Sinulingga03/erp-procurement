@@ -471,15 +471,7 @@ import { ref } from 'vue'
                 <div v-else class="empty-opt" style="margin-left:16px;">Belum ada opsi harga vendor untuk item ini.</div>
             </div>
 
-            <!-- Category Subtotal -->
-            <table class="cmp">
-                <tbody>
-                    <tr class="subtotal-row">
-                        <td colspan="7">Subtotal {{ category }} ({{ grouped[category].length }} items)</td>
-                        <td class="center" style="font-size: 9px;">{{ formatCurrencyInt(getCategorySubtotal(grouped[category])) }}</td>
-                    </tr>
-                </tbody>
-            </table>
+            
         </div>
 
         <!-- Request Notes -->

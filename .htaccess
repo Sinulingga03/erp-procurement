@@ -1,0 +1,20 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Semua permintaan ke folder proyek dilempar ke front controller Laravel di /public
+    RewriteRule ^(.*)$ /erp-procurement/public/$1 [R=301,L]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+    RedirectMatch 301 ^/erp-procurement/(.*)$ /erp-procurement/public/$1
+</IfModule>
+
+# Tolak akses langsung ke file sensitif
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^(composer|artisan|\.env|package\.json|vite\.config|phpunit)">
+    Require all denied
+</FilesMatch>
+
+Options -Indexes
