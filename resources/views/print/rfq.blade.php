@@ -313,10 +313,10 @@
                             <th class="center" style="width: 10%;">Harga Stlh Disc</th>
                             <th class="center" style="width: 10%;">Harga Pokok (Satuan)</th>
                             <th class="center" style="width: 5%;">Diskon</th>
-                            <th class="center" style="width: 5%;">Pajak</th>
+                            <th class="center" style="width: 10%;">Nilai Pajak (Satuan)</th>
                             <th class="center" style="width: 11%;">Total (Qty)</th>
                             <th class="center" style="width: 7%;">Variance</th>
-                            <th style="width: 20%;">Catatan</th>
+                            <th style="width: 15%;">Catatan</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -350,8 +350,8 @@
                                     @endif
                                 </td>
                                 <td class="center">
-                                    @if((float) $opt['tax_rate'] > 0)
-                                        {{ rtrim(rtrim(number_format((float) $opt['tax_rate'] * 100, 2, ',', '.'), '0'), ',') }}%
+                                    @if((float) ($opt['tax'] ?? 0) > 0)
+                                        {{ number_format((float) $opt['tax'], 0, ',', '.') }}
                                     @else
                                         -
                                     @endif
@@ -492,7 +492,7 @@
                                         ? ' ' . $leadText($opt['lead_time_days'], $opt['lead_time_unit'] ?? 'hari') : ''),
                 'price'      => (float) $opt['dpp'],
                 'discount'   => (float) ($opt['discount_pct'] ?? 0),
-                'tax'        => (float) $opt['tax_rate'] * 100,
+                'tax'        => (float) ($opt['tax'] ?? 0),
                 'total'      => (float) $opt['total_price'],
                 'tax_included' => ! empty($opt['price_includes_tax']),
                 'note'       => (string) ($opt['note'] ?: '-'),
@@ -533,7 +533,7 @@
     /* Tabel: tab-separated, angka tanpa pemisah ribuan supaya rapi di Excel. */
     function buildTable() {
         var head = ['No', 'Item', 'Kode', 'Spesifikasi', 'Qty', 'Satuan', 'Status Item', 'Lead Time',
-                    'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Diskon (%)', 'Pajak (%)', 'Total (Qty)',
+                    'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Diskon (%)', 'Nilai Pajak', 'Total (Qty)',
                     'Catatan', 'Lampiran'];
         var lines = [head.join('\t')];
         payload.rows.forEach(function (r) {
@@ -542,7 +542,7 @@
             lines.push([
                 r.no, clean(r.item), clean(r.code), clean(r.spec), r.qty, clean(r.unit),
                 clean(r.status), clean(r.lead), clean(r.vendor), clean(r.brand), clean(r.opt_status),
-                Math.round(Number(r.price) || 0), (Number(r.discount) || 0).toFixed(2), (Number(r.tax) || 0).toFixed(2),
+                Math.round(Number(r.price) || 0), (Number(r.discount) || 0).toFixed(2), Math.round(Number(r.tax) || 0),
                 Math.round(Number(r.total) || 0), catatan, clean(r.file)
             ].join('\t'));
         });
@@ -572,7 +572,7 @@
             var line = '   - ' + clean(r.vendor) + ' | ' + clean(r.brand) + ' | ' + clean(r.opt_status)
                 + ' | ' + rupiah(r.price);
             if (Number(r.discount) > 0) { line += ' - Diskon ' + (Number(r.discount) % 1 === 0 ? Number(r.discount) : Number(r.discount).toFixed(2)) + '%'; }
-            if (Number(r.tax) > 0) { line += ' + PPN ' + (Number(r.tax) % 1 === 0 ? Number(r.tax) : Number(r.tax).toFixed(2)) + '%'; }
+            if (Number(r.tax) > 0) { line += ' + Pajak ' + rupiah(r.tax); }
             if (r.tax_included) { line += ' [Termasuk PPN]'; }
             line += ' | Total ' + rupiah(r.total);
             if (r.selected) { line = line.replace('   - ', '   - [DIPILIH] '); }

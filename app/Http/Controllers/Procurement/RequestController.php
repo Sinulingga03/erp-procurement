@@ -1458,10 +1458,11 @@ SQL;
                 ]);
             }
 
-            // Nomor baris: pakai kiriman (untuk sub-item 16.A/16.B) atau lanjut dari nomor terakhir.
+            // Nomor baris: pakai kiriman (untuk sub-item 16.A/16.B atau override manual)
+            // atau cari gap (nomor yang loncat/terhapus) dulu sebelum lanjut ke nomor terakhir.
             $lineNo = ! empty($v['line_no'])
                 ? (int) $v['line_no']
-                : (int) $locked->items()->max('line_no') + 1;
+                : $this->findNextLineNo($locked);
             $subLine = isset($v['sub_line']) && $v['sub_line'] !== '' ? strtoupper((string) $v['sub_line']) : null;
 
             $created = $locked->items()->create([
@@ -1703,55 +1704,34 @@ SQL;
             $v['needs_review'] = false;
         }
 
-        // Jika item sudah tertaut ke master (item_id ada) dan name_raw diubah:
-        // - baris utama: nama master ikut diperbarui agar edit persist ke master data
-        // - sub-item (A/B/...): nama tiap sub-item independen, lepas tautan master
-        // Diterapkan di dalam transaksi setelah cek versi supaya tidak ada
-        // perubahan master saat simpan gagal karena konflik versi.
-        $masterRename = null;
-        $detachSubItem = false;
-        if (array_key_exists('name_raw', $v) && ($v['name_raw'] ?? '') !== '' && $itemIdBefore) {
-            $newName = trim((string) $v['name_raw']);
-            if ($newName !== '' && $newName !== (string) Item::whereKey($itemIdBefore)->value('name')) {
-                if (blank($item->sub_line)) {
-                    $masterRename = ['id' => $itemIdBefore, 'name' => $newName];
-                } else {
-                    $detachSubItem = true;
-                }
-            }
-        }
-
-        if ($detachSubItem) {
-            // Sub-item berganti nama berarti produk berbeda: lepas dari master lama,
-            // lalu cocokkan/buatkan master untuk nama barunya agar tautan tetap ada.
-            $mapped = $this->autoMapToMaster(
-                (string) $v['name_raw'],
-                $v['unit_id'] ?? $item->unit_id,
-                $v['spec'] ?? $item->spec,
-            );
-            $v['item_id'] = $mapped['item_id'];
-            if ($mapped['item_id']) {
-                $v['needs_review'] = false;
-            }
-        }
-
-        // Auto-create master item when user types a new item name and requests it
-        // (hanya untuk item yang belum tertaut master; rename item tertaut memakai $masterRename)
+        // Edit nama item per baris bersifat independen: baris yang diedit saja
+        // yang pindah/tertaut ke master baru. Nama master lama TIDAK diubah agar
+        // baris lain (di request ini maupun request lain) tidak ikut berubah.
         $createdMasterItem = null;
-        if (array_key_exists('name_raw', $v)
-            && ($v['name_raw'] ?? '') !== ''
-            && ! array_key_exists('item_id', $v)
-            && ! $itemIdBefore
-        ) {
-            $mapped = $this->autoMapToMaster(
-                (string) $v['name_raw'],
-                $v['unit_id'] ?? $item->unit_id,
-                $v['spec'] ?? $item->spec,
-            );
-            if ($mapped['item_id']) {
-                $v['item_id'] = $mapped['item_id'];
-                $v['needs_review'] = false;
-                $createdMasterItem = Item::find($mapped['item_id']);
+        if (array_key_exists('name_raw', $v)) {
+            $newName = trim((string) ($v['name_raw'] ?? ''));
+            if ($newName !== '') {
+                $currentName = $itemIdBefore
+                    ? (string) Item::whereKey($itemIdBefore)->value('name')
+                    : trim((string) ($item->name_raw ?? ''));
+
+                if ($newName !== $currentName) {
+                    $mapped = $this->autoMapToMaster(
+                        $newName,
+                        $v['unit_id'] ?? $item->unit_id,
+                        $v['spec'] ?? $item->spec,
+                    );
+                    if ($mapped['item_id']) {
+                        $v['item_id'] = $mapped['item_id'];
+                        $v['needs_review'] = false;
+                        $createdMasterItem = Item::with('unit')->find($mapped['item_id']);
+                    } else {
+                        // Mapping gagal: lepas tautan agar nama baris tetap berubah
+                        // tanpa menyentuh master lama.
+                        $v['item_id'] = null;
+                        $v['needs_review'] = true;
+                    }
+                }
             }
         }
 
@@ -1767,20 +1747,12 @@ SQL;
             $v['lead_time'] = (string) $v['lead_time'];
         }
 
-        DB::transaction(function () use ($request, $item, $v, $version, $masterRename) {
+        DB::transaction(function () use ($request, $item, $v, $version) {
             $locked = RequestModel::whereKey($request->id)->lockForUpdate()->firstOrFail();
             if ((int) $locked->version !== $version) {
                 throw ValidationException::withMessages([
                     'version' => 'Data sudah diperbarui pengguna lain. Muat ulang halaman.',
                 ]);
-            }
-
-            if ($masterRename) {
-                $master = Item::whereKey($masterRename['id'])->lockForUpdate()->first();
-                if ($master) {
-                    $master->name = $masterRename['name'];
-                    $master->save();
-                }
             }
 
             $item->update($v);
@@ -1814,6 +1786,15 @@ SQL;
                     'name' => $createdMasterItem->name,
                     'unit_id' => $createdMasterItem->unit_id,
                     'unit' => $createdMasterItem->unit ? ['id' => $createdMasterItem->unit->id, 'name' => $createdMasterItem->unit->name, 'code' => $createdMasterItem->unit->code] : null,
+                ];
+            }
+            if (array_key_exists('name_raw', $v) && $freshItem->item_id) {
+                $resp['item'] = [
+                    'id' => $freshItem->item_id,
+                    'code' => $freshItem->item->code ?? null,
+                    'name' => $freshItem->item->name ?? $freshItem->name_raw,
+                    'unit_id' => $freshItem->item->unit_id ?? null,
+                    'unit' => $freshItem->item->unit ? ['id' => $freshItem->item->unit->id, 'name' => $freshItem->item->unit->name, 'code' => $freshItem->item->unit->code] : null,
                 ];
             }
 
@@ -2046,5 +2027,35 @@ SQL;
         }
 
         $request->refresh();
+    }
+
+    /**
+     * Cari nomor baris berikutnya untuk item baru: isi gap (nomor yang loncat/terhapus)
+     * dulu sebelum append ke akhir. Soft-deleted items tidak dihitung.
+     */
+    private function findNextLineNo(RequestModel $request): int
+    {
+        $existing = $request->items()
+            ->pluck('line_no')
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        if (empty($existing)) {
+            return 1;
+        }
+
+        $max = max($existing);
+
+        // Cari gap dari 1 sampai $max
+        for ($i = 1; $i <= $max; $i++) {
+            if (! in_array($i, $existing, true)) {
+                return $i;
+            }
+        }
+
+        // Tidak ada gap: lanjut ke nomor berikutnya
+        return $max + 1;
     }
 }

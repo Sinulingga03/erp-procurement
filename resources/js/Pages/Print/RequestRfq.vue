@@ -146,7 +146,7 @@ const copyStatus = ref('Teks siap ditempel ke Excel atau chat.')
 
 const buildTableText = () => {
     const head = ['No', 'Item', 'Kode', 'Spesifikasi', 'Qty', 'Satuan', 'Status Item', 'Lead Time',
-                  'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Diskon (%)', 'Pajak (%)', 'Total (Qty)',
+                  'Vendor', 'Merek', 'Status Vendor', 'Harga Satuan', 'Diskon (%)', 'Nilai Pajak', 'Total (Qty)',
                   'Catatan', 'Lampiran']
     const lines = [head.join('\t')]
     
@@ -184,7 +184,7 @@ const buildTableText = () => {
                         (opt.lead_time_days && opt.lead_time_days !== '-' ? ' ' + formatLeadTime(opt.lead_time_days, opt.lead_time_unit) : '')) : '-',
                     Math.round(opt.dpp || 0),
                     opt.discount_pct || 0,
-                    opt.tax_rate ? (opt.tax_rate * 100).toFixed(2) : 0,
+                    Math.round(opt.tax || 0),
                     Math.round(opt.total_price || 0),
                     catatan + taxIncluded,
                     file
@@ -232,8 +232,8 @@ const buildFreeText = () => {
                 if (opt.discount_pct > 0) {
                     line += ' - Diskon ' + (opt.discount_pct % 1 === 0 ? opt.discount_pct : opt.discount_pct.toFixed(2)) + '%'
                 }
-                if (opt.tax_rate > 0) {
-                    line += ' + PPN ' + ((opt.tax_rate * 100) % 1 === 0 ? (opt.tax_rate * 100) : (opt.tax_rate * 100).toFixed(2)) + '%'
+                if (opt.tax && opt.tax > 0) {
+                    line += ' + Pajak Rp ' + Math.round(opt.tax).toLocaleString('id-ID')
                 }
                 if (opt.price_includes_tax) {
                     line += ' [Termasuk PPN]'
@@ -410,7 +410,7 @@ import { ref } from 'vue'
                             <th class="center" style="width: 12%;">Harga Pokok (Satuan)</th>
                             <th class="center" style="width: 7%;">Disc%</th>
                             <th class="center" style="width: 12%;">Harga Stlh Disc</th>
-                            <th class="center" style="width: 15%;">Total Harga PPN (12%, 11%, 10%)</th>
+                            <th class="center" style="width: 15%;">Nilai Pajak</th>
                             <th class="center" style="width: 14%;">Grand Total</th>
                             <th style="width: 12%;">Catatan</th>
                         </tr>
@@ -436,9 +436,8 @@ import { ref } from 'vue'
                             </td>
                             <td class="center">{{ opt.discount_pct > 0 ? formatCurrencyInt(opt.dpp) : '' }}</td>
                             <td class="center">
-                                <span v-if="opt.tax_rate > 0">
-                                    {{ ((opt.tax_rate * 100) % 1 === 0 ? (opt.tax_rate * 100) : (opt.tax_rate * 100).toFixed(2)) }}%
-                                    {{ opt.price_includes_tax ? ' [Termasuk PPN]' : '' }}
+                                <span v-if="opt.tax && opt.tax > 0">
+                                    {{ formatCurrencyInt(opt.tax) }}
                                 </span>
                                 <span v-else>-</span>
                             </td>

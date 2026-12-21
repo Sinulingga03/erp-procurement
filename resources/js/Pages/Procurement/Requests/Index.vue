@@ -941,9 +941,11 @@ const startInlineItemEdit = async (request, item, field) => {
     if (!request.can?.update || inlineItemSaving.value) return;
     await ensureMasterData();
     inlineItemEdit.value = { requestId: request.id, itemId: item.id, field };
-    inlineItemDraft.value = field === 'price'
-        ? (selectedPrice(item)?.cost_price ?? '')
-        : field === 'name_raw'
+    inlineItemDraft.value = field === 'line_no'
+        ? String(item.line_no ?? '')
+        : field === 'price'
+            ? (selectedPrice(item)?.cost_price ?? '')
+            : field === 'name_raw'
             ? String(item.item?.name ?? item.name_raw ?? '')
             : field === 'vendor_id'
                 ? String(vendorNameOf(item) ?? '')
@@ -1018,6 +1020,36 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
                     }, 800);
                 });
             }
+        } finally {
+            inlineItemSaving.value = false;
+        }
+        return;
+    }
+    if (field === 'line_no') {
+        const lineNo = Number(value);
+        if (!Number.isInteger(lineNo) || lineNo < 1) { cancelInlineItemEdit(); return; }
+        inlineItemSaving.value = true;
+        try {
+            const result = await jsonRequest(
+                'PATCH',
+                route('requests.items.update', [request.id, item.id]),
+                { line_no: lineNo, version: versionOf(request) },
+            );
+            item.line_no = lineNo;
+            const detailItems = detailFor(request)?.items;
+            if (Array.isArray(detailItems)) {
+                detailItems.sort((a, b) => {
+                    const diff = (Number(a.line_no) || 0) - (Number(b.line_no) || 0);
+                    if (diff !== 0) return diff;
+                    return String(a.sub_line || '').localeCompare(String(b.sub_line || ''));
+                });
+            }
+            applyVersion(request, result.version);
+            versionErrors.value.item = '';
+            cancelInlineItemEdit();
+        } catch (error) {
+            versionErrors.value.item = error.message || 'Gagal memperbarui nomor item.';
+            if (error.isVersionConflict) refreshRow(request.id);
         } finally {
             inlineItemSaving.value = false;
         }
@@ -1198,21 +1230,31 @@ const saveInlineItemEdit = async (request, item, overrideValue) => {
             if (Object.hasOwn(payload, 'name_raw')) {
                 item.name_raw = payload.name_raw;
                 if (result.created_item) {
-                    // Backend auto-created master item → tambahkan ke cache dan tautkan
+                    // Backend membuat master baru → tambahkan ke cache (jika belum ada) dan tautkan hanya baris ini
                     const newItem = result.created_item;
-                    masterItems.value.push(newItem);
+                    const cacheIdx = masterItems.value.findIndex(m => Number(m.id) === Number(newItem.id));
+                    if (cacheIdx === -1) {
+                        masterItems.value.push(newItem);
+                    } else {
+                        masterItems.value[cacheIdx] = { ...masterItems.value[cacheIdx], ...newItem };
+                    }
                     item.item = newItem;
                     item.item_id = newItem.id;
+                } else if (result.item) {
+                    // Backend memakai master yang sudah ada → tautkan hanya baris ini, jangan mutasi objek master
+                    const fresh = result.item;
+                    item.item = fresh;
+                    item.item_id = fresh.id;
                 } else if (payload.item_id) {
                     const master = masterItems.value.find(m => Number(m.id) === Number(payload.item_id)) || item.item;
                     if (master) {
-                        master.name = payload.name_raw;
-                        item.item = master;
+                        item.item = { ...master };
                     } else {
                         item.item = payload.name_raw ? { ...(item.item || {}), id: payload.item_id, name: payload.name_raw } : item.item;
                     }
                 } else {
                     item.item = null;
+                    item.item_id = null;
                 }
             }
             if (Object.hasOwn(payload, 'quantity')) item.quantity = payload.quantity;
@@ -1322,6 +1364,7 @@ const saveItem = () => {
     const { requestId, id, ...rest } = editingItem.value;
     const payload = {
         ...rest,
+        line_no: rest.line_no === '' || rest.line_no === null || rest.line_no === undefined ? null : Number(rest.line_no),
         name_raw: typeof rest.name_raw === 'string' ? rest.name_raw.trim() : rest.name_raw,
         spec: typeof rest.spec === 'string' ? rest.spec.trim() : rest.spec,
         notes: typeof rest.notes === 'string' ? rest.notes.trim() : rest.notes,
@@ -2862,16 +2905,17 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 :class="[expandedItemId === it.id ? 'bg-[#f0faf6]' : '', selectedPrice(it) ? 'transition-colors duration-300' : '']"
                                                                 @click="toggleItemExpand(it)"
                                                             >
-                                                                <td class="px-3 py-2 text-[#4a4a46]">
+                                                                <td class="px-3 py-2 text-[#4a4a46]" @click.stop>
                                                                     <div class="flex items-center gap-1.5">
-                                                                        <svg
+                                                                        <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'line_no'" v-model="inlineItemDraft" type="number" min="1" step="1" class="inline-item-editor w-16 px-2 py-1 border border-[#0F5C4D] rounded text-sm" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
+                                                                        <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit nomor item" @click.stop="startInlineItemEdit(req, it, 'line_no')">{{ itemNo(it, idx) }}</button>
+                                                                        <svg v-if="inlineItemEdit?.itemId !== it.id || inlineItemEdit.field !== 'line_no'"
                                                                             class="w-3.5 h-3.5 text-[#4a4a46] transition-transform shrink-0"
                                                                             :class="expandedItemId === it.id ? 'rotate-90 text-[#0F5C4D]' : ''"
                                                                             fill="none" stroke="currentColor" viewBox="0 0 24 24"
                                                                         >
                                                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
                                                                         </svg>
-                                                                        <span>{{ itemNo(it, idx) }}</span>
                                                                     </div>
                                                                 </td>
                                                                 <td class="px-3 py-2 font-medium text-[#1f1e1d]" @click.stop>
@@ -2990,7 +3034,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 </td>
                                                             </tr>
                                                             <tr v-else class="bg-[#f0faf6]">
-                                                                <td class="px-3 py-2">{{ itemNo(it, idx) }}</td>
+                                                                <td class="px-3 py-2">
+                                                                    <input type="number" min="1" step="1" v-model.number="editingItem.line_no" class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                </td>
                                                                 <td class="px-3 py-2 space-y-1">
                                                                                                                                 <input type="text" v-model="editingItem.name_raw" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                                 <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
@@ -3342,7 +3388,9 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
 
                                                         <!-- Baris tambah item baru: di luar v-for karena item baru belum punya id -->
                                                         <tr v-if="editingItem && !editingItem.id && editingItem.requestId === req.id" class="bg-[#f0faf6]">
-                                                            <td class="px-3 py-2 text-[#0F5C4D] font-medium">+</td>
+                                                            <td class="px-3 py-2">
+                                                                <input type="number" min="1" step="1" v-model.number="editingItem.line_no" placeholder="Auto" title="Kosongkan untuk isi nomor urut otomatis (mengisi nomor yang kosong dulu)" class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                            </td>
                                                             <td class="px-3 py-2 space-y-1">
                                                                                                                             <input type="text" v-model="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                             <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
