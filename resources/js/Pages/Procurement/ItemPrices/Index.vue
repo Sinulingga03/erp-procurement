@@ -136,6 +136,10 @@ const setModalStatus = (val) => {
 };
 
 const hasAnyFilter = computed(() => q.value.trim() || statusFilter.value);
+const exportUrl = computed(() => route('item-prices.export', {
+    ...(q.value.trim() ? { q: q.value.trim() } : {}),
+    ...(statusFilter.value ? { status: statusFilter.value } : {}),
+}));
 </script>
 
 <template>
@@ -204,8 +208,8 @@ const hasAnyFilter = computed(() => q.value.trim() || statusFilter.value);
                 </div>
             </div>
 
-            <!-- Result count -->
-            <div class="mb-2 flex items-center justify-between">
+            <!-- Result count and export action -->
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span class="text-[13px] text-[#55645D]">
                     Menampilkan
                     <span class="font-semibold text-[#14201C]">{{ items.data?.length ?? 0 }}</span>
@@ -213,6 +217,12 @@ const hasAnyFilter = computed(() => q.value.trim() || statusFilter.value);
                     <span class="font-semibold text-[#14201C] tabular-nums">{{ items.total ?? 0 }}</span>
                     item
                 </span>
+                <a
+                    :href="exportUrl"
+                    class="inline-flex min-h-10 items-center rounded-lg border border-[#0F5C4D] bg-white px-3 py-2 text-xs font-semibold text-[#0F5C4D] hover:bg-[#F3F8F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F5C4D]"
+                >
+                    Export Excel
+                </a>
             </div>
 
             <!-- Table -->

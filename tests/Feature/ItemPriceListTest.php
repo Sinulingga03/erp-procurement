@@ -99,4 +99,33 @@ class ItemPriceListTest extends TestCase
 
         $this->assertNotSame($approvedRequest->id, $pendingRequest->id);
     }
+
+    #[Test]
+    public function item_price_export_contains_each_reference_and_status(): void
+    {
+        $admin = $this->admin();
+        [$item] = $this->addOption('approved', 100000, true);
+        $this->addOption('submitted', 90000, false);
+
+        $response = $this->actingAs($admin)->get('/item-prices/export');
+        $response->assertOk();
+        $response->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        $content = $response->streamedContent();
+        $this->assertStringStartsWith("PK\x03\x04", $content);
+
+        $path = tempnam(sys_get_temp_dir(), 'item-prices-').'.xlsx';
+        file_put_contents($path, $content);
+        try {
+            $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();
+            $this->assertSame('Daftar Referensi Harga per Item', $sheet->getCell('A1')->getValue());
+            $this->assertSame($item->code, $sheet->getCell('B5')->getValue());
+            $this->assertSame('Disetujui', $sheet->getCell('N5')->getValue());
+            $this->assertSame('Menunggu Approval', $sheet->getCell('N6')->getValue());
+            $this->assertSame('Vendor Reference', $sheet->getCell('F5')->getValue());
+            $this->assertSame('Rp 90.000,00', $sheet->getCell('H6')->getValue());
+        } finally {
+            @unlink($path);
+        }
+    }
 }
