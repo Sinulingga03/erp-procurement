@@ -234,7 +234,7 @@ const buildFreeText = () => {
                     line += ' - Diskon ' + (opt.discount_pct % 1 === 0 ? opt.discount_pct : opt.discount_pct.toFixed(2)) + '%'
                 }
                 if (opt.tax_rate > 0) {
-                    line += ' + Pajak ' + (opt.tax_rate % 1 === 0 ? opt.tax_rate : opt.tax_rate.toFixed(2)) + '%'
+                    line += ' + Pajak ' + Math.round(opt.tax_rate) + '%'
                 }
                 if (opt.tax && opt.tax > 0) {
                     line += ' (Rp ' + Math.round(opt.tax).toLocaleString('id-ID') + ')'
@@ -441,7 +441,7 @@ import { ref } from 'vue'
                             </td>
                             <td class="center">{{ opt.discount_pct > 0 ? formatCurrencyInt(opt.dpp) : '' }}</td>
                             <td class="center">
-                                <span v-if="opt.tax_rate > 0">{{ (opt.tax_rate % 1 === 0 ? opt.tax_rate : opt.tax_rate.toFixed(2)) }}%</span>
+                                <span v-if="opt.tax_rate > 0">{{ Math.round(opt.tax_rate) }}%</span>
                                 <span v-else>-</span>
                             </td>
                             <td class="center">

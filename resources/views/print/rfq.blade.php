@@ -352,7 +352,7 @@
                                 </td>
                                 <td class="center">
                                     @if((float) ($opt['tax_rate'] ?? 0) > 0)
-                                        {{ rtrim(rtrim(number_format((float) $opt['tax_rate'], 2, ',', '.'), '0'), ',') }}%
+                                        {{ number_format((float) $opt['tax_rate'], 0, ',', '.') }}%
                                     @else
                                         -
                                     @endif
@@ -551,7 +551,7 @@
             lines.push([
                 r.no, clean(r.item), clean(r.code), clean(r.spec), r.qty, clean(r.unit),
                 clean(r.status), clean(r.lead), clean(r.vendor), clean(r.brand), clean(r.opt_status),
-                Math.round(Number(r.price) || 0), (Number(r.discount) || 0).toFixed(2), (Number(r.tax_rate) || 0).toFixed(2), Math.round(Number(r.tax) || 0),
+                Math.round(Number(r.price) || 0), (Number(r.discount) || 0).toFixed(2), Math.round(Number(r.tax_rate) || 0), Math.round(Number(r.tax) || 0),
                 Math.round(Number(r.total) || 0), catatan, clean(r.file)
             ].join('\t'));
         });
@@ -581,7 +581,7 @@
             var line = '   - ' + clean(r.vendor) + ' | ' + clean(r.brand) + ' | ' + clean(r.opt_status)
                 + ' | ' + rupiah(r.price);
             if (Number(r.discount) > 0) { line += ' - Diskon ' + (Number(r.discount) % 1 === 0 ? Number(r.discount) : Number(r.discount).toFixed(2)) + '%'; }
-            if (Number(r.tax_rate) > 0) { line += ' + Pajak ' + (Number(r.tax_rate) % 1 === 0 ? Number(r.tax_rate) : Number(r.tax_rate).toFixed(2)) + '%'; }
+            if (Number(r.tax_rate) > 0) { line += ' + Pajak ' + Math.round(Number(r.tax_rate)) + '%'; }
             if (Number(r.tax) > 0) { line += ' (' + rupiah(r.tax) + ')'; }
             if (r.tax_included) { line += ' [Termasuk PPN]'; }
             line += ' | Total ' + rupiah(r.total);
