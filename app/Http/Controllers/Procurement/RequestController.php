@@ -1720,6 +1720,7 @@ SQL;
                         $newName,
                         $v['unit_id'] ?? $item->unit_id,
                         $v['spec'] ?? $item->spec,
+                        exactOnly: true  // Inline edit: 100% match saja, beda 1 huruf = master baru
                     );
                     if ($mapped['item_id']) {
                         $v['item_id'] = $mapped['item_id'];
@@ -1986,9 +1987,10 @@ SQL;
      * tambah item, split sub-item, dan edit nama agar tidak ada baris yang
      * tertinggal tanpa item_id.
      *
+     * @param bool $exactOnly Jika true, hanya cocokkan 100% exact/alias (untuk inline edit)
      * @return array{item_id: int|null, unit_id: int|null}
      */
-    private function autoMapToMaster(?string $nameRaw, ?int $unitId, ?string $spec = null): array
+    private function autoMapToMaster(?string $nameRaw, ?int $unitId, ?string $spec = null, bool $exactOnly = false): array
     {
         $name = trim((string) $nameRaw);
 
@@ -1997,7 +1999,7 @@ SQL;
         }
 
         try {
-            $resolution = app(ItemMasterService::class)->resolveOrCreate($name, $unitId, null, $spec);
+            $resolution = app(ItemMasterService::class)->resolveOrCreate($name, $unitId, null, $spec, $exactOnly);
         } catch (\Throwable $e) {
             // Kegagalan mapping tidak boleh menggagalkan penyimpanan baris item;
             // baris tetap tersimpan dengan needs_review dan bisa di-map ulang

@@ -63,6 +63,7 @@ class ItemMasterService
     /**
      * Cari item master yang cocok, atau buat baru bila belum ada.
      *
+     * @param bool $exactOnly Jika true, hanya cocokkan 100% exact/alias; skip fuzzy similarity
      * @return array{item: Item, created: bool, matched_by: string, similarity: float|null}
      */
     public function resolveOrCreate(
@@ -70,6 +71,7 @@ class ItemMasterService
         ?int $unitId = null,
         ?string $category = null,
         ?string $spec = null,
+        bool $exactOnly = false,
     ): array {
         $displayName = $this->displayName($nameRaw);
         $normalized = self::normalizeName($displayName);
@@ -94,12 +96,14 @@ class ItemMasterService
             return ['item' => $alias->item, 'created' => false, 'matched_by' => 'alias', 'similarity' => 100.0];
         }
 
-        // 3. Kemiripan nama (hanya kandidat dengan kata pertama sama, agar tidak salah taut)
-        [$similar, $score] = $this->findSimilar($normalized);
-        if ($similar) {
-            $this->registerAlias($similar, $nameRaw);
+        // 3. Kemiripan nama (skip jika exactOnly=true untuk inline edit)
+        if (! $exactOnly) {
+            [$similar, $score] = $this->findSimilar($normalized);
+            if ($similar) {
+                $this->registerAlias($similar, $nameRaw);
 
-            return ['item' => $similar, 'created' => false, 'matched_by' => 'similar', 'similarity' => $score];
+                return ['item' => $similar, 'created' => false, 'matched_by' => 'similar', 'similarity' => $score];
+            }
         }
 
         // 4. Buat item baru + nomor item otomatis

@@ -13,6 +13,7 @@ import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import InputError from '@/Components/InputError.vue';
 import VendorAutocomplete from '@/Components/VendorAutocomplete.vue';
+import ItemAutocomplete from '@/Components/ItemAutocomplete.vue';
 
 const props = defineProps({
     items: Object,
@@ -2919,7 +2920,16 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     </div>
                                                                 </td>
                                                                 <td class="px-3 py-2 font-medium text-[#1f1e1d]" @click.stop>
-                                                                    <input v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'name_raw'" v-model="inlineItemDraft" type="text" maxlength="500" class="inline-item-editor w-full min-w-40 px-2 py-1 border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20" @keydown="inlineItemKeydown($event, req, it)" @blur="saveInlineItemEdit(req, it)" />
+                                                                    <ItemAutocomplete
+                                                                        v-if="inlineItemEdit?.itemId === it.id && inlineItemEdit.field === 'name_raw'"
+                                                                        v-model="inlineItemDraft"
+                                                                        :item-id="it.item_id"
+                                                                        :commit-on-blur="true"
+                                                                        placeholder="Nama item"
+                                                                        input-class="inline-item-editor w-full min-w-40 px-2 py-1 border border-[#0F5C4D] rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5C4D]/20"
+                                                                        @commit="saveInlineItemEdit(req, it)"
+                                                                        @cancel="cancelInlineItemEdit"
+                                                                    />
                                                                     <button v-else type="button" class="rounded px-1 hover:bg-[#e8f1ed] hover:text-[#0F5C4D] cursor-pointer disabled:cursor-default" :disabled="!req.can?.update" title="Klik untuk edit nama item" @click.stop="startInlineItemEdit(req, it, 'name_raw')">{{ it.item?.name ?? it.name_raw ?? '-' }}</button>
                                                                 </td>
                                                                 <td class="px-3 py-2 text-right" @click.stop>
@@ -3038,7 +3048,14 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                     <input type="number" min="1" step="1" v-model.number="editingItem.line_no" class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                 </td>
                                                                 <td class="px-3 py-2 space-y-1">
-                                                                                                                                <input type="text" v-model="editingItem.name_raw" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                                <ItemAutocomplete
+                                                                                                                                    v-model="editingItem.name_raw"
+                                                                                                                                    :item-id="editingItem.item_id"
+                                                                                                                                    @update:item-id="editingItem.item_id = $event"
+                                                                                                                                    @select="(item) => { if (item.unit_id && !editingItem.unit_id) editingItem.unit_id = item.unit_id; }"
+                                                                                                                                    placeholder="Nama item"
+                                                                                                                                    input-class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                                                />
                                                                                                                                 <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                                 <input type="text" v-model="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                             </td>
@@ -3392,7 +3409,14 @@ const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currenc
                                                                 <input type="number" min="1" step="1" v-model.number="editingItem.line_no" placeholder="Auto" title="Kosongkan untuk isi nomor urut otomatis (mengisi nomor yang kosong dulu)" class="w-16 px-2 py-1 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                             </td>
                                                             <td class="px-3 py-2 space-y-1">
-                                                                                                                            <input type="text" v-model="editingItem.name_raw" @input="editingItem.item_id = null" placeholder="Nama item" maxlength="500" class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
+                                                                                                                            <ItemAutocomplete
+                                                                                                                                v-model="editingItem.name_raw"
+                                                                                                                                :item-id="editingItem.item_id"
+                                                                                                                                @update:item-id="editingItem.item_id = $event"
+                                                                                                                                @select="(item) => { if (item.unit_id && !editingItem.unit_id) editingItem.unit_id = item.unit_id; }"
+                                                                                                                                placeholder="Nama item"
+                                                                                                                                input-class="w-full min-w-40 px-2 py-1.5 border border-[#e5e4df] rounded text-sm focus:border-[#0F5C4D] focus:ring-[#0F5C4D]"
+                                                                                                                            />
                                                                                                                             <input type="text" v-model="editingItem.spec" placeholder="Spesifikasi (opsional)" maxlength="500" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                             <input type="text" v-model="editingItem.notes" placeholder="Catatan (opsional)" class="w-full min-w-40 px-2 py-1 border border-[#e5e4df] rounded text-xs focus:border-[#0F5C4D] focus:ring-[#0F5C4D]" />
                                                                                                                         </td>
